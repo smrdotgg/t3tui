@@ -52,7 +52,7 @@ Type and press enter. Everything else is in the palette, on `ctrl+k`.
 | Key | |
 | --- | --- |
 | `ctrl+k` | Threads, commands, and settings |
-| `ctrl+n` | New thread. Again to change the project |
+| `ctrl+n` | New thread. Again to change the project, or add one |
 | `alt+↑` `alt+↓` | Previous and next thread |
 | `enter` | Send, or steer the agent while it works |
 | `tab` | Queue the message while the agent works |
@@ -70,6 +70,13 @@ Type and press enter. Everything else is in the palette, on `ctrl+k`.
 `@` mentions a file, `/` lists commands, and `$` lists skills. `?` in an empty message shows every key. The mouse works too: drag in the message to select, or double-click a word. Everywhere else, hold shift to select text the terminal's way, or start with `--no-mouse`.
 
 Threads the agent is working in fold away under Working at the bottom of the sidebar, as in T3 Code. Click it, or press enter on it, to keep it open.
+
+To add a project, pick `Add project…` from the palette. It opens the server's folders where your other projects are: type to narrow them, press enter to go into one, and enter again to add it. `←` goes up. A pasted path works, and so does the name of a folder that is still to be made.
+
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="docs/browse-light.svg">
+  <img alt="The server's folders, narrowed to those that match what was typed" src="docs/browse.svg">
+</picture>
 
 Approvals and the agent's questions appear above the message box and are answered from the keyboard. The agent keeps working on the server when you quit or lose the connection, and t3tui reconnects by itself.
 

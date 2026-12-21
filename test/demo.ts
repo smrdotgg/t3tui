@@ -4,6 +4,7 @@ import type { Attached, Clip } from "../src/clipboard.ts"
 import type { Config, Server } from "../src/config.ts"
 import type { Obj } from "../src/json.ts"
 import { theme } from "../src/look.ts"
+import { CallError } from "../src/rpc.ts"
 import { Session, type SessionEvents } from "../src/session.ts"
 import { draw } from "../src/view.ts"
 
@@ -20,6 +21,9 @@ export const server: Server = {
 export class FakeSession extends Session {
   calls: { tag: string; payload: Obj }[] = []
   answers = new Map<string, unknown>()
+  /** The folders of a made-up disk, by path; null for one that cannot be read. */
+  disk: { [path: string]: string[] | null } | null = null
+  repositoriesAt: string[] = []
   refuse = ""
   stored: { path: string; file: Attached }[] = []
 
@@ -35,6 +39,18 @@ export class FakeSession extends Session {
       return Promise.reject(new Error("Not connected."))
     }
     this.calls.push({ tag, payload })
+    if (this.disk !== null && tag === "filesystem.browse") {
+      const asked = String(payload["partialPath"]).replace(/^~/, "/home/dev")
+      const path = asked.replace(/[^/]+\/\.\.\/$/, "").replace(/(.)\/$/, "$1")
+      const names = this.disk[path]
+      if (!names) {
+        return Promise.reject(new CallError("Failed to browse.", names === undefined ? { pathMissing: true } : { cause: { cause: { message: "ENOTDIR: not a directory" } } }))
+      }
+      return Promise.resolve({ parentPath: path, entries: names.map((name) => ({ name, fullPath: path === "/" ? `/${name}` : `${path}/${name}` })) })
+    }
+    if (tag === "filesystem.getMetadata") {
+      return Promise.resolve({ entries: (payload["paths"] as string[]).map((path) => (this.repositoriesAt.includes(path.replace(/\/\.git$/, "")) ? { kind: "directory" } : null)) })
+    }
     return this.refuse === "" ? Promise.resolve(this.answers.get(tag) ?? {}) : Promise.reject(new Error(this.refuse))
   }
 

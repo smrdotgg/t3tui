@@ -4,6 +4,9 @@ const editing = createMultilineEditing()
 /** Presses this close together, on one spot, are a double click. */
 const CLICK_MS = 400
 
+/** Wide enough that no line wraps. */
+const ONE_LINE = 100_000
+
 const MOVES = new Set(["left", "right", "up", "down", "home", "end"])
 
 function without(key: Key, name: Key["name"], shift: boolean): Key {
@@ -18,7 +21,9 @@ export class Editor {
   private anchor = -1
   private goal = -1
   private columns = 80
+  /** The first row in view, or the first column of a field with a single line. */
   offset = 0
+  single = false
   private changed: (value: string) => void
   private laid: TextRow[] = []
   private laidFor = ""
@@ -137,6 +142,9 @@ export class Editor {
 
   private indexAt(row: number, column: number): number {
     const rows = this.rows(this.columns)
+    if (this.single) {
+      return rows[0] ? textIndexAt(this.value, rows[0], Math.max(0, this.offset + column)) : 0
+    }
     const at = this.offset + row
     if (at < 0) {
       return 0
@@ -186,6 +194,17 @@ interface EditorProps extends RootProps {
   onSubmit: () => void
 }
 
+/** The part of a single line that fits, moved so the cursor is in it. */
+function sideways(editor: Editor, columns: number): TextRow {
+  const value = editor.value
+  const whole = editor.rows(ONE_LINE)[0] ?? { start: 0, end: 0 }
+  const column = widthOf(value.slice(0, editor.cursor))
+  const wanted = scrollIntoView(editor.offset, column, columns, widthOf(value) + 1)
+  const start = textIndexAt(value, whole, wanted)
+  editor.offset = widthOf(value.slice(0, start))
+  return { start, end: textIndexAt(value, whole, editor.offset + columns) }
+}
+
 function createEditorField() {
   return definePrimitive({
     name: "editor",
@@ -231,10 +250,12 @@ function createEditorField() {
           if (value === "") {
             text(frame, x, y, field.props.placeholder, dim, field.rect)
           }
-          const rows = editor.rows(Math.max(1, columns))
-          const at = textRowOf(rows, editor.cursor)
-          const offset = scrollIntoView(editor.offset, at, room, rows.length)
-          editor.offset = offset
+          const rows = editor.single ? [sideways(editor, columns)] : editor.rows(Math.max(1, columns))
+          const at = editor.single ? 0 : textRowOf(rows, editor.cursor)
+          const offset = editor.single ? 0 : scrollIntoView(editor.offset, at, room, rows.length)
+          if (!editor.single) {
+            editor.offset = offset
+          }
           const { from, to } = editor.range()
           for (let row = 0; row < room && offset + row < rows.length; row++) {
             const line = rows[offset + row]

@@ -65,6 +65,25 @@ if (scene === "approve") {
   t.app.pressSidebar("section:working")
   t.screen.type("The second one is after the change. Match its spacing.")
   t.app.editor.select(4, 14)
+} else if (scene.startsWith("browse")) {
+  const names = ["blog", "cookbook", "dotfiles", "invoices", "photos", "playground", "scripts", "shop", "shop-admin", "shop-mobile", "spike-search", "talks", "weather", "website"]
+  t.session.disk = { "/home/dev": [".config", "Downloads", "code"], "/home/dev/code": names, "/home/dev/code/shop-admin": ["src", "test"] }
+  t.session.repositoriesAt = ["blog", "dotfiles", "shop-admin", "shop-mobile", "website"].map((name) => `/home/dev/code/${name}`)
+  t.session.shell.apply({ kind: "snapshot", snapshot: { projects: [{ id: "p1", title: "shop", workspaceRoot: "/home/dev/code/shop" }], threads } })
+  t.app.addProject()
+  t.screen.settle()
+  await tick()
+  if (scene === "browse-type") {
+    t.screen.type("sho")
+  } else if (scene === "browse-in") {
+    t.screen.type("admin")
+    t.screen.press("enter")
+  } else if (scene === "browse-new") {
+    t.screen.type("shop-api")
+  } else if (scene === "browse-places") {
+    t.screen.press("ctrl+u")
+  }
+  await tick()
 } else if (scene === "connect") {
   t.app.askServer("")
 }

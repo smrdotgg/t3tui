@@ -1,9 +1,10 @@
 import { randomUUID } from "node:crypto"
 import { ApiError, describe, historyPage, messageOf, PROTOCOL, protocolProblem, socketUrl, upload } from "./api.ts"
+import { type Folder, type Found, under } from "./browse.ts"
 import type { Attached } from "./clipboard.ts"
 import type { Server } from "./config.ts"
-import { get, isObj, list, num, type Obj, obj, str } from "./json.ts"
-import { RpcSocket } from "./rpc.ts"
+import { bool, get, isObj, list, num, type Obj, obj, str } from "./json.ts"
+import { CallError, RpcSocket } from "./rpc.ts"
 import { type Provider, readProviders, Shell, ThreadModel, type ThreadRow } from "./store.ts"
 import { openTunnel, type Tunnel } from "./tunnel.ts"
 
@@ -370,7 +371,36 @@ export class Session {
     return this.command("run.interrupt", model.id, { runId: str(run, "id"), holdQueue: true })
   }
 
-  async addProject(path: string): Promise<string> {
+  async browse(folder: string): Promise<Found> {
+    try {
+      const found = await this.call("filesystem.browse", { partialPath: folder })
+      const folders: Folder[] = []
+      for (const entry of list(found, "entries")) {
+        folders.push({ name: str(entry, "name"), path: str(entry, "fullPath") })
+      }
+      return { state: "ready", path: str(found, "parentPath"), folders, problem: "" }
+    } catch (error) {
+      const sent = error instanceof CallError ? error.sent : null
+      const cause = str(get(get(sent, "cause"), "cause"), "message")
+      const missing = bool(sent, "pathMissing") || cause.startsWith("ENOENT")
+      const problem = cause.startsWith("ENOTDIR")
+        ? "That is a file, not a folder."
+        : str(sent, "failure") === "windows_path_unsupported"
+          ? "This server does not run Windows, so it has no such path."
+          : messageOf(error)
+      return { state: missing ? "missing" : "failed", path: "", folders: [], problem }
+    }
+  }
+
+  /** Which of these folders hold a Git repository, or a worktree of one. */
+  async repositories(paths: string[]): Promise<string[]> {
+    const found = await this.call("filesystem.getMetadata", { paths: paths.map((path) => under(path, ".git")) })
+    const entries = list(found, "entries")
+    return paths.filter((_path, index) => isObj(entries[index]))
+  }
+
+  /** Makes a project of a folder, and the folder too when it is to be a new one. */
+  async addProject(path: string, create: boolean): Promise<string> {
     const projectId = randomUUID()
     const title = path.replace(/[/\\]+$/, "").split(/[/\\]/).pop() ?? path
     const made = await this.call("projects.mutate", {
@@ -379,6 +409,7 @@ export class Session {
       projectId,
       title: title === "" ? path : title,
       workspaceRoot: path,
+      ...(create ? { createWorkspaceRootIfMissing: true } : {}),
     })
     return str(made, "id") || projectId
   }

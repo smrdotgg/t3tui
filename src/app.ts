@@ -1,6 +1,7 @@
 import { homedir } from "node:os"
 import { type Key, matchesShortcut } from "tui"
 import { messageOf, pair } from "./api.ts"
+import { above, Browser, inside, rooted, type Row, trimmed } from "./browse.ts"
 import { type Attached, type Clip, pastedImages, readClipboard } from "./clipboard.ts"
 import { type Config, rememberServer, saveConfig, type Server } from "./config.ts"
 import { type Diff, readDiff } from "./diff.ts"
@@ -20,6 +21,8 @@ export interface Choice {
   end: string
   /** What is set now. */
   current: boolean
+  /** Listed last, whatever was typed. */
+  stays?: boolean
   run: () => void
 }
 
@@ -151,6 +154,7 @@ export class App {
   thread: ThreadModel | null = null
   draft: Draft | null = null
   picker: Picker | null = null
+  browser: Browser | null = null
   viewer: Viewer | null = null
   help = false
   helpTop = 0
@@ -218,12 +222,14 @@ export class App {
   askServer(error: string): void {
     this.connect = { text: "", link: "", busy: false, error }
     this.picker = null
+    this.browser = null
     this.deps.redraw()
   }
 
   useServer(server: Server): void {
     this.session?.stop()
     this.connect = null
+    this.browser = null
     this.thread = null
     this.panel = null
     this.anchor = null
@@ -1212,7 +1218,8 @@ export class App {
       }
     }
     found.sort((left, right) => right.score - left.score)
-    return found.map((entry) => entry.choice)
+    const rest = all.filter((choice) => choice.stays === true)
+    return [...found.map((entry) => entry.choice).filter((choice) => choice.stays !== true), ...rest]
   }
 
   choose(at: number): void {
@@ -1240,12 +1247,12 @@ export class App {
       const out: Choice[] = []
       const now = Date.now()
       const shell = this.session?.shell
-      for (const section of ["pinned", "active", "snoozed", "settled"] as const) {
+      for (const section of ["pinned", "active", "working", "snoozed", "settled"] as const) {
         for (const row of shell?.section(section, now) ?? []) {
           out.push({
             label: clean(row.title),
             detail: this.projectName(row.projectId),
-            end: section === "snoozed" || section === "settled" ? section : "",
+            end: section === "pinned" || section === "active" ? "" : section,
             current: false,
             run: () => this.openThread(row.id),
           })
@@ -1400,6 +1407,10 @@ export class App {
   }
 
   pickProject(): void {
+    if (this.session?.shell.projects.size === 0) {
+      this.addProject()
+      return
+    }
     this.openPicker("Project", "Search projects", () => {
       const out: Choice[] = []
       for (const project of this.session?.shell.projects.values() ?? []) {
@@ -1412,24 +1423,75 @@ export class App {
         })
       }
       out.sort((left, right) => (left.label.toLowerCase() < right.label.toLowerCase() ? -1 : 1))
-      out.push(this.command("Add project…", "", () => this.addProject()))
+      out.push({ label: "Add project…", detail: "", end: "", current: false, stays: true, run: () => this.addProject() })
       return out
     })
   }
 
+  /** Opens the server's folders, to make a project of one. */
   addProject(): void {
-    this.openPicker("Add project", "Path of a folder on the server", () => [], (path) => {
-      const session = this.session
-      if (session === null) {
-        return
-      }
-      this.report(
-        session.addProject(path).then((id) => {
-          this.say(`Added ${baseName(path)}.`)
+    const session = this.session
+    if (session === null) {
+      return
+    }
+    const browser: Browser = new Browser({
+      look: (folder) => session.browse(folder),
+      repositories: (paths) => session.repositories(paths),
+      places: this.places(),
+      redraw: () => this.deps.redraw(),
+      add: async (path, create) => {
+        const known = this.projectAt(path)
+        const id = known !== "" ? known : await session.addProject(path, create)
+        // It may have been closed, or the server changed, while this one answered.
+        if (this.browser === browser) {
+          this.browser = null
           this.newThread(id)
-        }),
-      )
+        }
+        if (known === "") {
+          this.say(`Added ${baseName(path)}.`)
+        }
+      },
     })
+    this.browser = browser
+    this.closeCompletions()
+    this.deps.redraw()
+  }
+
+  /** The project a folder already is, or "". */
+  projectAt(path: string): string {
+    for (const project of this.session?.shell.projects.values() ?? []) {
+      if (trimmed(project.root) === trimmed(path)) {
+        return project.id
+      }
+    }
+    return ""
+  }
+
+  /** Where to look for a new project's folder: first where most of the others are. */
+  private places(): Row[] {
+    const counts = new Map<string, number>()
+    for (const project of this.session?.shell.projects.values() ?? []) {
+      const folder = above(project.root)
+      // Not what tools keep for themselves, such as ~/.t3/scratch.
+      if (rooted(folder) && !/[/\\]\./.test(folder)) {
+        counts.set(folder, (counts.get(folder) ?? 0) + 1)
+      }
+    }
+    const current = above(this.session?.shell.projects.get(this.projectId())?.root ?? "")
+    const holding = [...counts].sort((left, right) => right[1] - left[1] || Number(right[0] === current) - Number(left[0] === current))
+    const place = (path: string, detail: string): Row => ({ kind: "place", label: path, path, detail })
+    const out = holding.slice(0, 8).map(([path, count]) => place(path, plural(count, "project")))
+    const usual = str(this.session?.settings, "addProjectBaseDirectory")
+    if (rooted(usual)) {
+      const base = inside(usual)
+      out.splice(0, out.length, place(base, "from T3 Code's settings"), ...out.filter((row) => row.path !== base))
+    }
+    for (const [path, detail] of [["~/", "home"], ["/", "everything"]] as const) {
+      if (!out.some((row) => row.path === path)) {
+        out.push(place(path, detail))
+      }
+    }
+    return out
   }
 
   pickServer(): void {
@@ -1710,6 +1772,9 @@ export class App {
     if (this.picker !== null) {
       return this.pickerKey(this.picker, key)
     }
+    if (this.browser !== null) {
+      return this.browserKey(this.browser, key)
+    }
     if (this.help) {
       return this.helpKey(key)
     }
@@ -1728,9 +1793,37 @@ export class App {
     return this.composerKeys(key)
   }
 
+  private browserKey(browser: Browser, key: Key): boolean {
+    if (key.name === "escape") {
+      this.browser = null
+      return true
+    }
+    if (matchesShortcut(key, "ctrl+v") || matchesShortcut(key, "alt+v") || (key.name === "paste" && key.text.trim() === "")) {
+      const read = this.deps.clipboard ?? readClipboard
+      this.report(
+        read().then((clip) => {
+          browser.paste(clip.text)
+          this.deps.redraw()
+        }),
+      )
+      return true
+    }
+    return browser.key(key)
+  }
+
   private interruptKey(): void {
     if (this.picker !== null) {
       this.picker = null
+      return
+    }
+    if (this.browser !== null) {
+      const chosen = this.browser.editor.selected()
+      if (chosen === "") {
+        this.browser = null
+      } else {
+        this.deps.copy(chosen)
+        this.say("Copied")
+      }
       return
     }
     if (this.viewer !== null || this.help) {
@@ -2141,6 +2234,8 @@ export class App {
     if (this.picker !== null) {
       const count = this.picked().length
       this.picker.at = Math.max(0, Math.min(count - 1, this.picker.at + Math.sign(by)))
+    } else if (this.browser !== null) {
+      this.browser.move(Math.sign(by), false)
     } else if (this.help) {
       this.helpTop = Math.max(0, this.helpTop + by)
     } else if (this.viewer !== null) {

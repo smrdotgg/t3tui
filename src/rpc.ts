@@ -13,6 +13,16 @@ interface Pending {
   failed: (error: Error) => void
 }
 
+/** A call the server refused, with the error it sent. */
+export class CallError extends Error {
+  sent: unknown
+  constructor(message: string, sent: unknown) {
+    super(message)
+    this.name = "CallError"
+    this.sent = sent
+  }
+}
+
 /** What a failed call said, from the causes Effect's RPC sends. */
 export function failureOf(exit: unknown): string {
   for (const cause of list(exit, "cause")) {
@@ -118,7 +128,7 @@ export class RpcSocket {
       if (str(exit, "_tag") === "Success") {
         entry?.done(get(exit, "value"))
       } else {
-        entry?.failed(new Error(failureOf(exit)))
+        entry?.failed(new CallError(failureOf(exit), get(list(exit, "cause")[0], "error")))
       }
     } else if (tag === "Ping") {
       this.send({ _tag: "Pong" })

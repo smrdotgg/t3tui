@@ -1,10 +1,11 @@
 import { drawBox, fill, type Frame, Input, type Rect, text, widthOf, wrap } from "tui"
 import type { App, Choice, Hit } from "./app.ts"
 import { modeLabel } from "./app.ts"
+import type { Browser, Row } from "./browse.ts"
 import { diffMark, diffStyle } from "./diff.ts"
 import { sizeOf } from "./clipboard.ts"
 import { EditorField } from "./editor.ts"
-import { ago, clean, oneLine, plural, shortPath, took } from "./format.ts"
+import { ago, baseName, clean, oneLine, plural, shortPath, took } from "./format.ts"
 import { num, obj, str, time } from "./json.ts"
 import { type Look, lookOf, SPIN_MS, SPINNER, theme } from "./look.ts"
 import { Stage } from "./stage.ts"
@@ -50,7 +51,7 @@ export function draw(app: App, frame: Frame): void {
         }
       }),
   )
-  if (app.picker !== null) {
+  if (app.picker !== null || app.browser !== null) {
     app.hits = []
     const cursor = frame.cursor
     Stage.Root(
@@ -63,6 +64,7 @@ export function draw(app: App, frame: Frame): void {
             frame.cursor = null
           }
           drawPicker(app, look, frame.rect)
+          drawBrowser(app, look, frame.rect)
         }),
     )
   }
@@ -940,6 +942,7 @@ function drawPicker(app: App, look: Look, rect: Rect): void {
     frame,
     {
       id: "picker",
+      autoFocus: true,
       label: picker.title || "Search",
       value: picker.query,
       placeholder: picker.placeholder,
@@ -966,6 +969,143 @@ function drawPicker(app: App, look: Look, rect: Rect): void {
       drawChoice(look, choice, { x: x + 1, y: list + row, columns: width - 2, rows: 1 }, at === picker.at)
       hit(app, x, list + row, width, 1, () => app.choose(at))
     }
+  }
+}
+
+const FOLDER_ROWS = 12
+
+/** The end of a path, when all of it does not fit. */
+function cutStart(value: string, columns: number): string {
+  if (widthOf(value) <= columns) {
+    return value
+  }
+  let from = value.length - Math.max(0, columns - 1)
+  while (from < value.length && widthOf(value.slice(from)) > columns - 1) {
+    from++
+  }
+  return columns < 1 ? "" : `…${value.slice(from)}`
+}
+
+/** The server's folders, to make a project of one. It keeps its height, so nothing jumps. */
+function drawBrowser(app: App, look: Look, rect: Rect): void {
+  const browser = app.browser
+  if (browser === null || app.picker !== null) {
+    return
+  }
+  const frame = look.frame
+  const rows = Math.max(1, Math.min(FOLDER_ROWS, rect.rows - 8))
+  const width = Math.min(76, rect.columns - 4)
+  const x = Math.floor((rect.columns - width) / 2)
+  const y = Math.max(0, Math.floor((rect.rows - rows - 6) / 3))
+  const area = { x, y, columns: width, rows: rows + 6 }
+  hit(app, 0, 0, rect.columns, rect.rows, () => {
+    app.browser = null
+  })
+  hit(app, x, y, width, area.rows, () => {})
+  fill(frame.cells, area, look.plain)
+  drawBox(frame.cells, area, { border: "rounded", title: cut(`Add a project on ${app.session?.server.name ?? ""}`, width - 6), style: look.accent, titleStyle: look.bold })
+  EditorField.Root(
+    frame,
+    {
+      id: "browse",
+      label: "Folder",
+      // It can follow a picker in the same layer, and then nothing else gives it the focus.
+      autoFocus: true,
+      editor: browser.editor,
+      plain: look.plain,
+      dim: look.dim,
+      chosen: look.selected,
+      placeholder: "Pick a place to start, or type a path",
+      onSubmit: () => {},
+    },
+    (root) => EditorField.Field(root, { x: x + 3, y: y + 1, columns: width - 6, rows: 1 }),
+  )
+  const list = y + 3
+  const inner = { x: x + 1, columns: width - 2 }
+  const note = browser.note()
+  const top = Math.max(0, Math.min(browser.rows.length - rows, browser.at - rows + 1))
+  if (browser.loading) {
+    // Drawing one that does not show yet keeps the frames coming.
+    const mark = spinner(frame)
+    text(frame, x + 3, list, browser.slow ? mark : "", look.dim)
+  }
+  for (let row = 0; row < rows; row++) {
+    const at = top + row
+    const item = browser.rows[at]
+    if (item) {
+      drawFolder(app, browser, look, item, { ...inner, y: list + row, rows: 1 }, at === browser.at)
+      hit(app, x, list + row, width, 1, () => browser.choose(at))
+    }
+  }
+  if (note !== "" && browser.rows.length < rows) {
+    text(frame, x + 3, list + browser.rows.length, cut(note, width - 6), browser.failed ? look.bad : look.dim)
+  }
+  const foot = y + area.rows - 2
+  if (browser.busy) {
+    text(frame, x + 3, foot, `${spinner(frame)} Adding`, look.dim)
+  } else if (browser.error !== "") {
+    text(frame, x + 3, foot, cut(oneLine(browser.error), width - 6), look.bad)
+  } else {
+    drawBrowserKeys(app, browser, look, { ...inner, y: foot, rows: 1 })
+  }
+}
+
+function drawFolder(app: App, browser: Browser, look: Look, item: Row, rect: Rect, on: boolean): void {
+  const frame = look.frame
+  if (on) {
+    fill(frame.cells, rect, look.chosen)
+  }
+  const plain = on ? look.chosen : look.plain
+  const dim = on ? look.chosenDim : look.dim
+  const right = rect.x + rect.columns - 2
+  const known = item.kind === "add" || item.kind === "folder" ? app.projectAt(item.path) : ""
+  const name = clean(baseName(item.path))
+  if (item.kind === "folder" || item.kind === "place") {
+    const mark = known !== "" ? "project" : browser.repositories.has(item.path) ? "git" : item.detail
+    const end = mark === "" ? right : rightText(frame, right, rect.y, mark, dim) - 2
+    text(frame, rect.x + 2, rect.y, cut(item.kind === "folder" ? `${clean(item.label)}/` : clean(item.label), end - rect.x - 2), plain)
+    return
+  }
+  const label = known !== "" ? `New thread in ${clean(app.projectName(known))}` : item.kind === "create" ? `Create ${name}` : `Add ${name}`
+  text(frame, rect.x, rect.y, "+", on ? look.chosen : look.accent)
+  const next = text(frame, rect.x + 2, rect.y, cut(label, right - rect.x - 2), on ? look.chosen : look.bold)
+  const detail = known !== "" ? "already a project" : clean(item.path)
+  if (next + 6 < right) {
+    text(frame, next + 2, rect.y, cutStart(detail, right - next - 2), dim)
+  }
+}
+
+function drawBrowserKeys(app: App, browser: Browser, look: Look, rect: Rect): void {
+  const frame = look.frame
+  const row = browser.rows[browser.at]
+  const right = rect.x + rect.columns - 2
+  let at = rect.x + 2
+  const add = (key: string, label: string, run: () => void) => {
+    const columns = widthOf(key) + 1 + widthOf(label)
+    if (at + columns > right) {
+      return
+    }
+    hit(app, at, rect.y, columns, 1, run)
+    text(frame, text(frame, at, rect.y, key, look.plain) + 1, rect.y, label, look.dim)
+    at += columns + 3
+  }
+  if (row) {
+    const known = row.kind === "add" && app.projectAt(row.path) !== ""
+    const does = row.kind === "folder" || row.kind === "place" ? "open" : known ? "start a thread" : row.kind === "create" ? "create and add" : "add"
+    add("enter", does, () => browser.choose(browser.at))
+  } else if (browser.failed) {
+    add("enter", "try again", () => browser.choose(browser.at))
+  }
+  if (browser.canRise) {
+    add("←", "up", () => browser.rise())
+  }
+  add("esc", "close", () => {
+    app.browser = null
+  })
+  const folders = browser.rows.filter((item) => item.kind === "folder").length
+  const count = folders > 0 ? plural(folders, "folder") : ""
+  if (count !== "" && at + count.length <= right) {
+    rightText(frame, right, rect.y, count, look.faint)
   }
 }
 
@@ -1047,7 +1187,7 @@ function drawViewer(app: App, look: Look, rect: Rect): void {
 const KEYS: [string, string][] = [
   ["", "Threads"],
   ["ctrl+k", "Search threads and commands"],
-  ["ctrl+n", "New thread; again to choose its project"],
+  ["ctrl+n", "New thread; again to choose or add its project"],
   ["alt+↑ alt+↓", "Previous and next thread"],
   ["tab", "Move to the sidebar"],
   ["ctrl+b", "Show or hide the sidebar"],
@@ -1074,6 +1214,10 @@ const KEYS: [string, string][] = [
   ["ctrl+end", "Back to the latest"],
   ["ctrl+o", "Show or hide the details of work"],
   ["ctrl+g", "Changes in the thread"],
+  ["", "Adding a project"],
+  ["type", "Narrow the folders; / goes in, // and ~ start over"],
+  ["enter  →", "Open a folder; on the first row, enter adds this one"],
+  ["←", "Up a folder; backspace too"],
   ["", "In the sidebar"],
   ["enter", "Open"],
   ["n  s  p", "New thread, settle, pin"],

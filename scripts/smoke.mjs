@@ -42,6 +42,15 @@ function answer(message, say) {
   } else if (message.tag === "attachments.createUploadUrl") {
     const value = { attachmentId: "pending-1", relativeUrl: "/api/attachments/upload/a.b", expiresAt: Date.now() + 60_000 }
     say({ _tag: "Exit", requestId: message.id, exit: { _tag: "Success", value } })
+  } else if (message.tag === "filesystem.browse") {
+    const path = message.payload.partialPath.replace(/(.)\/$/, "$1")
+    const entries = (path === "/srv" ? ["next", "shop"] : []).map((name) => ({ name, fullPath: `${path}/${name}` }))
+    say({ _tag: "Exit", requestId: message.id, exit: { _tag: "Success", value: { parentPath: path, entries } } })
+  } else if (message.tag === "filesystem.getMetadata") {
+    say({ _tag: "Exit", requestId: message.id, exit: { _tag: "Success", value: { entries: message.payload.paths.map(() => null) } } })
+  } else if (message.tag === "projects.mutate") {
+    sent.push(message.payload)
+    say({ _tag: "Exit", requestId: message.id, exit: { _tag: "Success", value: { id: message.payload.projectId } } })
   } else if (message.tag === "orchestration.dispatchCommand") {
     sent.push(message.payload)
     say({ _tag: "Exit", requestId: message.id, exit: { _tag: "Success", value: { sequence: 1 } } })
@@ -225,6 +234,16 @@ if (pty === null) {
   assert.deepEqual([last.attachments[0].id, last.attachments[0].mimeType, last.attachments[0].sizeBytes], ["pending-1", "image/png", uploads[0].length])
   assert.equal(uploads[0].subarray(1, 4).toString(), "PNG")
   console.log("ok  selects with the mouse, and sends an image from the clipboard")
+  await type("\x0b")
+  await type("add proj")
+  await type("\r")
+  await until("lists the server's folders", () => output.includes("next/") && output.includes("project"))
+  await type("ne")
+  await type("\r")
+  await until("goes into a folder", () => output.includes("Add next"))
+  await type("\r")
+  await until("adds the folder", () => sent.some((command) => command.type === "project.create" && command.workspaceRoot === "/srv/next"))
+  console.log("ok  finds a folder and adds it as a project")
   await type("\x03")
   await type("\x03")
   await until("quits", () => exit !== null)
