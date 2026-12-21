@@ -1,0 +1,98 @@
+import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"
+import { homedir } from "node:os"
+import { join } from "node:path"
+import { get, isObj, list, num, type Obj, parse, str } from "./json.ts"
+
+/** A paired server. `ssh` is the host its port is forwarded through, when it isn't reachable. */
+export interface Server {
+  id: string
+  name: string
+  base: string
+  token: string
+  expiresAt: number
+  ssh: string
+}
+
+export interface Config {
+  servers: Server[]
+  /** The id of the server used last. */
+  last: string
+  /** The model picked last, for new threads: a T3 `ModelSelection`. */
+  model: Obj | null
+  sidebar: boolean
+}
+
+export function configDir(): string {
+  const own = process.env.T3TUI_HOME
+  if (own !== undefined && own !== "") {
+    return own
+  }
+  if (process.platform === "win32") {
+    return join(process.env.APPDATA ?? join(homedir(), "AppData", "Roaming"), "t3tui")
+  }
+  const xdg = process.env.XDG_CONFIG_HOME
+  return join(xdg !== undefined && xdg !== "" ? xdg : join(homedir(), ".config"), "t3tui")
+}
+
+export function loadConfig(): Config {
+  const file = join(configDir(), "config.json")
+  const raw = existsSync(file) ? parse(readFileSync(file, "utf8")) : null
+  const servers: Server[] = []
+  for (const item of list(raw, "servers")) {
+    const base = str(item, "base")
+    const token = str(item, "token")
+    if (base !== "" && token !== "") {
+      servers.push({
+        id: str(item, "id"),
+        name: str(item, "name") || base,
+        base,
+        token,
+        expiresAt: num(item, "expiresAt"),
+        ssh: str(item, "ssh"),
+      })
+    }
+  }
+  const model = get(raw, "model")
+  return {
+    servers,
+    last: str(raw, "last"),
+    model: isObj(model) ? model : null,
+    sidebar: get(raw, "sidebar") !== false,
+  }
+}
+
+/** Writes the config so only its owner can read it: it holds access tokens. */
+export function saveConfig(config: Config): void {
+  const dir = configDir()
+  mkdirSync(dir, { recursive: true, mode: 0o700 })
+  const file = join(dir, "config.json")
+  const next = `${file}.${process.pid}.tmp`
+  writeFileSync(next, `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 })
+  if (process.platform !== "win32") {
+    chmodSync(next, 0o600)
+  }
+  renameSync(next, file)
+}
+
+/** Adds a server, or replaces the one saved for the same environment. */
+export function rememberServer(config: Config, server: Server): void {
+  config.servers = config.servers.filter((item) => item.id !== server.id)
+  config.servers.push(server)
+  config.last = server.id
+  saveConfig(config)
+}
+
+export function findServer(config: Config, name: string): Server | null {
+  const wanted = name.toLowerCase()
+  for (const server of config.servers) {
+    if (
+      server.id === name ||
+      server.name.toLowerCase() === wanted ||
+      server.base === wanted ||
+      server.base.replace(/^https?:\/\//, "") === wanted
+    ) {
+      return server
+    }
+  }
+  return null
+}

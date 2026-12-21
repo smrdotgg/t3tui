@@ -1,0 +1,245 @@
+import { spawnSync } from "node:child_process"
+import { dirname } from "node:path"
+import { type Frame, runApp } from "tui"
+import { ApiError, messageOf, pair } from "./api.ts"
+import { App } from "./app.ts"
+import { type Config, configDir, findServer, loadConfig, rememberServer, saveConfig, type Server } from "./config.ts"
+import { oneLine } from "./format.ts"
+import { parsePairing } from "./link.ts"
+import { SPIN_MS, theme } from "./look.ts"
+import { isLoopback, pairOverSsh, pairThroughTunnel } from "./remote.ts"
+import { Session } from "./session.ts"
+import { REPO, VERSION } from "./version.ts"
+import { draw } from "./view.ts"
+
+const HELP = `t3tui ${VERSION}, a terminal client for T3 Code
+
+Usage
+  t3tui                     Open the server used last
+  t3tui <server>            Open a saved server by name or address
+  t3tui ssh <host>          Pair with the T3 Code server on an SSH host, and open it
+  t3tui <link>              Pair with a link from \`t3 pair\`, and open it
+  t3tui <link> --ssh <host> Reach the link's server through SSH
+  t3tui threads             Print the threads on the server used last
+  t3tui servers             List saved servers
+  t3tui forget <server>     Remove a saved server
+  t3tui update              Install the newest version
+
+Options
+  --no-mouse                Leave the mouse to the terminal
+  --version, --help
+
+Servers and their access tokens are saved in ${configDir()}
+`
+
+function fail(message: string): never {
+  process.stderr.write(`t3tui: ${message}\n`)
+  process.exit(1)
+}
+
+function update(): never {
+  const base = `https://github.com/${REPO}/releases/latest/download`
+  // Over this copy, wherever it was installed.
+  const env = { ...process.env, T3TUI_INSTALL: dirname(process.execPath) }
+  const done =
+    process.platform === "win32"
+      ? spawnSync("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", `irm ${base}/install.ps1 | iex`], { stdio: "inherit", env })
+      : spawnSync("sh", ["-c", `curl -fsSL ${base}/install.sh | sh`], { stdio: "inherit", env })
+  process.exit(done.status ?? 1)
+}
+
+const STATES: { [key: string]: string } = {
+  approval: "needs approval",
+  input: "has a question",
+  working: "working",
+  failed: "failed",
+  done: "done",
+  idle: "",
+}
+
+/** Prints the threads in the sidebar's order, a line each, with tabs between the fields. */
+function printThreads(server: Server): Promise<number> {
+  return new Promise((resolve) => {
+    let ended = false
+    const end = (code: number) => {
+      if (!ended) {
+        ended = true
+        session.stop()
+        resolve(code)
+      }
+    }
+    const session: Session = new Session(server, {
+      row: () => {},
+      changed: () => {
+        if (ended) {
+          return
+        }
+        if (session.phase === "blocked" || session.phase === "offline") {
+          process.stderr.write(`t3tui: ${session.problem}\n`)
+          end(1)
+        } else if (session.shell.ready) {
+          const now = Date.now()
+          for (const section of ["pinned", "active"] as const) {
+            for (const row of session.shell.section(section, now)) {
+              const project = session.shell.projects.get(row.projectId)?.title ?? ""
+              process.stdout.write(`${oneLine(row.title)}\t${oneLine(project)}\t${STATES[row.attention()] ?? ""}\n`)
+            }
+          }
+          end(0)
+        }
+      },
+    })
+    session.start()
+  })
+}
+
+function open(config: Config, server: Server | null, mouse: boolean): void {
+  let frameNow: Frame | null = null
+  let stopping = false
+  const app = new App(
+    config,
+    {
+      redraw: () => running.redraw(),
+      quit: () => {
+        if (!stopping) {
+          stopping = true
+          app.session?.stop()
+          process.stdout.write("\x1b]0;\x07")
+          running.exit(0)
+        }
+      },
+      terminal: (sequence) => {
+        process.stdout.write(sequence)
+      },
+      copy: (value) => frameNow?.copy(value),
+      openSession: (target, events) => new Session(target, events),
+    },
+    mouse,
+  )
+  const running = runApp({
+    view: (frame) => {
+      frameNow = frame
+      draw(app, frame)
+    },
+    theme,
+    mouse: { motion: false },
+    onFocusChange: (focused) => app.setFocused(focused),
+  })
+  setInterval(() => {
+    if (app.animated()) {
+      running.redraw()
+    }
+  }, SPIN_MS)
+  // The ages in the sidebar.
+  setInterval(() => running.redraw(), 30_000)
+  app.start(server)
+}
+
+function lastServer(config: Config): Server | null {
+  return config.servers.find((item) => item.id === config.last) ?? config.servers[0] ?? null
+}
+
+async function main(): Promise<void> {
+  const words: string[] = []
+  let ssh = ""
+  let mouse = true
+  const args = process.argv.slice(2)
+  for (let index = 0; index < args.length; index++) {
+    const arg = args[index] ?? ""
+    if (arg === "--help" || arg === "-h" || arg === "help") {
+      process.stdout.write(HELP)
+      return
+    }
+    if (arg === "--version" || arg === "-v") {
+      process.stdout.write(`${VERSION}\n`)
+      return
+    }
+    if (arg === "--no-mouse") {
+      mouse = false
+    } else if (arg === "--ssh") {
+      ssh = args[++index] ?? ""
+      if (ssh === "") {
+        fail("--ssh needs a host.")
+      }
+    } else if (arg.startsWith("-")) {
+      fail(`Unknown option ${arg}. See t3tui --help.`)
+    } else {
+      words.push(arg)
+    }
+  }
+  const config = loadConfig()
+  const command = words[0] ?? ""
+  if (command === "update") {
+    update()
+  }
+  if (command === "servers") {
+    for (const server of config.servers) {
+      const through = server.ssh === "" ? "" : `  through ${server.ssh}`
+      process.stdout.write(`${server.id === config.last ? "* " : "  "}${server.name}  ${server.base}${through}\n`)
+    }
+    if (config.servers.length === 0) {
+      process.stdout.write("No servers yet. Run t3tui to add one.\n")
+    }
+    return
+  }
+  if (command === "threads") {
+    const last = lastServer(config)
+    if (last === null) {
+      fail("No servers yet. Run t3tui to add one.")
+    }
+    process.exit(await printThreads(last))
+  }
+  if (command === "forget") {
+    const server = findServer(config, words.slice(1).join(" "))
+    if (server === null) {
+      fail("There is no saved server by that name. See t3tui servers.")
+    }
+    config.servers = config.servers.filter((item) => item.id !== server.id)
+    saveConfig(config)
+    process.stdout.write(`Forgot ${server.name}. Its access can also be revoked in T3 Code's connection settings.\n`)
+    return
+  }
+
+  let server: Server | null = null
+  const wanted = command === "pair" ? words.slice(1).join(" ") : words.join(" ")
+  if (command === "ssh") {
+    const target = words[1] ?? ""
+    if (target === "") {
+      fail("Which host? Run t3tui ssh you@server.")
+    }
+    server = config.servers.find((item) => item.ssh === target && item.expiresAt > Date.now()) ?? null
+    if (server === null) {
+      process.stderr.write(`Pairing with T3 Code on ${target}\n`)
+      server = await pairOverSsh(target)
+      rememberServer(config, server)
+    }
+  } else if (wanted !== "") {
+    server = findServer(config, wanted)
+    if (server === null) {
+      const pairing = parsePairing(wanted)
+      if (pairing === null || pairing.code === "") {
+        fail(`"${wanted}" is not a saved server or a pairing link. See t3tui --help.`)
+      }
+      if (ssh === "" && isLoopback(pairing.base)) {
+        try {
+          server = await pair(pairing.base, pairing.code)
+        } catch (error) {
+          fail(`${messageOf(error)}\nThat link only works on the server itself. From another machine, add --ssh you@server.`)
+        }
+      } else {
+        server = ssh === "" ? await pair(pairing.base, pairing.code) : await pairThroughTunnel(pairing, ssh)
+      }
+      rememberServer(config, server)
+    }
+  } else {
+    server = lastServer(config)
+  }
+  if (process.stdin.isTTY !== true || process.stdout.isTTY !== true) {
+    fail("t3tui needs a terminal.")
+  }
+  open(config, server, mouse)
+}
+
+main().catch((error: unknown) => {
+  fail(error instanceof ApiError ? error.message : messageOf(error))
+})

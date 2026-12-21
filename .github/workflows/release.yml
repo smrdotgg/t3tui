@@ -1,0 +1,137 @@
+name: Release
+on:
+  push:
+    tags: ["v*"]
+  # A run by hand builds and tests everything, and publishes nothing.
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        include:
+          - { name: linux-x64, target: x86_64-linux-musl, runtime: linux-x64-musl }
+          - { name: linux-arm64, target: aarch64-linux-musl, runtime: linux-arm64-musl }
+          - { name: macos-arm64, target: aarch64-macos, runtime: darwin-arm64 }
+          - { name: macos-x64, target: x86_64-macos, runtime: darwin-x64 }
+          - { name: windows-x64, target: x86_64-windows-gnu, runtime: win32-x64-msvc }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - name: The tag matches the version
+        if: github.ref_type == 'tag'
+        run: |
+          test "$GITHUB_REF_NAME" = "v$(node -p 'require("./package.json").version')"
+          grep -q "\"${GITHUB_REF_NAME#v}\"" src/version.ts
+      - name: Install Zig
+        run: |
+          curl -fsSL --retry 3 -o /tmp/zig.tar.xz https://ziglang.org/download/0.17.1/zig-x86_64-linux-0.17.1.tar.xz
+          echo "3581863e3cbcfd0fce0efc682ce7e9e93da96668a977791d356a26d2a7e9b17a  /tmp/zig.tar.xz" | sha256sum -c
+          mkdir -p "$RUNNER_TEMP/zig"
+          tar -xJf /tmp/zig.tar.xz -C "$RUNNER_TEMP/zig" --strip-components=1
+          echo "$RUNNER_TEMP/zig" >> "$GITHUB_PATH"
+      - run: npm ci
+      - run: npm i --no-save --force "@scriptc/runtime-${{ matrix.runtime }}@0.6.0"
+      - name: Build
+        env:
+          SCRIPTC_TARGET: ${{ matrix.target }}
+        run: |
+          mkdir -p out
+          if [ "${{ matrix.name }}" = windows-x64 ]; then
+            npx scriptc build src/main.ts -o out/t3tui.exe
+            (cd out && zip "../t3tui-${{ matrix.name }}.zip" t3tui.exe)
+          else
+            npx scriptc build src/main.ts -o out/t3tui
+            chmod 755 out/t3tui
+            tar -C out -czf "t3tui-${{ matrix.name }}.tar.gz" t3tui
+          fi
+      - uses: actions/upload-artifact@v7
+        with:
+          name: t3tui-${{ matrix.name }}
+          path: t3tui-${{ matrix.name }}.*
+          if-no-files-found: error
+
+  package:
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          path: release
+          pattern: t3tui-*
+          merge-multiple: true
+      - run: |
+          cp install.sh install.ps1 release/
+          cd release
+          sha256sum t3tui-* > SHA256SUMS
+          cat SHA256SUMS
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release
+          path: release
+          if-no-files-found: error
+
+  # Installs with the real installer, then runs what it installed.
+  try:
+    needs: package
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-15, macos-15-intel, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    env:
+      T3TUI_BASE_URL: http://127.0.0.1:8123
+      T3TUI_NO_MODIFY_PATH: "1"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v8
+        with:
+          name: release
+          path: release
+      - run: npm i --prefix "$RUNNER_TEMP/pty" node-pty@1.1.0 && mkdir -p node_modules && cp -R "$RUNNER_TEMP/pty/node_modules/." node_modules/
+        shell: bash
+      - name: Install and run
+        if: runner.os != 'Windows'
+        run: |
+          node scripts/serve.mjs release 8123 &
+          curl -fsS --retry 10 --retry-connrefused --retry-delay 1 http://127.0.0.1:8123/install.sh | T3TUI_INSTALL="$RUNNER_TEMP/bin" sh
+          node scripts/smoke.mjs "$RUNNER_TEMP/bin/t3tui"
+      - name: Install and run
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          $server = Start-Process node -ArgumentList "scripts/serve.mjs", "release", "8123" -PassThru -NoNewWindow
+          Start-Sleep 3
+          $env:T3TUI_INSTALL = "$env:RUNNER_TEMP\bin"
+          irm http://127.0.0.1:8123/install.ps1 | iex
+          # Again, over the copy that is there.
+          irm http://127.0.0.1:8123/install.ps1 | iex
+          node scripts/smoke.mjs "$env:RUNNER_TEMP\bin\t3tui.exe"
+          $code = $LASTEXITCODE
+          Stop-Process $server
+          exit $code
+
+  publish:
+    if: github.ref_type == 'tag'
+    needs: try
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: release
+          path: release
+      - run: gh release create "$GITHUB_REF_NAME" release/* --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}

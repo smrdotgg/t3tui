@@ -1,0 +1,1052 @@
+import { drawBox, fill, type Frame, Input, type Rect, Textarea, text, widthOf, wrap } from "tui"
+import type { App, Choice, Hit } from "./app.ts"
+import { modeLabel } from "./app.ts"
+import { diffMark, diffStyle } from "./diff.ts"
+import { ago, clean, oneLine, plural, shortPath, took } from "./format.ts"
+import { num, obj, str, time } from "./json.ts"
+import { type Look, lookOf, SPIN_MS, SPINNER, theme } from "./look.ts"
+import { Stage } from "./stage.ts"
+import type { Attention, ThreadRow } from "./store.ts"
+import { type Block, cut, tokens } from "./transcript.ts"
+
+const WIDE = 100
+const SIDEBAR = 34
+const WIDEST = 116
+
+function hit(app: App, x: number, y: number, columns: number, rows: number, run: () => void): void {
+  const place: Hit = { x, y, columns, rows, run }
+  app.hits.push(place)
+}
+
+function spinner(frame: Frame): string {
+  return SPINNER[Math.floor(frame.time / SPIN_MS) % SPINNER.length] ?? "·"
+}
+
+/** Text that ends at the column before `right`. Returns the column it starts on. */
+function rightText(frame: Frame, right: number, y: number, value: string, style: number): number {
+  const x = right - widthOf(value)
+  text(frame, x, y, value, style)
+  return x
+}
+
+export function draw(app: App, frame: Frame): void {
+  const look = lookOf(frame)
+  app.hits = []
+  frame.mouse = app.mouse
+  if (app.toast !== null && app.toast.until < Date.now()) {
+    app.toast = null
+  }
+  Stage.Root(
+    frame,
+    { id: "app", first: (key) => app.key(key), pointed: (key) => app.pointed(key) },
+    (stage) =>
+      Stage.Layer(stage, frame.rect, () => {
+        if (app.connect !== null) {
+          drawConnect(app, look, frame.rect)
+        } else {
+          drawMain(app, look, frame.rect)
+        }
+      }),
+  )
+  if (app.picker !== null) {
+    app.hits = []
+    const cursor = frame.cursor
+    Stage.Root(
+      frame,
+      { id: "over", first: (key) => app.key(key), pointed: (key) => app.pointed(key) },
+      (stage) =>
+        Stage.Layer(stage, frame.rect, () => {
+          // The field under this one no longer has the focus, nor the cursor.
+          if (frame.cursor === cursor) {
+            frame.cursor = null
+          }
+          drawPicker(app, look, frame.rect)
+        }),
+    )
+  }
+  app.updateTitle()
+}
+
+// Connecting
+
+function drawConnect(app: App, look: Look, rect: Rect): void {
+  const connect = app.connect
+  if (connect === null) {
+    return
+  }
+  const frame = look.frame
+  const width = Math.min(72, rect.columns - 4)
+  const x = Math.max(2, Math.floor((rect.columns - width) / 2))
+  let y = Math.max(1, Math.floor(rect.rows / 2) - 6)
+  const say = (value: string, style: number) => {
+    for (const line of wrap(value, width)) {
+      text(frame, x, y++, line, style)
+    }
+  }
+  const tunnel = connect.link !== ""
+  if (tunnel) {
+    say("Where is that server?", look.accentBold)
+    y++
+    say("The link names an address only the server's own machine can reach. Enter the SSH host you use for that machine.", look.plain)
+  } else {
+    say("Connect to a T3 Code server", look.accentBold)
+    y++
+    say("Enter an SSH host such as you@server, and t3tui pairs through it.", look.plain)
+    y++
+    say("Or run `t3 pair` on the server and paste the link it prints.", look.plain)
+  }
+  y++
+  const box = drawBox(frame.cells, { x, y, columns: width, rows: 3 }, {
+    border: "rounded",
+    style: connect.busy ? look.dim : look.accent,
+  })
+  Input.Root(
+    frame,
+    {
+      id: tunnel ? "connect-ssh" : "connect",
+      label: tunnel ? "SSH host" : "SSH host or pairing link",
+      agent: "secret",
+      value: connect.text,
+      placeholder: tunnel ? "you@server" : "you@server or http://…/pair#token=…",
+      onValueChange: (value) => {
+        connect.text = value
+        connect.error = ""
+      },
+    },
+    (root) => Input.Field(root, { x: box.x + 1, y: box.y, columns: box.columns - 2, rows: 1 }),
+  )
+  y += 3
+  if (connect.busy) {
+    text(frame, x, y, `${spinner(frame)} Connecting`, look.dim)
+  } else if (connect.error !== "") {
+    say(connect.error, look.bad)
+  } else {
+    const back = tunnel || app.session !== null ? "   esc back" : ""
+    text(frame, x, y, `enter connect${back}`, look.dim)
+  }
+}
+
+// The main screen
+
+function drawMain(app: App, look: Look, rect: Rect): void {
+  const frame = look.frame
+  app.wide = rect.columns >= WIDE
+  const beside = app.wide && app.config.sidebar
+  const over = !app.wide && app.sidebarFocus
+  app.sidebarShown = beside || over
+  const side = beside ? SIDEBAR : 0
+  const main = { x: side, y: 0, columns: rect.columns - side, rows: rect.rows }
+  if (app.viewer !== null) {
+    drawViewer(app, look, main)
+  } else if (app.help) {
+    drawHelp(app, look, main)
+  } else {
+    drawThread(app, look, main)
+  }
+  if (app.sidebarShown) {
+    const columns = beside ? SIDEBAR : Math.min(SIDEBAR + 4, rect.columns - 4)
+    app.sidebarColumns = columns
+    const area = { x: 0, y: 0, columns, rows: rect.rows }
+    if (over) {
+      fill(frame.cells, area, look.plain)
+      hit(app, 0, 0, rect.columns, rect.rows, () => app.focusSidebar(false))
+      frame.cursor = null
+    }
+    for (let y = 0; y < rect.rows; y++) {
+      text(frame, columns - 1, y, "│", look.faint)
+    }
+    drawSidebar(app, look, { x: 0, y: 0, columns: columns - 1, rows: rect.rows })
+  }
+}
+
+// The sidebar
+
+interface SideLine {
+  id: string
+  kind: "heading" | "title" | "detail" | "gap" | "single"
+  row: ThreadRow | null
+  label: string
+}
+
+function attentionMark(look: Look, attention: Attention): { mark: string; style: number } {
+  switch (attention) {
+    case "approval":
+      return { mark: "!", style: look.warn }
+    case "input":
+      return { mark: "?", style: look.warn }
+    case "working":
+      return { mark: spinner(look.frame), style: look.accent }
+    case "failed":
+      return { mark: "×", style: look.bad }
+    case "done":
+      return { mark: "●", style: look.good }
+    default:
+      return { mark: " ", style: look.plain }
+  }
+}
+
+function sideLines(app: App): SideLine[] {
+  const shell = app.session?.shell
+  const out: SideLine[] = []
+  if (!shell) {
+    return out
+  }
+  const now = Date.now()
+  const pinned = shell.section("pinned", now)
+  const active = shell.section("active", now)
+  const heading = (label: string, id: string) => {
+    if (out.length > 0) {
+      out.push({ id: "", kind: "gap", row: null, label: "" })
+    }
+    out.push({ id, kind: "heading", row: null, label })
+  }
+  const rows = (threads: ThreadRow[]) => {
+    for (const row of threads) {
+      out.push({ id: row.id, kind: "title", row, label: "" }, { id: row.id, kind: "detail", row, label: "" })
+    }
+  }
+  if (pinned.length > 0) {
+    heading("Pinned", "")
+    rows(pinned)
+  }
+  heading("Threads", "")
+  rows(active)
+  for (const section of ["snoozed", "settled"] as const) {
+    const threads = shell.section(section, now)
+    if (threads.length === 0) {
+      continue
+    }
+    const open = app.openSections.has(section)
+    const name = section === "snoozed" ? "Snoozed" : "Settled"
+    heading(`${open ? "▾" : "▸"} ${name} ${threads.length}`, `section:${section}`)
+    for (const row of open ? threads : []) {
+      out.push({ id: row.id, kind: "single", row, label: "" })
+    }
+  }
+  return out
+}
+
+function drawSidebar(app: App, look: Look, rect: Rect): void {
+  const frame = look.frame
+  const session = app.session
+  const width = rect.columns
+  const online = session?.phase === "online"
+  const name = session?.server.name ?? ""
+  text(frame, rect.x + 1, rect.y, cut(name, width - 5), look.bold)
+  const mark = online ? "●" : session?.phase === "blocked" ? "×" : spinner(frame)
+  text(frame, width - 2, rect.y, mark, online ? look.good : session?.phase === "blocked" ? look.bad : look.warn)
+  hit(app, rect.x, rect.y, width, 1, () => app.pickServer())
+
+  const lines = sideLines(app)
+  const ids: string[] = []
+  for (const line of lines) {
+    if (line.id !== "" && line.kind !== "detail") {
+      ids.push(line.id)
+    }
+  }
+  app.sidebarIds = ids
+  if (app.sidebarFocus && !ids.includes(app.sidebarAt)) {
+    app.sidebarAt = ids[0] ?? ""
+  }
+  const view = { x: rect.x, y: rect.y + 2, columns: width, rows: rect.rows - 2 }
+  app.sidebarRows = view.rows
+  const chosen = app.sidebarFocus ? app.sidebarAt : (app.thread?.id ?? "")
+  const most = Math.max(0, lines.length - view.rows)
+  if (app.sidebarFocus || !app.sidebarHeld) {
+    const at = lines.findIndex((line) => line.id === chosen && chosen !== "")
+    if (at >= 0) {
+      const end = lines[at + 1]?.kind === "detail" ? at + 1 : at
+      if (at < app.sidebarTop) {
+        app.sidebarTop = at <= 1 ? 0 : at
+      } else if (end >= app.sidebarTop + view.rows) {
+        app.sidebarTop = end - view.rows + 1
+      }
+    }
+  }
+  app.sidebarTop = Math.max(0, Math.min(most, app.sidebarTop))
+  const now = Date.now()
+  for (let row = 0; row < view.rows; row++) {
+    const line = lines[app.sidebarTop + row]
+    if (!line) {
+      break
+    }
+    const y = view.y + row
+    // Without a tint, only an inverse row can show where the keys are: too loud while they are not.
+    const on = line.id !== "" && line.id === chosen && (app.sidebarFocus || look.raised >= 0)
+    const current = line.id !== "" && line.id === app.thread?.id
+    if (on) {
+      fill(frame.cells, { x: view.x, y, columns: width, rows: 1 }, look.chosen)
+    }
+    if (line.id !== "") {
+      const id = line.id
+      hit(app, view.x, y, width, 1, () => {
+        app.sidebarHeld = false
+        app.pressSidebar(id)
+      })
+    }
+    if (current) {
+      text(frame, view.x, y, "▌", on ? look.chosen : look.accent)
+    }
+    const plain = on ? look.chosen : look.plain
+    const dim = on ? look.chosenDim : look.dim
+    if (line.kind === "heading") {
+      text(frame, view.x + 1, y, line.label, dim)
+    } else if (line.row !== null && line.kind !== "gap") {
+      drawSideRow(app, look, line, line.row, view.x, y, width, now, plain, dim)
+    }
+  }
+  if (app.sidebarTop < most) {
+    text(frame, width - 2, rect.y + rect.rows - 1, "↓", look.dim)
+  }
+}
+
+function drawSideRow(
+  app: App,
+  look: Look,
+  line: SideLine,
+  row: ThreadRow,
+  x: number,
+  y: number,
+  width: number,
+  now: number,
+  plain: number,
+  dim: number,
+): void {
+  const frame = look.frame
+  const attention = row.attention()
+  if (line.kind === "detail") {
+    const project = app.projectName(row.projectId)
+    const branch = str(row.raw, "branch")
+    const waiting =
+      attention === "approval" ? "Needs approval" : attention === "input" ? "Has a question" : attention === "failed" ? "Failed" : ""
+    const detail = waiting !== "" ? `${project} · ${waiting}` : branch === "" ? project : `${project} · ${branch}`
+    text(frame, x + 3, y, cut(clean(detail), width - 5), dim)
+    return
+  }
+  const { mark, style } = attentionMark(look, attention)
+  // An inverse row keeps its own colors, or the mark would sit on a hole in it.
+  text(frame, x + 1, y, mark, look.raised < 0 && plain === look.chosen ? plain : overlay(look, style, plain))
+  const age = ago(row.activity(), now)
+  const right = rightText(frame, x + width - 1, y, age, dim)
+  const strong = attention !== "idle" && plain === look.plain ? look.bold : plain
+  text(frame, x + 3, y, cut(clean(row.title), right - x - 4), line.kind === "single" ? dim : strong)
+}
+
+/** A mark's color over a chosen row's background. */
+function overlay(look: Look, style: number, under: number): number {
+  if (under !== look.chosen || look.frame.tint === null) {
+    return style
+  }
+  const fg = style === look.accent ? 5 : style === look.good ? 2 : style === look.bad ? 1 : style === look.warn ? 3 : undefined
+  return fg === undefined ? under : look.frame.styles.style({ ...look.frame.tint, fg })
+}
+
+// A thread
+
+function drawThread(app: App, look: Look, rect: Rect): void {
+  const session = app.session
+  const pad = rect.columns >= 60 ? 2 : 1
+  const x = rect.x + pad
+  const width = Math.min(WIDEST, rect.columns - pad * 2)
+  drawHeader(app, look, x, rect.y, rect.columns - pad * 2)
+
+  const status = rect.y + rect.rows - 1
+  drawStatus(app, look, x, status, rect.columns - pad * 2)
+  const bottom =
+    app.panel !== null
+      ? drawPanel(app, look, { x, y: rect.y + 2, columns: width, rows: status - rect.y - 2 })
+      : drawComposer(app, look, { x, y: rect.y + 2, columns: width, rows: status - rect.y - 2 })
+  const view = { x, y: rect.y + 2, columns: width, rows: Math.max(0, bottom - rect.y - 3) }
+  if (app.draft !== null) {
+    drawDraft(app, look, view)
+  } else if (session !== null && (!session.shell.ready || !app.thread?.loaded)) {
+    drawWaiting(app, look, view)
+  } else {
+    drawTranscript(app, look, view)
+  }
+  drawCompletions(app, look, { x, y: rect.y + 1, columns: width, rows: bottom - rect.y - 2 })
+}
+
+function drawHeader(app: App, look: Look, x: number, y: number, width: number): void {
+  const frame = look.frame
+  const draft = app.draft !== null
+  const parts: string[] = []
+  const project = app.projectName(app.projectId())
+  if (project !== "") {
+    parts.push(project)
+  }
+  const branch = draft ? "" : str(app.threadRaw(), "branch")
+  if (branch !== "") {
+    parts.push(branch)
+  }
+  let right = x + width
+  const where = cut(clean(parts.join(" · ")), Math.floor(width / 2))
+  if (where !== "") {
+    right = rightText(frame, right, y, where, look.dim)
+  }
+  if (!app.sidebarShown && app.session !== null) {
+    let waiting = 0
+    for (const row of app.session.shell.threads.values()) {
+      const attention = row.listed && row.id !== app.thread?.id ? row.attention() : "idle"
+      if (attention === "approval" || attention === "input" || attention === "done" || attention === "failed") {
+        waiting++
+      }
+    }
+    if (waiting > 0) {
+      right = rightText(frame, right - 2, y, `● ${waiting}`, look.good)
+      hit(app, right, y, 4, 1, () => app.focusSidebar(true))
+    }
+  }
+  const title = draft ? "New thread" : app.thread === null ? "" : app.threadTitle()
+  text(frame, x, y, cut(clean(title), right - x - 2), look.bold)
+}
+
+function drawWaiting(app: App, look: Look, rect: Rect): void {
+  const session = app.session
+  if (session === null) {
+    return
+  }
+  const frame = look.frame
+  const y = rect.y + Math.max(0, Math.floor(rect.rows / 2) - 1)
+  const said =
+    session.phase === "blocked" || session.phase === "offline"
+      ? session.problem
+      : app.thread !== null && app.thread.error !== ""
+        ? app.thread.error
+        : ""
+  const lines = said === "" ? [`${spinner(frame)} ${session.phase === "online" ? "Loading" : `Connecting to ${session.server.name}`}`] : wrap(said, Math.min(70, rect.columns))
+  lines.forEach((line, index) => {
+    text(frame, rect.x + Math.max(0, Math.floor((rect.columns - widthOf(line)) / 2)), y + index, line, said === "" ? look.dim : look.bad, rect)
+  })
+  if (session.phase === "blocked") {
+    const label = "[ Pair again ]"
+    const at = rect.x + Math.max(0, Math.floor((rect.columns - label.length) / 2))
+    text(frame, at, y + lines.length + 1, label, look.accent, rect)
+    hit(app, at, y + lines.length + 1, label.length, 1, () => app.askServer(""))
+  }
+}
+
+function drawDraft(app: App, look: Look, rect: Rect): void {
+  const draft = app.draft
+  const session = app.session
+  if (draft === null || session === null || rect.rows < 3) {
+    return
+  }
+  const frame = look.frame
+  if (app.sending.length > 0) {
+    text(frame, rect.x, rect.y + rect.rows - 1, `${spinner(frame)} Starting the thread`, look.dim)
+    return
+  }
+  const project = session.shell.projects.get(draft.projectId)
+  const root = project ? shortPath(project.root, "", app.remoteHome()) : ""
+  const y = rect.y + Math.max(0, rect.rows - 4)
+  const field = (at: number, label: string, value: string, detail: string, key: string, run: () => void) => {
+    text(frame, rect.x, at, label, look.dim, rect)
+    let next = text(frame, rect.x + 11, at, value, look.plain, rect)
+    if (detail !== "") {
+      next = text(frame, next + 2, at, detail, look.dim, rect)
+    }
+    text(frame, next + 3, at, key, look.faint, rect)
+    hit(app, rect.x, at, rect.columns, 1, run)
+  }
+  field(y, "Project", project?.title ?? "Choose a project", root, "ctrl+n", () => app.pickProject())
+  field(y + 1, "Workspace", draft.worktree ? "New worktree" : "Current checkout", "", "alt+w", () => {
+    draft.worktree = !draft.worktree
+  })
+}
+
+function drawTranscript(app: App, look: Look, rect: Rect): void {
+  const thread = app.thread
+  if (thread === null || rect.rows <= 0) {
+    return
+  }
+  const frame = look.frame
+  const blocks = app.transcript.blocks(thread, look, rect.columns - 1, app.folder(), app.remoteHome(), app.details, app.toggled)
+  drawTail(app, look, blocks, rect.columns - 1)
+
+  const starts: number[] = []
+  let total = thread.hasMore ? 2 : 0
+  blocks.forEach((block, index) => {
+    const before = blocks[index - 1]
+    if (before && !(before.tight && block.tight)) {
+      total++
+    }
+    starts.push(total)
+    total += block.rows.length
+  })
+  const end = Math.max(0, total - rect.rows)
+  let top = end
+  const anchor = app.anchor
+  if (anchor !== null) {
+    const at = blocks.findIndex((block) => block.id === anchor.id)
+    if (at < 0) {
+      app.anchor = null
+    } else {
+      top = Math.min(end, (starts[at] ?? 0) + Math.min(anchor.row, blocks[at]?.rows.length ?? 0))
+    }
+  }
+  app.layout = { blocks, starts, total, rows: rect.rows, top }
+
+  if (thread.hasMore && top < 2) {
+    const label = thread.loadingHistory ? `${spinner(frame)} Loading earlier messages` : "↑ Earlier messages"
+    text(frame, rect.x, rect.y - top, label, look.dim, rect)
+    hit(app, rect.x, rect.y - top, rect.columns, 1, () => app.scrollTo(0))
+  }
+  // A short thread sits on the composer, where the next message will be written.
+  const shift = Math.max(0, rect.rows - total)
+  for (let index = 0; index < blocks.length; index++) {
+    const block = blocks[index]
+    const start = (starts[index] ?? 0) - top + shift
+    if (!block || start + block.rows.length <= 0) {
+      continue
+    }
+    if (start >= rect.rows) {
+      break
+    }
+    for (let at = Math.max(0, -start); at < block.rows.length && start + at < rect.rows; at++) {
+      const row = block.rows[at]
+      if (!row) {
+        continue
+      }
+      const y = rect.y + start + at
+      if (row.raised && look.raised >= 0) {
+        fill(frame.cells, { x: rect.x, y, columns: rect.columns - 1, rows: 1 }, look.raised)
+      }
+      let x = rect.x
+      for (const span of row.line) {
+        x = text(frame, x, y, span.text, span.style, rect)
+      }
+      if (row.spins) {
+        text(frame, rect.x, y, spinner(frame), look.accent)
+      }
+      if (row.item !== "") {
+        const item = row.item
+        hit(app, rect.x, y, rect.columns, 1, () => app.toggleItem(item))
+      }
+      if (row.thread !== "") {
+        const child = row.thread
+        hit(app, rect.x, y, rect.columns, 1, () => app.openThread(child))
+      }
+    }
+  }
+  for (const item of thread.items) {
+    if (item.raw["outputOmitted"] === true && app.details !== app.toggled.has(item.id)) {
+      app.wantOutput(item)
+    }
+  }
+  if (total > rect.rows) {
+    drawScrollbar(look, rect, top, total)
+  }
+  if (app.anchor !== null) {
+    const label = " ↓ Latest "
+    const at = rect.x + rect.columns - label.length - 2
+    text(frame, at, rect.y + rect.rows - 1, label, look.chosen)
+    hit(app, at, rect.y + rect.rows - 1, label.length, 1, () => {
+      app.anchor = null
+    })
+  }
+}
+
+function drawScrollbar(look: Look, rect: Rect, top: number, total: number): void {
+  const size = Math.max(1, Math.round((rect.rows * rect.rows) / total))
+  const at = Math.round((top / Math.max(1, total - rect.rows)) * (rect.rows - size))
+  for (let row = 0; row < size; row++) {
+    text(look.frame, rect.x + rect.columns - 1, rect.y + at + row, "▕", look.faint)
+  }
+}
+
+/** What follows the timeline: what the agent is doing now, and messages still on their way. */
+function drawTail(app: App, look: Look, blocks: Block[], width: number): void {
+  const thread = app.thread
+  if (thread === null) {
+    return
+  }
+  const add = (id: string, value: string, style: number, spins: boolean) => {
+    blocks.push({
+      id,
+      tight: false,
+      rows: [{ line: [{ text: spins ? `  ${value}` : value, style }], raised: false, spins, item: "", thread: "" }],
+    })
+  }
+  const run = thread.activeRun()
+  if (run !== null && app.panel === null) {
+    const since = time(run, "startedAt") || time(run, "requestedAt")
+    const status = str(run, "status")
+    const doing = status === "preparing" ? "Preparing" : status === "starting" ? "Starting" : status === "waiting" ? "Waiting" : "Working"
+    add("~run", since > 0 ? `${doing} ${took(Date.now() - since)}` : doing, look.dim, true)
+  }
+  if (run === null && app.planReady() !== null) {
+    add("~plan", "enter builds this plan · write below to change it", look.accent, false)
+  }
+  const queued = thread.queued()
+  // Stopping the agent holds its queue, so say how to let it go on.
+  const held = run === null && queued.length > 0 ? "Held" : "Queued"
+  for (const item of queued) {
+    add(`~queued${item.runId}`, cut(`${held}  ${oneLine(item.text)}  alt+q`, width), look.dim, false)
+  }
+  for (const entry of app.sending) {
+    if (entry.threadId === thread.id) {
+      add(`~sending${entry.text}`, cut(`Sending  ${oneLine(entry.text)}`, width - 2), look.dim, true)
+    }
+  }
+  if (thread.error !== "") {
+    add("~error", cut(thread.error, width), look.bad, false)
+  }
+}
+
+// The composer, and what takes its place
+
+/** Draws the composer at the bottom of `rect`, and returns the row it starts on. */
+function drawComposer(app: App, look: Look, rect: Rect): number {
+  const frame = look.frame
+  const thread = app.thread
+  const running = (thread?.activeRun() ?? null) !== null
+  const planning = app.planning()
+  let top = rect.y + rect.rows - 3
+  Textarea.Root(
+    frame,
+    {
+      id: `composer-${thread?.id ?? "new"}-${app.composerKey}`,
+      label: "Message",
+      value: app.text(),
+      placeholder: running
+        ? "Steer the agent, or press tab to queue"
+        : app.draft !== null || thread === null
+          ? "What should the agent do?"
+          : planning
+            ? "Plan something"
+            : "Reply, @ for files, / for commands",
+      onValueChange: (value) => app.typed(value),
+      onSubmit: () => app.submit(false),
+    },
+    (root) => {
+      const columns = rect.columns - 6
+      const most = Math.max(1, Math.min(10, Math.floor(rect.rows / 2) - 2))
+      const rows = Math.max(1, Math.min(most, root.api.rows(columns)))
+      top = rect.y + rect.rows - rows - 2
+      const style = app.sidebarFocus ? look.faint : planning ? look.warn : look.accent
+      drawBox(frame.cells, { x: rect.x, y: top, columns: rect.columns, rows: rows + 2 }, { border: "rounded", style })
+      text(frame, rect.x + 2, top + 1, "›", style)
+      Textarea.Field(root, { x: rect.x + 4, y: top + 1, columns, rows })
+    },
+  )
+  if (app.sidebarFocus) {
+    frame.cursor = null
+  }
+  return top
+}
+
+function drawCompletions(app: App, look: Look, rect: Rect): void {
+  const count = app.completions.length
+  if (count === 0 || rect.rows < 3) {
+    return
+  }
+  const frame = look.frame
+  const rows = Math.min(8, count, rect.rows - 2)
+  const top = Math.max(0, Math.min(count - rows, app.completionAt - rows + 1))
+  const y = rect.y + rect.rows - rows
+  const width = Math.min(rect.columns, 84)
+  let labels = 12
+  for (let row = 0; row < rows; row++) {
+    labels = Math.max(labels, widthOf(app.completions[top + row]?.label ?? ""))
+  }
+  labels = Math.min(labels, Math.floor(width * 0.6))
+  const area = { x: rect.x, y: y - 1, columns: width, rows: rows + 2 }
+  fill(frame.cells, area, look.plain)
+  drawBox(frame.cells, area, { border: "rounded", style: look.faint })
+  for (let row = 0; row < rows; row++) {
+    const at = top + row
+    const item = app.completions[at]
+    if (!item) {
+      continue
+    }
+    const on = at === app.completionAt
+    if (on) {
+      fill(frame.cells, { x: rect.x + 1, y: y + row, columns: width - 2, rows: 1 }, look.chosen)
+    }
+    const detail = oneLine(item.detail)
+    const room = detail === "" ? width - 4 : labels
+    text(frame, rect.x + 2, y + row, cut(clean(item.label), room), on ? look.chosen : look.plain)
+    if (detail !== "") {
+      text(frame, rect.x + 4 + labels, y + row, cut(detail, width - labels - 6), on ? look.chosenDim : look.dim)
+    }
+    hit(app, rect.x, y + row, width, 1, () => app.acceptCompletion(at))
+  }
+}
+
+/** Draws what the agent asks for at the bottom of `rect`, and returns the row it starts on. */
+function drawPanel(app: App, look: Look, rect: Rect): number {
+  const panel = app.panel
+  const pending = app.thread?.pendingRequest() ?? null
+  if (panel === null || pending === null) {
+    return rect.y + rect.rows
+  }
+  const frame = look.frame
+  const width = rect.columns - 4
+  const lines: { text: string; style: number; mark: string; run: (() => void) | null; on: boolean }[] = []
+  const add = (value: string, style: number, most: number) => {
+    const wrapped: string[] = []
+    for (const line of clean(value).split("\n")) {
+      for (const part of line === "" ? [""] : wrap(line, width)) {
+        wrapped.push(part)
+      }
+    }
+    for (const line of wrapped.slice(0, most)) {
+      lines.push({ text: line, style, mark: "", run: null, on: false })
+    }
+    if (wrapped.length > most) {
+      lines.push({ text: `… ${plural(wrapped.length - most, "more line")}`, style: look.dim, mark: "", run: null, on: false })
+    }
+  }
+  const gap = () => lines.push({ text: "", style: look.plain, mark: "", run: null, on: false })
+  let title = ""
+  let field = false
+  if (panel.kind === "approval") {
+    const raw = pending.item.raw
+    const kind = str(raw, "requestKind")
+    title =
+      kind === "command" ? "Run this command?" : kind === "file-change" ? "Make this change?" : kind === "file-read" ? "Read this?" : "Allow this?"
+    // All of a request is worth its room: the part cut off could be the part that matters.
+    const room = Math.max(3, rect.rows - 10)
+    add(str(raw, "prompt") || str(raw, "title") || "The agent asks for permission.", look.plain, room)
+    if (str(raw, "reason") !== "") {
+      add(str(raw, "reason"), look.dim, 3)
+    }
+    gap()
+    app.decisions().forEach((decision, index) => {
+      const warning = decision.warning === "" ? "" : `  ${decision.warning}`
+      lines.push({
+        text: cut(`${decision.label}${warning}`, width - 5),
+        style: look.plain,
+        mark: String(index + 1),
+        run: () => app.decide(index),
+        on: panel.at === index,
+      })
+    })
+  } else {
+    const questions = app.questions()
+    const question = questions[panel.step]
+    if (question) {
+      title = questions.length > 1 ? `${question.header} (${panel.step + 1} of ${questions.length})` : question.header
+      add(question.text, look.plain, Math.max(2, Math.floor(rect.rows / 3)))
+      gap()
+      question.options.forEach((option, index) => {
+        const box = question.multi ? (panel.picked.has(option.value) ? "[x] " : "[ ] ") : ""
+        const detail = oneLine(option.detail)
+        lines.push({
+          text: cut(`${box}${oneLine(option.label)}${detail === "" || detail === option.label ? "" : `  ${detail}`}`, width - 5),
+          style: look.plain,
+          mark: String(index + 1),
+          run: () => app.pickOption(index),
+          on: panel.at === index && panel.custom === "",
+        })
+      })
+      field = question.custom
+    }
+  }
+  const height = Math.min(rect.rows, lines.length + (field ? 1 : 0) + 2)
+  const y = rect.y + rect.rows - height
+  // On a short screen the choices stay, and the top of the request goes.
+  const skipped = Math.max(0, lines.length + (field ? 1 : 0) + 2 - height)
+  const style = app.sidebarFocus ? look.faint : look.warn
+  drawBox(frame.cells, { x: rect.x, y, columns: rect.columns, rows: height }, { border: "rounded", title: clean(title), style, titleStyle: look.bold })
+  lines.slice(skipped).forEach((line, index) => {
+    const at = y + 1 + index
+    const x = rect.x + 2
+    if (line.run === null) {
+      text(frame, x, at, line.text, line.style)
+      return
+    }
+    if (line.on) {
+      fill(frame.cells, { x: rect.x + 1, y: at, columns: rect.columns - 2, rows: 1 }, look.chosen)
+    }
+    text(frame, x, at, line.mark, line.on ? look.chosenDim : look.dim)
+    text(frame, x + 3, at, line.text, line.on ? look.chosen : line.style)
+    hit(app, rect.x, at, rect.columns, 1, line.run)
+  })
+  if (field) {
+    const at = y + height - 2
+    text(frame, rect.x + 2, at, "›", look.warn)
+    Input.Root(
+      frame,
+      {
+        id: `answer-${panel.requestId}-${panel.step}`,
+        label: "Answer",
+        value: panel.custom,
+        placeholder: "Or type an answer",
+        onValueChange: (value) => {
+          panel.custom = value
+        },
+      },
+      (root) => Input.Field(root, { x: rect.x + 5, y: at, columns: rect.columns - 8, rows: 1 }),
+    )
+  } else {
+    frame.cursor = null
+  }
+  if (app.sidebarFocus) {
+    frame.cursor = null
+  }
+  return y
+}
+
+// The status line
+
+function drawStatus(app: App, look: Look, x: number, y: number, width: number): void {
+  const frame = look.frame
+  const session = app.session
+  if (app.toast !== null) {
+    text(frame, x, y, cut(oneLine(app.toast.text), width), app.toast.bad ? look.bad : look.plain)
+    return
+  }
+  let right = x + width
+  if (session !== null && session.phase !== "online" && session.shell.ready) {
+    const wait = Math.max(0, Math.ceil((session.retryAt - Date.now()) / 1000))
+    const label =
+      session.phase === "blocked" ? "Disconnected · pair again" : session.phase === "offline" ? `Offline · retrying in ${wait}s` : "Reconnecting"
+    right = rightText(frame, right, y, label, session.phase === "blocked" ? look.bad : look.warn)
+    const at = right
+    hit(app, at, y, widthOf(label), 1, () => (session.phase === "blocked" ? app.askServer("") : session.reconnect()))
+  } else if (session !== null && app.thread !== null) {
+    const used = session.contextUsed(app.thread)
+    if (used >= 0) {
+      const label =
+        width >= 70 ? `${tokens(num(app.thread.context, "usedTokens"))} · ${Math.round(used * 100)}% context` : `${Math.round(used * 100)}%`
+      right = rightText(frame, right, y, label, used > 0.85 ? look.warn : look.dim)
+    }
+  }
+  if (session === null || !session.shell.ready) {
+    return
+  }
+  let at = x
+  const add = (label: string, style: number, run: () => void) => {
+    if (label === "") {
+      return
+    }
+    const shown = clean(label)
+    const gap = at === x ? 0 : 3
+    if (at + gap + widthOf(shown) > right - 1) {
+      return
+    }
+    if (gap > 0) {
+      text(frame, at + 1, y, "·", look.faint)
+      at += gap
+    }
+    const start = at
+    at = text(frame, at, y, shown, style)
+    hit(app, start, y, at - start, 1, run)
+  }
+  add(app.modelLabel(), look.dim, () => app.pickModel())
+  const effort = app.effort()
+  if (effort !== null) {
+    add(app.optionLabel(effort), look.dim, () => app.pickEffort())
+  }
+  add(modeLabel(app.runtimeMode()), look.dim, () => app.pickMode())
+  if (app.planning()) {
+    add("Plan mode", look.warn, () => app.setPlanning(false))
+  }
+  if (at + 12 < right) {
+    add("? help", look.faint, () => {
+      app.help = true
+    })
+  }
+}
+
+// What opens over a thread
+
+function drawPicker(app: App, look: Look, rect: Rect): void {
+  const picker = app.picker
+  if (picker === null) {
+    return
+  }
+  const frame = look.frame
+  const choices = app.picked()
+  if (picker.at >= choices.length) {
+    picker.at = Math.max(0, choices.length - 1)
+  }
+  const width = Math.min(76, rect.columns - 4)
+  const free = picker.submit !== null && choices.length === 0
+  const rows = free ? 0 : Math.max(1, Math.min(14, rect.rows - 8, choices.length))
+  const height = rows + (free ? 3 : 4)
+  const x = Math.floor((rect.columns - width) / 2)
+  const y = Math.max(1, Math.floor((rect.rows - 18) / 3))
+  const area = { x, y, columns: width, rows: height }
+  hit(app, 0, 0, rect.columns, rect.rows, () => {
+    app.picker = null
+  })
+  hit(app, x, y, width, height, () => {})
+  fill(frame.cells, area, look.plain)
+  drawBox(frame.cells, area, { border: "rounded", title: picker.title, style: look.accent, titleStyle: look.bold })
+  Input.Root(
+    frame,
+    {
+      id: "picker",
+      label: picker.title || "Search",
+      value: picker.query,
+      placeholder: picker.placeholder,
+      onValueChange: (value) => {
+        picker.query = value
+        picker.at = 0
+      },
+    },
+    (root) => Input.Field(root, { x: x + 3, y: y + 1, columns: width - 6, rows: 1 }),
+  )
+  if (free) {
+    return
+  }
+  const list = y + 3
+  if (choices.length === 0) {
+    text(frame, x + 3, list, "Nothing matches.", look.dim)
+    return
+  }
+  const top = Math.max(0, Math.min(choices.length - rows, picker.at - rows + 1))
+  for (let row = 0; row < rows; row++) {
+    const at = top + row
+    const choice = choices[at]
+    if (choice) {
+      drawChoice(look, choice, { x: x + 1, y: list + row, columns: width - 2, rows: 1 }, at === picker.at)
+      hit(app, x, list + row, width, 1, () => app.choose(at))
+    }
+  }
+}
+
+function drawChoice(look: Look, choice: Choice, rect: Rect, on: boolean): void {
+  const frame = look.frame
+  if (on) {
+    fill(frame.cells, rect, look.chosen)
+  }
+  const dim = on ? look.chosenDim : look.dim
+  if (choice.current) {
+    text(frame, rect.x + 0, rect.y, "•", on ? look.chosen : look.accent)
+  }
+  let right = rect.x + rect.columns - 2
+  if (choice.end !== "") {
+    right = rightText(frame, right, rect.y, choice.end, dim) - 2
+  }
+  const next = text(frame, rect.x + 2, rect.y, cut(choice.label, right - rect.x - 2), on ? look.chosen : look.plain)
+  if (choice.detail !== "" && next + 6 < right) {
+    text(frame, next + 2, rect.y, cut(clean(choice.detail), right - next - 2), dim)
+  }
+}
+
+function drawViewer(app: App, look: Look, rect: Rect): void {
+  const viewer = app.viewer
+  if (viewer === null) {
+    return
+  }
+  const frame = look.frame
+  frame.cursor = null
+  const x = rect.x + 2
+  const width = rect.columns - 4
+  const view = { x, y: rect.y + 2, columns: width, rows: rect.rows - 4 }
+  app.layout = { ...app.layout, rows: view.rows }
+  text(frame, x, rect.y, viewer.title, look.bold)
+  const diff = viewer.diff
+  const footer = rect.y + rect.rows - 1
+  text(frame, x, footer, cut(`esc close   n/p file   t ${viewer.whole ? "last turn" : "whole thread"}   space page`, width), look.dim)
+  if (diff === null || diff.lines.length === 0) {
+    const label = viewer.error !== "" ? viewer.error : diff === null ? `${spinner(frame)} Loading` : "No changes."
+    text(frame, x, view.y, cut(label, width), viewer.error !== "" ? look.bad : look.dim)
+    return
+  }
+  let added = 0
+  let removed = 0
+  for (const file of diff.files) {
+    added += file.added
+    removed += file.removed
+  }
+  let at = rightText(frame, x + width, rect.y, `-${removed}`, look.bad)
+  at = rightText(frame, at - 1, rect.y, `+${added}`, look.good)
+  rightText(frame, at - 2, rect.y, plural(diff.files.length, "file"), look.dim)
+
+  viewer.top = Math.min(viewer.top, Math.max(0, diff.lines.length - view.rows))
+  for (let row = 0; row < view.rows; row++) {
+    const index = viewer.top + row
+    const line = diff.lines[index]
+    if (!line) {
+      break
+    }
+    const y = view.y + row
+    if (line.kind === "file") {
+      const file = diff.files.find((item) => item.row === index)
+      if (look.raised >= 0) {
+        fill(frame.cells, { x, y, columns: width, rows: 1 }, look.raised)
+      }
+      const counts = `+${file?.added ?? 0} -${file?.removed ?? 0}`
+      text(frame, x + 1, y, cut(line.text, width - counts.length - 4), look.raisedBold)
+      rightText(frame, x + width - 1, y, counts, look.raisedDim)
+    } else if (line.kind === "hunk") {
+      text(frame, x + 6, y, cut(line.text === "" ? "⋯" : `⋯ ${line.text}`, width - 6), look.dim)
+    } else {
+      const number = line.number > 0 ? String(line.number) : ""
+      text(frame, x + 5 - Math.min(5, number.length), y, number, look.faint)
+      text(frame, x + 6, y, cut(`${diffMark(line.kind)} ${line.text}`, width - 6), diffStyle(look, line.kind))
+    }
+  }
+}
+
+const KEYS: [string, string][] = [
+  ["", "Threads"],
+  ["ctrl+k", "Search threads and commands"],
+  ["ctrl+n", "New thread; again to choose its project"],
+  ["alt+↑ alt+↓", "Previous and next thread"],
+  ["tab", "Move to the sidebar"],
+  ["ctrl+b", "Show or hide the sidebar"],
+  ["ctrl+s", "Settle the thread"],
+  ["", "Writing"],
+  ["enter", "Send; steers the agent while it works"],
+  ["tab", "Queue the message until the agent is done"],
+  ["shift+enter", "New line; alt+enter and ctrl+j too"],
+  ["@  /  $", "Mention a file, run a command, use a skill"],
+  ["↑", "Earlier messages, from an empty composer"],
+  ["esc esc", "Stop the agent"],
+  ["", "Agent"],
+  ["ctrl+l", "Model"],
+  ["alt+e", "Reasoning effort"],
+  ["alt+p", "Permissions"],
+  ["shift+tab", "Plan mode"],
+  ["alt+q", "Queued messages"],
+  ["alt+w", "New worktree or current checkout, for a new thread"],
+  ["", "Reading"],
+  ["pgup pgdn", "Scroll; shift+↑ and shift+↓ by a row"],
+  ["ctrl+end", "Back to the latest"],
+  ["ctrl+o", "Show or hide the details of work"],
+  ["ctrl+g", "Changes in the thread"],
+  ["", "In the sidebar"],
+  ["enter", "Open"],
+  ["n  s  p", "New thread, settle, pin"],
+  ["", ""],
+  ["ctrl+c ctrl+c", "Quit; agents keep working on the server"],
+]
+
+function drawHelp(app: App, look: Look, rect: Rect): void {
+  const frame = look.frame
+  frame.cursor = null
+  const x = rect.x + 2
+  text(frame, x, rect.y, "Keyboard shortcuts", look.bold)
+  const lines: { key: string; label: string }[] = []
+  for (const [key, label] of KEYS) {
+    if (key === "" && label !== "" && lines.length > 0) {
+      lines.push({ key: "", label: "" })
+    }
+    lines.push({ key, label })
+  }
+  const rows = rect.rows - 4
+  app.helpTop = Math.max(0, Math.min(app.helpTop, lines.length - rows))
+  for (let row = 0; row < rows; row++) {
+    const line = lines[app.helpTop + row]
+    if (!line) {
+      break
+    }
+    const y = rect.y + 2 + row
+    if (line.key === "") {
+      text(frame, x, y, line.label, look.accentBold)
+    } else {
+      text(frame, x, y, line.key, look.plain)
+      text(frame, x + 16, y, cut(line.label, rect.columns - 20), look.dim)
+    }
+  }
+  const more = app.helpTop + rows < lines.length ? "   ↓ more" : ""
+  text(frame, x, rect.y + rect.rows - 1, `esc close${more}`, look.dim)
+}
+
+export { theme }

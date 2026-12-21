@@ -1,0 +1,193 @@
+import { type ColorDepth, createTestApp } from "tui"
+import { App } from "../src/app.ts"
+import type { Config, Server } from "../src/config.ts"
+import type { Obj } from "../src/json.ts"
+import { theme } from "../src/look.ts"
+import { Session, type SessionEvents } from "../src/session.ts"
+import { draw } from "../src/view.ts"
+
+export const server: Server = {
+  id: "env-1",
+  name: "devbox",
+  base: "http://127.0.0.1:3773",
+  token: "secret",
+  expiresAt: Date.now() + 1e9,
+  ssh: "",
+}
+
+/** A session with no socket: what it is asked is recorded, and tests say what the server sends. */
+export class FakeSession extends Session {
+  calls: { tag: string; payload: Obj }[] = []
+  answers = new Map<string, unknown>()
+  refuse = ""
+
+  constructor(events: SessionEvents) {
+    super(server, events)
+    this.phase = "online"
+  }
+
+  override start(): void {}
+
+  override call(tag: string, payload: Obj): Promise<unknown> {
+    if (this.phase !== "online") {
+      return Promise.reject(new Error("Not connected."))
+    }
+    this.calls.push({ tag, payload })
+    return this.refuse === "" ? Promise.resolve(this.answers.get(tag) ?? {}) : Promise.reject(new Error(this.refuse))
+  }
+
+  sent(type: string): Obj[] {
+    return this.calls.filter((call) => call.payload["type"] === type).map((call) => call.payload)
+  }
+}
+
+export const at = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString()
+
+export function threadRow(id: string, title: string, more: Obj = {}): Obj {
+  return {
+    id,
+    projectId: "p1",
+    title,
+    status: "completed",
+    branch: "main",
+    worktreePath: null,
+    modelSelection: { instanceId: "claude", model: "opus" },
+    runtimeMode: "full-access",
+    interactionMode: "default",
+    lineage: { relationshipToParent: null },
+    pendingRuntimeRequest: null,
+    createdAt: at(300),
+    latestUserMessageAt: at(200),
+    latestRunCompletedAt: at(190),
+    lastVisitedAt: at(1),
+    archivedAt: null,
+    deletedAt: null,
+    settledOverride: null,
+    snoozedUntil: null,
+    pinnedAt: null,
+    ...more,
+  }
+}
+
+export const project = { id: "p1", title: "shop", workspaceRoot: "/home/dev/shop", archivedAt: null }
+
+export const providers = [
+  {
+    instanceId: "claude",
+    displayName: "Claude",
+    enabled: true,
+    installed: true,
+    slashCommands: [{ name: "review", description: "Review the changes" }],
+    skills: [{ name: "tidy", description: "Tidy up", enabled: true }],
+    models: [
+      {
+        slug: "opus",
+        name: "Claude Opus 5.6",
+        isDefault: true,
+        capabilities: {
+          optionDescriptors: [
+            {
+              id: "effort",
+              label: "Reasoning",
+              type: "select",
+              options: [
+                { id: "low", label: "Low" },
+                { id: "high", label: "High", isDefault: true },
+              ],
+            },
+          ],
+        },
+      },
+      { slug: "haiku", name: "Claude Haiku 5.5", capabilities: {} },
+    ],
+  },
+]
+
+let ordinal = 0
+export function item(type: string, more: Obj = {}): Obj {
+  ordinal++
+  return {
+    id: `item-${ordinal}`,
+    type,
+    ordinal,
+    runId: "r1",
+    status: "completed",
+    title: null,
+    startedAt: at(5),
+    completedAt: at(5),
+    ...more,
+  }
+}
+
+export function snapshot(id: string, items: Obj[], more: Obj = {}, extra: Obj = {}): Obj {
+  return {
+    kind: "snapshot",
+    snapshotSequence: 1,
+    historyCursor: null,
+    hasMoreHistory: false,
+    projection: {
+      thread: threadRow(id, "Read the port from the environment"),
+      runs: [{ id: "r1", status: "completed", startedAt: at(6), completedAt: at(5) }],
+      runtimeRequests: [],
+      messages: [],
+      visibleTurnItems: items.map((entry, position) => ({ position, visibility: "local", item: entry })),
+      checkpoints: [],
+      providerThreads: [],
+      ...more,
+    },
+    ...extra,
+  }
+}
+
+export function start(columns = 110, rows = 32, options: { threads?: Obj[]; config?: Partial<Config>; colors?: ColorDepth } = {}) {
+  const config: Config = { servers: [server], last: server.id, model: null, sidebar: true, ...options.config }
+  const log = { quit: 0, terminal: [] as string[], copied: [] as string[] }
+  let session: FakeSession | null = null
+  const app: App = new App(config, {
+    redraw: () => screen.frame.redraw(),
+    quit: () => {
+      log.quit++
+    },
+    terminal: (sequence) => log.terminal.push(sequence),
+    copy: (value) => log.copied.push(value),
+    openSession: (_server, events) => {
+      session = new FakeSession(events)
+      return session
+    },
+  })
+  const screen = createTestApp({ columns, rows, mouse: { motion: false }, theme, colors: options.colors ?? "16", view: (frame) => draw(app, frame) })
+  app.start(config.servers[0] ?? null)
+  const made = session as FakeSession | null
+  if (made !== null) {
+    made["config"]({ type: "snapshot", config: { providers, settings: { defaultRuntimeMode: "full-access" } } })
+    made.shell.apply({
+      kind: "snapshot",
+      snapshot: { projects: [project], threads: options.threads ?? [threadRow("t1", "Read the port")] },
+    })
+    made["events"].changed()
+  }
+  screen.settle()
+  return {
+    app,
+    screen,
+    log,
+    /** The session of a started app. */
+    get session(): FakeSession {
+      return made as FakeSession
+    },
+    text: () => screen.screen().join("\n"),
+    stream: (value: unknown) => {
+      const ok = app.thread?.apply(value) ?? true
+      made?.["events"].changed()
+      screen.settle()
+      return ok
+    },
+    event: (type: string, payload: Obj) => {
+      app.thread?.apply({ kind: "event", event: { type, payload } })
+      made?.["events"].changed()
+      screen.settle()
+    },
+  }
+}
+
+export const tick = (ms = 0) => new Promise<void>((resolve) => setTimeout(resolve, ms))

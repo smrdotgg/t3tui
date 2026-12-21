@@ -1,0 +1,2056 @@
+import { homedir } from "node:os"
+import { type Key, matchesShortcut } from "tui"
+import { messageOf, pair } from "./api.ts"
+import { type Config, rememberServer, saveConfig, type Server } from "./config.ts"
+import { type Diff, readDiff } from "./diff.ts"
+import { baseName, clean, plural, score, shortPath } from "./format.ts"
+import { bool, get, isObj, list, type Obj, obj, str } from "./json.ts"
+import { parsePairing } from "./link.ts"
+import { isLoopback, pairOverSsh, pairThroughTunnel } from "./remote.ts"
+import { Session, type SessionEvents } from "./session.ts"
+import type { Item, Model, Provider, Queued, ThreadModel, ThreadRow } from "./store.ts"
+import { type Block, mention, Transcript } from "./transcript.ts"
+
+export interface Choice {
+  label: string
+  detail: string
+  /** Shown at the right: a shortcut, or when a thread last changed. */
+  end: string
+  /** What is set now. */
+  current: boolean
+  run: () => void
+}
+
+/** A list to filter and pick from, or one line of text to give when it has no choices. */
+export interface Picker {
+  title: string
+  placeholder: string
+  query: string
+  at: number
+  /** What it lists for what was typed; asked again on each draw, so it follows the server. */
+  choices: () => Choice[]
+  /** Takes the typed text when nothing listed is picked. */
+  submit: ((text: string) => void) | null
+}
+
+export interface Viewer {
+  title: string
+  diff: Diff | null
+  error: string
+  whole: boolean
+  top: number
+  threadId: string
+}
+
+export interface Draft {
+  projectId: string
+  worktree: boolean
+  model: Obj
+  runtimeMode: string
+  interactionMode: string
+}
+
+export interface Connect {
+  text: string
+  /** The pairing link given first, when it needs an SSH host to be reached. */
+  link: string
+  busy: boolean
+  error: string
+}
+
+export interface Completion {
+  label: string
+  detail: string
+  /** What replaces the draft, or "" for a command that `run`s. */
+  text: string
+  run: (() => void) | null
+}
+
+/** A place on the screen that a press acts on. The last one drawn is on top. */
+export interface Hit {
+  x: number
+  y: number
+  columns: number
+  rows: number
+  run: () => void
+}
+
+export interface Layout {
+  blocks: Block[]
+  /** The row each block starts on, from the top of the transcript. */
+  starts: number[]
+  total: number
+  rows: number
+  top: number
+}
+
+export interface Question {
+  id: string
+  header: string
+  text: string
+  options: { label: string; detail: string; value: string }[]
+  multi: boolean
+  custom: boolean
+  required: boolean
+}
+
+/** What the agent waits for, as the panel that takes the composer's place shows it. */
+export interface Panel {
+  requestId: string
+  kind: "approval" | "input"
+  /** Which question is on screen, and the row of it the keys are on. */
+  step: number
+  at: number
+  picked: Set<string>
+  custom: string
+  answers: Obj
+  /** Keys before this are left over from typing, and must not answer. */
+  armedAt: number
+  sending: boolean
+}
+
+export const MODES: { id: string; label: string; detail: string }[] = [
+  { id: "approval-required", label: "Supervised", detail: "Ask before commands and edits" },
+  { id: "auto-accept-edits", label: "Auto-accept edits", detail: "Ask before commands" },
+  { id: "auto", label: "Auto", detail: "The provider decides what to ask about" },
+  { id: "full-access", label: "Full access", detail: "Never ask" },
+]
+
+export function modeLabel(id: string): string {
+  for (const mode of MODES) {
+    if (mode.id === id) {
+      return mode.label
+    }
+  }
+  return id
+}
+
+const PLAN_PREFIX = "PLEASE IMPLEMENT THIS PLAN:\n"
+const TOAST_MS = 5000
+const AGAIN_MS = 1500
+const ARM_MS = 500
+
+export interface AppDeps {
+  redraw: () => void
+  quit: () => void
+  /** Writes a control sequence to the terminal: its title, or the bell. */
+  terminal: (sequence: string) => void
+  copy: (text: string) => void
+  openSession: (server: Server, events: SessionEvents) => Session
+}
+
+/** Everything on screen as plain state, and what each key and click does to it. */
+export class App {
+  config: Config
+  session: Session | null = null
+  connect: Connect | null = null
+  /** The thread on screen, or null while a new one is being written. */
+  thread: ThreadModel | null = null
+  draft: Draft | null = null
+  picker: Picker | null = null
+  viewer: Viewer | null = null
+  help = false
+  helpTop = 0
+  panel: Panel | null = null
+  hits: Hit[] = []
+  layout: Layout = { blocks: [], starts: [], total: 0, rows: 0, top: 0 }
+  transcript = new Transcript()
+
+  /** What is written but not sent, for each thread, and under "" for a new one. */
+  drafts = new Map<string, string>()
+  /** Changes when the app sets the composer's text, which puts its cursor at the end. */
+  composerKey = 0
+  completions: Completion[] = []
+  completionAt = 0
+  private completionFor = ""
+  private completionTimer: ReturnType<typeof setTimeout> | null = null
+  private recall = -1
+  private recalled = ""
+  sending: { threadId: string; text: string; queued: boolean }[] = []
+
+  sidebarFocus = false
+  sidebarAt = ""
+  sidebarTop = 0
+  sidebarRows = 0
+  openSections = new Set<string>()
+  wide = true
+  sidebarShown = false
+
+  details = false
+  toggled = new Set<string>()
+  private asked = new Set<string>()
+  /** The block and the row in it at the top of the view, or null to follow the end. */
+  anchor: { id: string; row: number } | null = null
+
+  toast: { text: string; bad: boolean; until: number } | null = null
+  mouse: boolean
+  focused = true
+  private escapeAt = 0
+  private quitAt = 0
+  private title = ""
+  readonly home = homedir()
+  private deps: AppDeps
+
+  constructor(config: Config, deps: AppDeps, mouse = true) {
+    this.config = config
+    this.deps = deps
+    this.mouse = mouse
+  }
+
+  // Connecting
+
+  start(server: Server | null): void {
+    if (server === null) {
+      this.askServer("")
+    } else {
+      this.useServer(server)
+    }
+  }
+
+  askServer(error: string): void {
+    this.connect = { text: "", link: "", busy: false, error }
+    this.picker = null
+    this.deps.redraw()
+  }
+
+  useServer(server: Server): void {
+    this.session?.stop()
+    this.connect = null
+    this.thread = null
+    this.panel = null
+    this.anchor = null
+    this.draft = null
+    this.sidebarAt = ""
+    this.toggled.clear()
+    this.asked.clear()
+    if (this.config.last !== server.id) {
+      this.config.last = server.id
+      saveConfig(this.config)
+    }
+    const session = this.deps.openSession(server, {
+      changed: () => {
+        this.settle()
+        this.deps.redraw()
+      },
+      row: (before, row) => this.noticed(before, row),
+    })
+    this.session = session
+    session.start()
+    this.deps.redraw()
+  }
+
+  /** Pairs from what was given: a link, an address and a code, or an SSH host. */
+  async submitConnect(): Promise<void> {
+    const connect = this.connect
+    if (connect === null || connect.busy) {
+      return
+    }
+    const text = connect.text.trim()
+    if (text === "") {
+      return
+    }
+    connect.busy = true
+    connect.error = ""
+    this.deps.redraw()
+    try {
+      const server = await this.pairWith(connect, text)
+      if (server !== null) {
+        rememberServer(this.config, server)
+        this.useServer(server)
+      }
+    } catch (error) {
+      connect.error = messageOf(error)
+    } finally {
+      connect.busy = false
+      this.deps.redraw()
+    }
+  }
+
+  private async pairWith(connect: Connect, text: string): Promise<Server | null> {
+    if (connect.link !== "") {
+      const known = parsePairing(connect.link)
+      return known === null ? null : await pairThroughTunnel(known, text)
+    }
+    const pairing = parsePairing(text)
+    if (pairing === null || pairing.code === "") {
+      if (text.includes("://") || text.includes(" ")) {
+        throw new Error("That link has no pairing code. Run `t3 pair` on the server for a new one.")
+      }
+      return await pairOverSsh(text)
+    }
+    try {
+      return await pair(pairing.base, pairing.code)
+    } catch (error) {
+      if (!isLoopback(pairing.base)) {
+        throw error
+      }
+      // The address is the server's own name for itself: reach it the way the user does.
+      connect.link = text
+      connect.text = ""
+      connect.error = ""
+      return null
+    }
+  }
+
+  // What the server says
+
+  /** Brings the screen in line with what changed: the first thread, and what needs an answer. */
+  private settle(): void {
+    const session = this.session
+    if (session === null || !session.shell.ready) {
+      return
+    }
+    if (this.thread === null && this.draft === null) {
+      const now = Date.now()
+      const first = session.shell.section("pinned", now)[0] ?? session.shell.section("active", now)[0]
+      if (first) {
+        this.openThread(first.id)
+      } else {
+        this.newThread("")
+      }
+    }
+    if (this.draft !== null && str(this.draft.model, "instanceId") === "") {
+      this.draft.model = this.defaultModel(this.draft.projectId)
+      this.draft.runtimeMode ||= str(session.settings, "defaultRuntimeMode")
+    }
+    this.syncPanel()
+  }
+
+  private syncPanel(): void {
+    const pending = this.thread?.pendingRequest() ?? null
+    if (pending === null) {
+      this.panel = null
+      return
+    }
+    const requestId = str(pending.request, "id")
+    if (this.panel?.requestId === requestId) {
+      return
+    }
+    this.panel = {
+      requestId,
+      kind: pending.item.type === "approval_request" ? "approval" : "input",
+      step: 0,
+      at: 0,
+      picked: new Set<string>(),
+      custom: "",
+      answers: {},
+      armedAt: Date.now() + ARM_MS,
+      sending: false,
+    }
+    this.closeCompletions()
+  }
+
+  private noticed(before: string, row: ThreadRow): void {
+    const after = row.attention()
+    if (before === after || !row.listed) {
+      return
+    }
+    const seen = this.focused && this.thread?.id === row.id
+    if (seen && (after === "done" || after === "failed")) {
+      this.session?.visit(row.id)
+      return
+    }
+    // Only what was being worked on rings: not every old thread a new connection lists.
+    if (!seen && before === "working" && after !== "idle") {
+      this.deps.terminal("\x07")
+    }
+  }
+
+  setFocused(focused: boolean): void {
+    this.focused = focused
+    if (focused && this.thread !== null) {
+      const row = this.session?.shell.threads.get(this.thread.id)
+      const state = row?.attention()
+      if (state === "done" || state === "failed") {
+        this.session?.visit(this.thread.id)
+      }
+    }
+  }
+
+  /** Whether anything on screen is moving, so the app draws again without an event. */
+  animated(): boolean {
+    if (this.connect?.busy === true || this.toast !== null || this.sending.length > 0) {
+      return true
+    }
+    const session = this.session
+    if (session === null) {
+      return false
+    }
+    if (session.phase !== "online" || !session.shell.ready) {
+      return session.phase !== "blocked"
+    }
+    if (this.thread !== null && (!this.thread.loaded || this.thread.activeRun() !== null)) {
+      return true
+    }
+    for (const row of this.sidebarShown ? session.shell.threads.values() : []) {
+      if (row.working && row.listed) {
+        return true
+      }
+    }
+    return false
+  }
+
+  updateTitle(): void {
+    const name = this.thread === null ? "New thread" : this.threadTitle()
+    const next = this.connect !== null || (this.thread === null && this.draft === null) ? "t3tui" : `${name} · t3tui`
+    if (next !== this.title) {
+      this.title = next
+      this.deps.terminal(`\x1b]0;${clean(next)}\x07`)
+    }
+  }
+
+  say(text: string, bad = false): void {
+    this.toast = { text, bad, until: Date.now() + TOAST_MS }
+    this.deps.redraw()
+  }
+
+  private report(work: Promise<unknown>): void {
+    work.catch((error: unknown) => this.say(messageOf(error), true))
+  }
+
+  // Threads
+
+  row(): ThreadRow | null {
+    return this.thread === null ? null : (this.session?.shell.threads.get(this.thread.id) ?? null)
+  }
+
+  /** The thread's fields: from its own stream, or from the list until that has arrived. */
+  threadRaw(): Obj {
+    if (this.thread?.loaded) {
+      return this.thread.raw
+    }
+    return this.row()?.raw ?? {}
+  }
+
+  threadTitle(): string {
+    return str(this.threadRaw(), "title") || "Untitled"
+  }
+
+  projectId(): string {
+    return this.draft !== null ? this.draft.projectId : str(this.threadRaw(), "projectId")
+  }
+
+  projectName(id: string): string {
+    return this.session?.shell.projects.get(id)?.title ?? ""
+  }
+
+  /** The folder the agent works in. */
+  folder(): string {
+    const own = this.draft !== null ? "" : str(this.threadRaw(), "worktreePath")
+    return own || (this.session?.shell.projects.get(this.projectId())?.root ?? "")
+  }
+
+  /** The other machine's home folder, as far as its projects show it. */
+  remoteHome(): string {
+    const match = /^(?:\/home\/[^/]+|\/Users\/[^/]+|\/root)(?=\/|$)/.exec(this.folder())
+    return match?.[0] ?? ""
+  }
+
+  openThread(id: string): void {
+    const session = this.session
+    if (session === null) {
+      return
+    }
+    this.thread = session.open(id)
+    this.draft = null
+    this.anchor = null
+    this.sidebarAt = id
+    this.toggled.clear()
+    this.panel = null
+    this.recall = -1
+    this.composerKey++
+    this.closeCompletions()
+    this.syncPanel()
+    this.deps.redraw()
+  }
+
+  /** Every listed thread, as the sidebar orders them. */
+  ordered(): ThreadRow[] {
+    const shell = this.session?.shell
+    if (!shell) {
+      return []
+    }
+    const now = Date.now()
+    return [...shell.section("pinned", now), ...shell.section("active", now)]
+  }
+
+  step(by: number): void {
+    const rows = this.ordered()
+    if (rows.length === 0) {
+      return
+    }
+    const at = rows.findIndex((row) => row.id === this.thread?.id)
+    const next = at < 0 ? 0 : (at + by + rows.length) % rows.length
+    const row = rows[next]
+    if (row) {
+      this.openThread(row.id)
+    }
+  }
+
+  newThread(projectId: string): void {
+    const session = this.session
+    if (session === null) {
+      return
+    }
+    const project = projectId || this.projectId() || this.recentProject()
+    session.close()
+    this.thread = null
+    this.panel = null
+    this.anchor = null
+    this.sidebarFocus = false
+    this.composerKey++
+    this.closeCompletions()
+    this.draft = {
+      projectId: project,
+      worktree: str(session.settings, "defaultThreadEnvMode") === "worktree",
+      model: this.defaultModel(project),
+      runtimeMode: str(session.settings, "defaultRuntimeMode") || "full-access",
+      interactionMode: "default",
+    }
+    this.deps.redraw()
+  }
+
+  private recentProject(): string {
+    const shell = this.session?.shell
+    const first = this.ordered()[0]
+    if (first) {
+      return first.projectId
+    }
+    for (const id of shell?.projects.keys() ?? []) {
+      return id
+    }
+    return ""
+  }
+
+  // Models
+
+  provider(id: string): Provider | null {
+    for (const provider of this.session?.providers ?? []) {
+      if (provider.id === id) {
+        return provider
+      }
+    }
+    return null
+  }
+
+  private usable(selection: unknown): Obj | null {
+    if (!isObj(selection)) {
+      return null
+    }
+    const provider = this.provider(str(selection, "instanceId"))
+    if (provider === null || !provider.usable) {
+      return null
+    }
+    return provider.models.some((model) => model.slug === str(selection, "model")) ? selection : null
+  }
+
+  private defaultModel(projectId: string): Obj {
+    const session = this.session
+    const project = session?.shell.projects.get(projectId)
+    const known =
+      this.usable(this.config.model) ??
+      this.usable(get(project?.raw, "defaultModelSelection")) ??
+      this.usable(get(session?.settings, "defaultModelSelection"))
+    if (known !== null) {
+      return known
+    }
+    for (const provider of session?.providers ?? []) {
+      if (provider.usable) {
+        const model = provider.models.find((item) => item.isDefault) ?? provider.models[0]
+        if (model) {
+          return { instanceId: provider.id, model: model.slug }
+        }
+      }
+    }
+    return {}
+  }
+
+  selection(): Obj {
+    return this.draft !== null ? this.draft.model : obj(this.threadRaw(), "modelSelection")
+  }
+
+  model(): Model | null {
+    const selection = this.selection()
+    const provider = this.provider(str(selection, "instanceId"))
+    return provider?.models.find((model) => model.slug === str(selection, "model")) ?? null
+  }
+
+  modelLabel(): string {
+    return this.model()?.name || str(this.selection(), "model") || "No model"
+  }
+
+  /** What one of the model's options is set to: a choice's id, or a boolean. */
+  optionValue(descriptor: unknown): unknown {
+    const id = str(descriptor, "id")
+    for (const option of list(this.selection(), "options")) {
+      if (str(option, "id") === id) {
+        return get(option, "value")
+      }
+    }
+    const current = get(descriptor, "currentValue")
+    if (current !== undefined) {
+      return current
+    }
+    for (const option of list(descriptor, "options")) {
+      if (bool(option, "isDefault")) {
+        return str(option, "id")
+      }
+    }
+    return undefined
+  }
+
+  /** The option that says how hard the model thinks, or the first with choices. */
+  effort(): unknown {
+    const selects = (this.model()?.options ?? []).filter(
+      (option) => str(option, "type") === "select" && str(option, "role") !== "mode",
+    )
+    return (
+      selects.find((option) => str(option, "role") === "reasoning") ??
+      selects.find((option) => /effort|reason|think/i.test(str(option, "id"))) ??
+      selects[0] ??
+      null
+    )
+  }
+
+  optionLabel(descriptor: unknown): string {
+    const value = this.optionValue(descriptor)
+    for (const option of list(descriptor, "options")) {
+      if (str(option, "id") === value) {
+        return str(option, "label")
+      }
+    }
+    return typeof value === "boolean" ? (value ? "On" : "Off") : ""
+  }
+
+  private setModel(selection: Obj): void {
+    this.config.model = selection
+    saveConfig(this.config)
+    if (this.draft !== null) {
+      this.draft.model = selection
+    } else if (this.thread !== null && this.session !== null) {
+      this.report(
+        this.session.command("thread.model-selection.set", this.thread.id, {
+          modelSelection: selection,
+        }),
+      )
+    }
+  }
+
+  private setOption(id: string, value: unknown): void {
+    const selection = this.selection()
+    const options: unknown[] = []
+    for (const option of list(selection, "options")) {
+      if (str(option, "id") !== id) {
+        options.push(option)
+      }
+    }
+    options.push({ id, value })
+    this.setModel({ ...selection, options })
+  }
+
+  runtimeMode(): string {
+    return this.draft !== null ? this.draft.runtimeMode : str(this.threadRaw(), "runtimeMode")
+  }
+
+  planning(): boolean {
+    const mode = this.draft !== null ? this.draft.interactionMode : str(this.threadRaw(), "interactionMode")
+    return mode === "plan"
+  }
+
+  private setMode(mode: string): void {
+    if (this.draft !== null) {
+      this.draft.runtimeMode = mode
+    } else if (this.thread !== null && this.session !== null) {
+      this.report(
+        this.session.command("thread.runtime-mode.set", this.thread.id, { runtimeMode: mode }),
+      )
+    }
+  }
+
+  setPlanning(on: boolean): void {
+    const interactionMode = on ? "plan" : "default"
+    if (this.draft !== null) {
+      this.draft.interactionMode = interactionMode
+    } else if (this.thread !== null && this.session !== null) {
+      this.report(
+        this.session.command("thread.interaction-mode.set", this.thread.id, { interactionMode }),
+      )
+    }
+  }
+
+  // The composer
+
+  private draftKey(): string {
+    return this.thread?.id ?? ""
+  }
+
+  text(): string {
+    return this.drafts.get(this.draftKey()) ?? ""
+  }
+
+  /** The composer changed by typing. */
+  typed(text: string): void {
+    this.drafts.set(this.draftKey(), text)
+    this.recall = -1
+    this.complete(text)
+  }
+
+  /** Replaces what the composer holds and puts its cursor at the end. */
+  setText(text: string): void {
+    this.drafts.set(this.draftKey(), text)
+    this.composerKey++
+    this.closeCompletions()
+  }
+
+  private closeCompletions(): void {
+    this.completions = []
+    this.completionAt = 0
+    this.completionFor = ""
+    if (this.completionTimer !== null) {
+      clearTimeout(this.completionTimer)
+      this.completionTimer = null
+    }
+  }
+
+  /** Offers what the end of the draft could be: a command, a skill, or a file. */
+  private complete(text: string): void {
+    this.closeCompletions()
+    const command = /^\/(\S*)$/.exec(text)
+    const skill = /(?:^|\s)\$([\w:-]*)$/.exec(text)
+    const file = /(?:^|\s)@(\S*)$/.exec(text)
+    if (command !== null) {
+      this.completions = this.rank(command[1] ?? "", [...this.localCommands(), ...this.agentCommands("/", text)])
+    } else if (skill !== null) {
+      this.completions = this.rank(skill[1] ?? "", this.agentCommands("$", text))
+    } else if (file !== null) {
+      this.completeFile(text, file[1] ?? "")
+    }
+  }
+
+  private rank(query: string, all: Completion[]): Completion[] {
+    const found: { item: Completion; score: number }[] = []
+    for (const item of all) {
+      const value = score(query, item.label.slice(1))
+      if (value >= 0) {
+        found.push({ item, score: value })
+      }
+    }
+    if (query !== "") {
+      found.sort((left, right) => right.score - left.score)
+    }
+    return found.map((entry) => entry.item)
+  }
+
+  private localCommands(): Completion[] {
+    const make = (label: string, detail: string, run: () => void): Completion => ({ label, detail, text: "", run })
+    const out = [
+      make("/new", "Start a new thread", () => this.newThread("")),
+      make("/model", "Change the model", () => this.pickModel()),
+      make("/permissions", "Change what the agent may do", () => this.pickMode()),
+      make("/plan", "Plan before building", () => this.setPlanning(true)),
+      make("/build", "Leave plan mode", () => this.setPlanning(false)),
+    ]
+    if (this.thread !== null) {
+      out.push(
+        make("/diff", "Show what changed", () => this.showDiff(true)),
+        make("/rename", "Rename this thread", () => this.rename()),
+        make("/settle", "Settle this thread", () => this.toggleSettled(this.thread?.id ?? "")),
+        make("/copy", "Copy the last reply", () => this.copyReply()),
+      )
+    }
+    return out
+  }
+
+  private agentCommands(mark: string, text: string): Completion[] {
+    const provider = this.provider(str(this.selection(), "instanceId"))
+    const before = text.slice(0, text.lastIndexOf(mark))
+    const local = new Set(["/new", "/model", "/permissions", "/plan", "/build", "/diff", "/rename", "/settle", "/copy"])
+    const out: Completion[] = []
+    for (const command of provider?.commands ?? []) {
+      if (command.name.startsWith(mark) && !local.has(command.name)) {
+        out.push({ label: command.name, detail: command.detail, text: `${before}${command.name} `, run: null })
+      }
+    }
+    return out
+  }
+
+  private completeFile(text: string, query: string): void {
+    const session = this.session
+    const cwd = this.folder()
+    if (session === null || cwd === "") {
+      return
+    }
+    this.completionFor = text
+    this.completionTimer = setTimeout(() => {
+      this.completionTimer = null
+      session.searchFiles(cwd, query).then(
+        (found) => {
+          // The draft may have moved on while the server looked.
+          if (this.completionFor !== text || this.text() !== text) {
+            return
+          }
+          const before = text.slice(0, text.length - query.length - 1)
+          this.completions = found.map((entry) => ({
+            label: entry.folder ? `${entry.path}/` : entry.path,
+            detail: "",
+            text: `${before}${mention(entry.path)} `,
+            run: null,
+          }))
+          this.completionAt = 0
+          this.deps.redraw()
+        },
+        () => {},
+      )
+    }, 100)
+  }
+
+  acceptCompletion(at: number): void {
+    const chosen = this.completions[at]
+    if (!chosen) {
+      return
+    }
+    if (chosen.run !== null) {
+      this.setText("")
+      chosen.run()
+    } else {
+      this.setText(chosen.text)
+    }
+  }
+
+  submit(queue: boolean): void {
+    const session = this.session
+    const text = this.text().trim()
+    if (session === null) {
+      return
+    }
+    if (text === "") {
+      if (!queue && this.planReady() !== null) {
+        this.implementPlan()
+      }
+      return
+    }
+    for (const command of this.localCommands()) {
+      if (command.label === text) {
+        this.setText("")
+        command.run?.()
+        return
+      }
+    }
+    if (session.phase !== "online") {
+      this.say("Not connected. Your message is still here.", true)
+      return
+    }
+    this.anchor = null
+    if (this.draft !== null) {
+      this.launch(this.draft, text)
+      return
+    }
+    const thread = this.thread
+    if (thread === null) {
+      return
+    }
+    const running = thread.activeRun() !== null
+    const entry = { threadId: thread.id, text, queued: queue && running }
+    this.sending.push(entry)
+    this.setText("")
+    session.send(thread.id, text, queue && running).then(
+      () => this.sent(entry),
+      (error: unknown) => {
+        this.sent(entry)
+        this.restore(entry.threadId, text)
+        this.say(messageOf(error), true)
+      },
+    )
+  }
+
+  private sent(entry: { threadId: string; text: string; queued: boolean }): void {
+    this.sending = this.sending.filter((item) => item !== entry)
+    this.deps.redraw()
+  }
+
+  /** Puts a message that did not go out back in the composer, over nothing written since. */
+  private restore(key: string, text: string): void {
+    const since = this.drafts.get(key) ?? ""
+    this.drafts.set(key, since === "" ? text : `${text}\n${since}`)
+    this.composerKey++
+  }
+
+  private launch(draft: Draft, text: string): void {
+    const session = this.session
+    if (session === null || this.sending.length > 0) {
+      return
+    }
+    if (draft.projectId === "") {
+      this.pickProject()
+      return
+    }
+    if (str(draft.model, "instanceId") === "") {
+      this.say("No provider on this server is ready to use.", true)
+      return
+    }
+    const entry = { threadId: "", text, queued: false }
+    this.sending.push(entry)
+    this.setText("")
+    session.launch({ ...draft, text }).then(
+      (id) => {
+        this.sent(entry)
+        if (this.session === session && this.draft === draft) {
+          this.openThread(id)
+        }
+      },
+      (error: unknown) => {
+        this.sent(entry)
+        this.restore("", text)
+        this.say(messageOf(error), true)
+      },
+    )
+  }
+
+  private browseHistory(by: number): boolean {
+    const prompts = this.thread?.prompts() ?? []
+    if (prompts.length === 0) {
+      return false
+    }
+    if (this.recall < 0) {
+      if (by > 0) {
+        return false
+      }
+      this.recalled = this.text()
+      this.recall = prompts.length
+    }
+    const next = this.recall + by
+    if (next < 0) {
+      return true
+    }
+    if (next >= prompts.length) {
+      this.setText(this.recalled)
+      this.recall = -1
+      return true
+    }
+    this.setText(prompts[next] ?? "")
+    this.recall = next
+    return true
+  }
+
+  // Plans
+
+  /** The plan the thread ended on, while it waits for a decision. */
+  planReady(): Item | null {
+    const thread = this.thread
+    if (thread === null || !thread.loaded || thread.activeRun() !== null || !this.planning()) {
+      return null
+    }
+    for (let index = thread.items.length - 1; index >= 0; index--) {
+      const item = thread.items[index]
+      if (item?.type === "proposed_plan") {
+        return item
+      }
+      if (item?.type === "user_message") {
+        return null
+      }
+    }
+    return null
+  }
+
+  implementPlan(): void {
+    const plan = this.planReady()
+    const thread = this.thread
+    const session = this.session
+    if (plan === null || thread === null || session === null) {
+      return
+    }
+    const text = `${PLAN_PREFIX}${str(plan.raw, "markdown").trim()}`
+    this.anchor = null
+    this.report(
+      session
+        .command("thread.interaction-mode.set", thread.id, { interactionMode: "default" })
+        .then(() => session.send(thread.id, text, false)),
+    )
+  }
+
+  // Requests
+
+  questions(): Question[] {
+    const pending = this.thread?.pendingRequest() ?? null
+    const out: Question[] = []
+    for (const item of list(pending?.item.raw, "questions")) {
+      const options: { label: string; detail: string; value: string }[] = []
+      for (const option of list(item, "options")) {
+        const label = str(option, "label")
+        options.push({ label, detail: str(option, "description"), value: str(option, "value") || label })
+      }
+      out.push({
+        id: str(item, "id"),
+        header: str(item, "header"),
+        text: str(item, "question"),
+        options,
+        multi: bool(item, "multiSelect"),
+        custom: get(item, "allowCustomAnswer") !== false,
+        required: get(item, "required") !== false,
+      })
+    }
+    return out
+  }
+
+  decisions(): { id: string; label: string; warning: string }[] {
+    const pending = this.thread?.pendingRequest() ?? null
+    const out: { id: string; label: string; warning: string }[] = []
+    for (const option of list(pending?.item.raw, "options")) {
+      out.push({ id: str(option, "decision"), label: str(option, "label"), warning: str(option, "warning") })
+    }
+    return out.length > 0
+      ? out
+      : [
+          { id: "accept", label: "Allow once", warning: "" },
+          { id: "acceptForSession", label: "Allow for this session", warning: "" },
+          { id: "decline", label: "Decline", warning: "" },
+        ]
+  }
+
+  decide(at: number): void {
+    const panel = this.panel
+    const choice = this.decisions()[at]
+    if (panel === null || !choice || panel.sending) {
+      return
+    }
+    this.respond(panel, { decision: choice.id })
+  }
+
+  private respond(panel: Panel, fields: Obj): void {
+    const thread = this.thread
+    if (thread === null || this.session === null) {
+      return
+    }
+    panel.sending = true
+    this.session.command("runtime-request.respond", thread.id, { requestId: panel.requestId, ...fields }).catch(
+      (error: unknown) => {
+        panel.sending = false
+        this.say(messageOf(error), true)
+      },
+    )
+  }
+
+  /** Picks an option of the question on screen, and answers it unless it takes several. */
+  pickOption(at: number): void {
+    const panel = this.panel
+    const question = this.questions()[panel?.step ?? 0]
+    const option = question?.options[at]
+    if (panel === null || !question || !option || panel.sending) {
+      return
+    }
+    panel.at = at
+    if (!question.multi) {
+      this.answer(option.value)
+      return
+    }
+    if (!panel.picked.delete(option.value)) {
+      panel.picked.add(option.value)
+    }
+  }
+
+  /** Answers with what is typed, checked, or under the keys. */
+  answerCurrent(): void {
+    const panel = this.panel
+    const question = this.questions()[panel?.step ?? 0]
+    if (panel === null || !question || panel.sending) {
+      return
+    }
+    const custom = panel.custom.trim()
+    if (custom !== "" && question.custom) {
+      this.answer(custom)
+      return
+    }
+    if (question.multi) {
+      const picked: string[] = []
+      for (const option of question.options) {
+        if (panel.picked.has(option.value)) {
+          picked.push(option.value)
+        }
+      }
+      if (picked.length > 0) {
+        this.answer(picked)
+      } else if (!question.required) {
+        this.answer(null)
+      } else {
+        this.say("Pick at least one with Space, or type an answer.")
+      }
+      return
+    }
+    const option = question.options[panel.at]
+    if (option) {
+      this.answer(option.value)
+    } else if (!question.required) {
+      this.answer(null)
+    }
+  }
+
+  private answer(value: unknown): void {
+    const panel = this.panel
+    const questions = this.questions()
+    const question = questions[panel?.step ?? 0]
+    if (panel === null || !question) {
+      return
+    }
+    if (value === null) {
+      delete panel.answers[question.id]
+    } else {
+      panel.answers[question.id] = value
+    }
+    panel.picked.clear()
+    panel.custom = ""
+    panel.at = 0
+    if (panel.step + 1 < questions.length) {
+      panel.step++
+      return
+    }
+    this.respond(panel, { answers: panel.answers })
+  }
+
+  // Overlays
+
+  openPicker(title: string, placeholder: string, all: () => Choice[], submit: ((text: string) => void) | null = null): void {
+    const picker: Picker = { title, placeholder, query: "", at: 0, choices: all, submit }
+    const choices = all()
+    const current = choices.findIndex((choice) => choice.current)
+    picker.at = Math.max(0, current)
+    this.picker = picker
+    this.closeCompletions()
+    this.deps.redraw()
+  }
+
+  /** What an open picker lists now: all of it in order, or what matches with the best first. */
+  picked(): Choice[] {
+    const picker = this.picker
+    if (picker === null) {
+      return []
+    }
+    const all = picker.choices()
+    if (picker.query.trim() === "") {
+      return all
+    }
+    const found: { choice: Choice; score: number }[] = []
+    for (const choice of all) {
+      const label = score(picker.query, choice.label)
+      const value = label >= 0 ? label + 60 : score(picker.query, `${choice.label} ${choice.detail}`)
+      if (value >= 0) {
+        found.push({ choice, score: value })
+      }
+    }
+    found.sort((left, right) => right.score - left.score)
+    return found.map((entry) => entry.choice)
+  }
+
+  choose(at: number): void {
+    const picker = this.picker
+    const choice = this.picked()[at]
+    if (picker === null) {
+      return
+    }
+    if (choice) {
+      this.picker = null
+      choice.run()
+    } else if (picker.submit !== null && picker.query.trim() !== "") {
+      this.picker = null
+      picker.submit(picker.query.trim())
+    }
+    this.deps.redraw()
+  }
+
+  private command(label: string, end: string, run: () => void): Choice {
+    return { label, detail: "", end, current: false, run }
+  }
+
+  openPalette(): void {
+    this.openPicker("", "Search threads and commands", () => {
+      const out: Choice[] = []
+      const now = Date.now()
+      const shell = this.session?.shell
+      for (const section of ["pinned", "active", "snoozed", "settled"] as const) {
+        for (const row of shell?.section(section, now) ?? []) {
+          out.push({
+            label: clean(row.title),
+            detail: this.projectName(row.projectId),
+            end: section === "snoozed" || section === "settled" ? section : "",
+            current: false,
+            run: () => this.openThread(row.id),
+          })
+        }
+      }
+      const commands = this.commands()
+      // With nothing typed, the few newest threads leave the commands in reach.
+      return this.picker?.query.trim() === "" || this.picker === null
+        ? [...out.slice(0, 6), ...commands]
+        : [...out, ...commands]
+    })
+  }
+
+  private commands(): Choice[] {
+    const out: Choice[] = [this.command("New thread", "ctrl+n", () => this.newThread(""))]
+    const thread = this.thread
+    if (this.session !== null && this.session.shell.projects.size > 1) {
+      out.push(this.command("New thread in…", "", () => this.pickProject()))
+    }
+    out.push(
+      this.command("Change model", "ctrl+l", () => this.pickModel()),
+      this.command("Change model options", "alt+e", () => this.pickOptions()),
+      this.command("Change permissions", "alt+p", () => this.pickMode()),
+      this.command(this.planning() ? "Leave plan mode" : "Plan mode", "shift+tab", () => this.setPlanning(!this.planning())),
+    )
+    if (thread !== null) {
+      const row = this.row()
+      if (this.planReady() !== null) {
+        out.push(this.command("Implement the plan", "", () => this.implementPlan()))
+      }
+      if (thread.activeRun() !== null) {
+        out.push(this.command("Stop the agent", "esc esc", () => this.stop()))
+      }
+      if (thread.queued().length > 0) {
+        out.push(this.command("Queued messages", "alt+q", () => this.pickQueued()))
+      }
+      if (this.panel?.kind === "input") {
+        out.push(this.command("Dismiss the question", "", () => this.dismissQuestion()))
+      }
+      out.push(
+        this.command("Changes in this thread", "ctrl+g", () => this.showDiff(true)),
+        this.command("Changes in the last turn", "", () => this.showDiff(false)),
+        this.command("Copy the last reply", "", () => this.copyReply()),
+        this.command("Rename thread", "", () => this.rename()),
+        this.command(row?.section(Date.now()) === "settled" ? "Unsettle thread" : "Settle thread", "ctrl+s", () => this.toggleSettled(thread.id)),
+        this.command(str(row?.raw, "pinnedAt") === "" ? "Pin thread" : "Unpin thread", "", () => this.togglePinned(thread.id)),
+        this.command("Archive thread", "", () => this.archive(thread.id)),
+      )
+    }
+    out.push(
+      this.command(this.details ? "Hide details of work" : "Show details of work", "ctrl+o", () => this.toggleDetails()),
+      this.command("Toggle sidebar", "ctrl+b", () => this.toggleSidebar()),
+      this.command(this.mouse ? "Select text with the mouse" : "Click and scroll with the mouse", "", () => this.toggleMouse()),
+      this.command("Add project…", "", () => this.addProject()),
+      this.command("Switch server…", "", () => this.pickServer()),
+      this.command("Keyboard shortcuts", "f1", () => {
+        this.help = true
+        this.helpTop = 0
+      }),
+      this.command("Quit", "ctrl+c ctrl+c", () => this.deps.quit()),
+    )
+    return out
+  }
+
+  pickModel(): void {
+    this.openPicker("Model", "Search models", () => {
+      const out: Choice[] = []
+      const selection = this.selection()
+      for (const provider of this.session?.providers ?? []) {
+        for (const model of provider.usable ? provider.models : []) {
+          const current = provider.id === str(selection, "instanceId") && model.slug === str(selection, "model")
+          out.push({
+            label: model.name,
+            detail: provider.name,
+            end: "",
+            current,
+            run: () => {
+              if (!current) {
+                this.setModel({ instanceId: provider.id, model: model.slug })
+              }
+            },
+          })
+        }
+      }
+      return out
+    })
+  }
+
+  pickOptions(): void {
+    const options = this.model()?.options ?? []
+    if (options.length === 0) {
+      this.say(`${this.modelLabel()} has no options.`)
+      return
+    }
+    const only = options[0]
+    if (options.length === 1 && str(only, "type") === "select") {
+      this.pickValue(only)
+      return
+    }
+    this.openPicker("Model options", "Search options", () =>
+      options.map((descriptor) => ({
+        label: str(descriptor, "label"),
+        detail: this.optionLabel(descriptor),
+        end: "",
+        current: false,
+        run: () => {
+          if (str(descriptor, "type") === "boolean") {
+            this.setOption(str(descriptor, "id"), this.optionValue(descriptor) !== true)
+          } else {
+            this.pickValue(descriptor)
+          }
+        },
+      })),
+    )
+  }
+
+  /** The choices of one option. */
+  pickValue(descriptor: unknown): void {
+    this.openPicker(str(descriptor, "label"), "Search", () => {
+      const value = this.optionValue(descriptor)
+      return list(descriptor, "options").map((option) => ({
+        label: str(option, "label"),
+        detail: str(option, "description"),
+        end: "",
+        current: str(option, "id") === value,
+        run: () => this.setOption(str(descriptor, "id"), str(option, "id")),
+      }))
+    })
+  }
+
+  pickEffort(): void {
+    const effort = this.effort()
+    if (effort === null) {
+      this.pickOptions()
+    } else {
+      this.pickValue(effort)
+    }
+  }
+
+  pickMode(): void {
+    const provider = this.provider(str(this.selection(), "instanceId"))
+    const offered = provider?.modes ?? []
+    this.openPicker("Permissions", "Search", () =>
+      MODES.filter((mode) => offered.length === 0 || offered.includes(mode.id)).map((mode) => ({
+        label: mode.label,
+        detail: mode.detail,
+        end: "",
+        current: mode.id === this.runtimeMode(),
+        run: () => this.setMode(mode.id),
+      })),
+    )
+  }
+
+  pickProject(): void {
+    this.openPicker("Project", "Search projects", () => {
+      const out: Choice[] = []
+      for (const project of this.session?.shell.projects.values() ?? []) {
+        out.push({
+          label: project.title,
+          detail: shortPath(project.root, "", this.remoteHome()),
+          end: "",
+          current: project.id === this.projectId(),
+          run: () => this.newThread(project.id),
+        })
+      }
+      out.sort((left, right) => (left.label.toLowerCase() < right.label.toLowerCase() ? -1 : 1))
+      out.push(this.command("Add project…", "", () => this.addProject()))
+      return out
+    })
+  }
+
+  addProject(): void {
+    this.openPicker("Add project", "Path of a folder on the server", () => [], (path) => {
+      const session = this.session
+      if (session === null) {
+        return
+      }
+      this.report(
+        session.addProject(path).then((id) => {
+          this.say(`Added ${baseName(path)}.`)
+          this.newThread(id)
+        }),
+      )
+    })
+  }
+
+  pickServer(): void {
+    this.openPicker("Server", "Search servers", () => {
+      const out: Choice[] = this.config.servers.map((server) => ({
+        label: server.name,
+        detail: server.ssh === "" ? server.base : `${server.ssh} (SSH)`,
+        end: "",
+        current: server.id === this.session?.server.id,
+        run: () => this.useServer(server),
+      }))
+      out.push(this.command("Add server…", "", () => this.askServer("")))
+      return out
+    })
+  }
+
+  pickQueued(): void {
+    const thread = this.thread
+    const session = this.session
+    if (thread === null || session === null) {
+      return
+    }
+    if (thread.queued().length === 0) {
+      this.say("No messages are queued.")
+      return
+    }
+    this.openPicker("Queued messages", "Search", () =>
+      thread.queued().map((item) => ({
+        label: clean(item.text).replace(/\s+/g, " ") || "Message",
+        detail: "",
+        end: "",
+        current: false,
+        run: () => this.pickQueuedAction(item),
+      })),
+    )
+  }
+
+  private pickQueuedAction(item: Queued): void {
+    const thread = this.thread
+    const session = this.session
+    if (thread === null || session === null) {
+      return
+    }
+    const active = thread.activeRun()
+    const text = item.text
+    this.openPicker("Queued message", "Search", () => [
+      active !== null
+        ? this.command("Send now", "", () =>
+            this.report(
+              session.command("queued-message.promote-to-steer", thread.id, {
+                queuedRunId: item.runId,
+                targetRunId: str(active, "id"),
+              }),
+            ),
+          )
+        : this.command("Send the queue", "", () => this.report(session.command("queue.resume", thread.id))),
+      this.command("Edit", "", () =>
+        this.report(
+          session.command("queued-run.cancel", thread.id, { runId: item.runId }).then(() => {
+            this.restore(thread.id, text)
+            this.deps.redraw()
+          }),
+        ),
+      ),
+      this.command("Remove", "", () =>
+        this.report(session.command("queued-run.cancel", thread.id, { runId: item.runId })),
+      ),
+    ])
+  }
+
+  // Commands
+
+  stop(): void {
+    if (this.thread !== null && this.session !== null) {
+      this.report(this.session.interrupt(this.thread))
+    }
+  }
+
+  dismissQuestion(): void {
+    if (this.thread !== null && this.session !== null && this.panel !== null) {
+      this.report(
+        this.session.command("thread.user-input.dismiss", this.thread.id, { requestId: this.panel.requestId }),
+      )
+    }
+  }
+
+  rename(): void {
+    const thread = this.thread
+    if (thread === null) {
+      return
+    }
+    this.openPicker("Rename thread", this.threadTitle(), () => [], (title) => {
+      if (this.session !== null) {
+        this.report(this.session.command("thread.metadata.update", thread.id, { title }))
+      }
+    })
+  }
+
+  toggleSettled(id: string): void {
+    const session = this.session
+    const row = session?.shell.threads.get(id)
+    if (!session || !row) {
+      return
+    }
+    if (row.section(Date.now()) === "settled") {
+      this.report(session.command("thread.unsettle", id, { reason: "user" }))
+      return
+    }
+    // Move on to the next thread, as the list will.
+    const rows = this.ordered()
+    const at = rows.findIndex((item) => item.id === id)
+    const next = rows[at + 1] ?? rows[at - 1]
+    this.report(
+      session.command("thread.settle", id).then(() => {
+        if (this.thread?.id === id) {
+          if (next) {
+            this.openThread(next.id)
+          } else {
+            this.newThread(row.projectId)
+          }
+        }
+        this.say("Settled.")
+      }),
+    )
+  }
+
+  togglePinned(id: string): void {
+    const row = this.session?.shell.threads.get(id)
+    if (row && this.session !== null) {
+      const pinned = str(row.raw, "pinnedAt") !== ""
+      this.report(this.session.command(pinned ? "thread.unpin" : "thread.pin", id))
+    }
+  }
+
+  archive(id: string): void {
+    const session = this.session
+    if (session === null) {
+      return
+    }
+    this.report(
+      session.command("thread.archive", id).then(() => {
+        if (this.thread?.id === id) {
+          this.newThread("")
+        }
+        this.say("Archived.")
+      }),
+    )
+  }
+
+  copyReply(): void {
+    const items = this.thread?.items ?? []
+    for (let index = items.length - 1; index >= 0; index--) {
+      const item = items[index]
+      if (item?.type === "assistant_message" || item?.type === "proposed_plan") {
+        this.deps.copy(str(item.raw, item.type === "proposed_plan" ? "markdown" : "text"))
+        this.say("Copied the last reply.")
+        return
+      }
+    }
+    this.say("There is no reply to copy.")
+  }
+
+  toggleDetails(): void {
+    this.details = !this.details
+    this.toggled.clear()
+  }
+
+  toggleItem(id: string): void {
+    if (!this.toggled.delete(id)) {
+      this.toggled.add(id)
+    }
+  }
+
+  toggleMouse(): void {
+    this.mouse = !this.mouse
+    this.say(this.mouse ? "The mouse clicks and scrolls." : "The mouse selects text. Page Up and Page Down scroll.")
+  }
+
+  toggleSidebar(): void {
+    if (this.wide) {
+      this.config.sidebar = !this.config.sidebar
+      this.sidebarFocus = false
+      saveConfig(this.config)
+    } else {
+      this.focusSidebar(!this.sidebarFocus)
+    }
+  }
+
+  focusSidebar(on: boolean): void {
+    this.sidebarFocus = on
+    if (on) {
+      if (this.wide) {
+        this.config.sidebar = true
+      }
+      this.sidebarAt = this.thread?.id ?? ""
+    }
+  }
+
+  /** Asks for output the server held back, once for each row that is open. */
+  wantOutput(item: Item): void {
+    const thread = this.thread
+    if (thread === null || this.session === null || this.asked.has(item.id)) {
+      return
+    }
+    this.asked.add(item.id)
+    this.session.loadItem(thread, item.id).catch(() => {})
+  }
+
+  showDiff(whole: boolean): void {
+    const thread = this.thread
+    const session = this.session
+    if (thread === null || session === null) {
+      return
+    }
+    const viewer: Viewer = {
+      title: whole ? "Changes in this thread" : "Changes in the last turn",
+      diff: null,
+      error: "",
+      whole,
+      top: 0,
+      threadId: thread.id,
+    }
+    this.viewer = viewer
+    session.diff(thread, whole).then(
+      (source) => {
+        viewer.diff = readDiff(clean(source))
+        this.deps.redraw()
+      },
+      (error: unknown) => {
+        viewer.error = messageOf(error)
+        this.deps.redraw()
+      },
+    )
+  }
+
+  // Scrolling
+
+  scrollTo(top: number): void {
+    const layout = this.layout
+    const end = Math.max(0, layout.total - layout.rows)
+    const next = Math.max(0, top)
+    if (next >= end) {
+      this.anchor = null
+    } else {
+      let at = 0
+      for (let index = 0; index < layout.starts.length; index++) {
+        if ((layout.starts[index] ?? 0) <= next) {
+          at = index
+        }
+      }
+      const block = layout.blocks[at]
+      this.anchor = block ? { id: block.id, row: next - (layout.starts[at] ?? 0) } : null
+    }
+    if (next < 5 && this.thread !== null && this.session !== null) {
+      void this.session.loadHistory(this.thread)
+    }
+    this.deps.redraw()
+  }
+
+  scroll(by: number): void {
+    this.scrollTo(this.layout.top + by)
+  }
+
+  // Keys
+
+  /** Every key, before the field with the focus. */
+  key(key: Key): boolean {
+    if (key.name === "focus" || key.name === "blur" || key.name === "reply" || key.name === "mouse") {
+      return false
+    }
+    if (matchesShortcut(key, "ctrl+c")) {
+      this.interruptKey()
+      return true
+    }
+    if (this.connect !== null) {
+      return this.connectKey(key)
+    }
+    if (this.picker !== null) {
+      return this.pickerKey(this.picker, key)
+    }
+    if (this.help) {
+      return this.helpKey(key)
+    }
+    if (this.viewer !== null) {
+      return this.viewerKey(this.viewer, key)
+    }
+    if (this.globalKey(key)) {
+      return true
+    }
+    if (this.sidebarFocus) {
+      return this.sidebarKey(key)
+    }
+    if (this.panel !== null) {
+      return this.panelKey(this.panel, key)
+    }
+    return this.composerKeys(key)
+  }
+
+  private interruptKey(): void {
+    if (this.picker !== null) {
+      this.picker = null
+      return
+    }
+    if (this.viewer !== null || this.help) {
+      this.viewer = null
+      this.help = false
+      return
+    }
+    if (this.connect === null && this.panel === null && this.text() !== "") {
+      this.setText("")
+      return
+    }
+    const now = Date.now()
+    if (now - this.quitAt < AGAIN_MS) {
+      this.deps.quit()
+      return
+    }
+    this.quitAt = now
+    this.say("Press ctrl+c again to quit.")
+  }
+
+  private connectKey(key: Key): boolean {
+    const connect = this.connect
+    if (connect === null) {
+      return false
+    }
+    if (key.name === "enter") {
+      void this.submitConnect()
+      return true
+    }
+    if (key.name === "escape") {
+      if (connect.link !== "") {
+        connect.link = ""
+        connect.text = ""
+        connect.error = ""
+      } else if (this.session !== null && !connect.busy) {
+        this.connect = null
+      }
+      return true
+    }
+    return key.name === "tab" || connect.busy
+  }
+
+  private pickerKey(picker: Picker, key: Key): boolean {
+    const count = this.picked().length
+    if (key.name === "escape") {
+      this.picker = null
+      return true
+    }
+    if (key.name === "enter") {
+      this.choose(picker.at)
+      return true
+    }
+    const move = (by: number) => {
+      picker.at = count === 0 ? 0 : Math.max(0, Math.min(count - 1, picker.at + by))
+      return true
+    }
+    if (key.name === "up" || matchesShortcut(key, "ctrl+p") || matchesShortcut(key, "shift+tab")) {
+      picker.at = count === 0 ? 0 : (picker.at + count - 1) % count
+      return true
+    }
+    if (key.name === "down" || matchesShortcut(key, "ctrl+n") || key.name === "tab") {
+      picker.at = count === 0 ? 0 : (picker.at + 1) % count
+      return true
+    }
+    if (key.name === "pageup") {
+      return move(-8)
+    }
+    if (key.name === "pagedown") {
+      return move(8)
+    }
+    return matchesShortcut(key, "ctrl+k")
+  }
+
+  private helpKey(key: Key): boolean {
+    if (key.name === "up" || key.name === "down" || key.name === "pageup" || key.name === "pagedown") {
+      const by = key.name === "up" ? -1 : key.name === "down" ? 1 : key.name === "pageup" ? -10 : 10
+      this.helpTop = Math.max(0, this.helpTop + by)
+    } else {
+      this.help = false
+    }
+    return true
+  }
+
+  private viewerKey(viewer: Viewer, key: Key): boolean {
+    const page = Math.max(1, this.layout.rows - 2)
+    const files = viewer.diff?.files ?? []
+    if (key.name === "escape" || matchesShortcut(key, "q") || matchesShortcut(key, "ctrl+g")) {
+      this.viewer = null
+    } else if (key.name === "up" || matchesShortcut(key, "k")) {
+      viewer.top--
+    } else if (key.name === "down" || matchesShortcut(key, "j")) {
+      viewer.top++
+    } else if (key.name === "pageup" || matchesShortcut(key, "b")) {
+      viewer.top -= page
+    } else if (key.name === "pagedown" || matchesShortcut(key, "space")) {
+      viewer.top += page
+    } else if (key.name === "home" || matchesShortcut(key, "g")) {
+      viewer.top = 0
+    } else if (key.name === "end" || matchesShortcut(key, "shift+g")) {
+      viewer.top = viewer.diff?.lines.length ?? 0
+    } else if (matchesShortcut(key, "n") || key.name === "right") {
+      const next = files.find((file) => file.row > viewer.top)
+      viewer.top = next?.row ?? viewer.top
+    } else if (matchesShortcut(key, "p") || key.name === "left") {
+      for (let index = files.length - 1; index >= 0; index--) {
+        const file = files[index]
+        if (file && file.row < viewer.top) {
+          viewer.top = file.row
+          break
+        }
+      }
+    } else if (matchesShortcut(key, "t") || key.name === "tab") {
+      this.showDiff(!viewer.whole)
+    }
+    viewer.top = Math.max(0, viewer.top)
+    return true
+  }
+
+  /** What works wherever the keys are, unless something is open over the thread. */
+  private globalKey(key: Key): boolean {
+    if (matchesShortcut(key, "ctrl+k") || matchesShortcut(key, "ctrl+p")) {
+      this.openPalette()
+    } else if (matchesShortcut(key, "ctrl+n")) {
+      if (this.draft !== null) {
+        this.pickProject()
+      } else {
+        this.newThread("")
+      }
+    } else if (matchesShortcut(key, "ctrl+b")) {
+      this.toggleSidebar()
+    } else if (matchesShortcut(key, "ctrl+l")) {
+      this.pickModel()
+    } else if (matchesShortcut(key, "alt+e")) {
+      this.pickEffort()
+    } else if (matchesShortcut(key, "alt+p")) {
+      this.pickMode()
+    } else if (matchesShortcut(key, "alt+q")) {
+      this.pickQueued()
+    } else if (matchesShortcut(key, "shift+tab")) {
+      this.setPlanning(!this.planning())
+    } else if (matchesShortcut(key, "ctrl+o")) {
+      this.toggleDetails()
+    } else if (matchesShortcut(key, "ctrl+g")) {
+      this.showDiff(true)
+    } else if (matchesShortcut(key, "ctrl+s")) {
+      if (this.thread !== null) {
+        this.toggleSettled(this.thread.id)
+      }
+    } else if (matchesShortcut(key, "alt+w") && this.draft !== null) {
+      this.draft.worktree = !this.draft.worktree
+    } else if (matchesShortcut(key, "alt+up")) {
+      this.step(-1)
+    } else if (matchesShortcut(key, "alt+down")) {
+      this.step(1)
+    } else if (key.name === "f1") {
+      this.help = true
+      this.helpTop = 0
+    } else if (key.name === "pageup") {
+      this.scroll(-Math.max(1, this.layout.rows - 2))
+    } else if (key.name === "pagedown") {
+      this.scroll(Math.max(1, this.layout.rows - 2))
+    } else if (matchesShortcut(key, "shift+up")) {
+      this.scroll(-1)
+    } else if (matchesShortcut(key, "shift+down")) {
+      this.scroll(1)
+    } else if (matchesShortcut(key, "ctrl+home")) {
+      this.scrollTo(0)
+    } else if (matchesShortcut(key, "ctrl+end")) {
+      this.anchor = null
+    } else {
+      return false
+    }
+    return true
+  }
+
+  /** The ids the keys move through in the sidebar: threads, and the headings that fold. */
+  sidebarIds: string[] = []
+
+  private sidebarKey(key: Key): boolean {
+    const ids = this.sidebarIds
+    const at = ids.indexOf(this.sidebarAt)
+    const move = (to: number) => {
+      this.sidebarAt = ids[Math.max(0, Math.min(ids.length - 1, to))] ?? ""
+    }
+    if (key.name === "escape" || key.name === "tab" || key.name === "right" || matchesShortcut(key, "l")) {
+      this.sidebarFocus = false
+    } else if (key.name === "up" || matchesShortcut(key, "k")) {
+      move(at - 1)
+    } else if (key.name === "down" || matchesShortcut(key, "j")) {
+      move(at + 1)
+    } else if (key.name === "home" || matchesShortcut(key, "g")) {
+      move(0)
+    } else if (key.name === "end" || matchesShortcut(key, "shift+g")) {
+      move(ids.length - 1)
+    } else if (key.name === "enter" || matchesShortcut(key, "space")) {
+      this.pressSidebar(this.sidebarAt)
+    } else if (matchesShortcut(key, "n")) {
+      const row = this.session?.shell.threads.get(this.sidebarAt)
+      this.newThread(row?.projectId ?? "")
+    } else if (matchesShortcut(key, "/")) {
+      this.openPalette()
+    } else if (matchesShortcut(key, "s")) {
+      this.toggleSettled(this.sidebarAt)
+      move(at + 1)
+    } else if (matchesShortcut(key, "p")) {
+      this.togglePinned(this.sidebarAt)
+    }
+    return true
+  }
+
+  /** Opens a thread, or folds a section, from its row in the sidebar. */
+  pressSidebar(id: string): void {
+    if (id.startsWith("section:")) {
+      const name = id.slice(8)
+      if (!this.openSections.delete(name)) {
+        this.openSections.add(name)
+      }
+      this.sidebarAt = id
+    } else if (id !== "") {
+      this.openThread(id)
+      this.sidebarFocus = false
+    }
+  }
+
+  private escapeKey(): boolean {
+    const now = Date.now()
+    const running = (this.thread?.activeRun() ?? null) !== null
+    if (!running) {
+      this.anchor = null
+      return true
+    }
+    if (now - this.escapeAt < AGAIN_MS) {
+      this.escapeAt = 0
+      this.toast = null
+      this.stop()
+    } else {
+      this.escapeAt = now
+      this.say("Press esc again to stop the agent.")
+    }
+    return true
+  }
+
+  private panelKey(panel: Panel, key: Key): boolean {
+    const now = Date.now()
+    if (now < panel.armedAt) {
+      // Still typing what the panel interrupted.
+      panel.armedAt = Math.max(panel.armedAt, now + 250)
+      if (key.name === "char" && !key.ctrl && !key.alt) {
+        this.drafts.set(this.draftKey(), this.text() + key.text)
+      }
+      return true
+    }
+    const approval = panel.kind === "approval"
+    const question = approval ? undefined : this.questions()[panel.step]
+    const count = approval ? this.decisions().length : (question?.options.length ?? 0)
+    if (key.name === "up" || key.name === "down") {
+      if (count > 0) {
+        panel.at = (panel.at + (key.name === "up" ? count - 1 : 1)) % count
+      }
+      return true
+    }
+    if (key.name === "enter" && key.alone) {
+      if (approval) {
+        this.decide(panel.at)
+      } else {
+        this.answerCurrent()
+      }
+      return true
+    }
+    if (key.name === "escape") {
+      if (!approval && panel.step > 0) {
+        panel.step--
+        panel.at = 0
+        panel.custom = ""
+        panel.picked.clear()
+        return true
+      }
+      return this.escapeKey()
+    }
+    const plain = key.name === "char" && !key.ctrl && !key.alt && key.alone
+    if (plain && panel.custom === "") {
+      const digit = /^[1-9]$/.test(key.text) ? Number(key.text) : 0
+      if (digit > 0 && digit <= count) {
+        if (approval) {
+          this.decide(digit - 1)
+        } else {
+          this.pickOption(digit - 1)
+        }
+        return true
+      }
+      if (key.text === " " && question?.multi) {
+        this.pickOption(panel.at)
+        return true
+      }
+    }
+    // An approval has no field: what is typed there would be lost.
+    return approval || question?.custom === false || key.name === "tab"
+  }
+
+  private composerKeys(key: Key): boolean {
+    const open = this.completions.length > 0
+    if (open) {
+      if (key.name === "up" || key.name === "down") {
+        const count = this.completions.length
+        this.completionAt = (this.completionAt + (key.name === "up" ? count - 1 : 1)) % count
+        return true
+      }
+      if ((key.name === "enter" && key.alone && !key.shift && !key.alt) || key.name === "tab") {
+        this.acceptCompletion(this.completionAt)
+        return true
+      }
+      if (key.name === "escape") {
+        this.closeCompletions()
+        return true
+      }
+    }
+    if (key.name === "escape") {
+      return this.escapeKey()
+    }
+    const text = this.text()
+    if (matchesShortcut(key, "ctrl+d") && text === "") {
+      this.deps.quit()
+      return true
+    }
+    if (key.name === "tab") {
+      if (text.trim() !== "" && this.thread?.activeRun()) {
+        this.submit(true)
+      } else if (text === "") {
+        this.focusSidebar(true)
+      }
+      return true
+    }
+    const plain = !key.shift && !key.ctrl && !key.alt
+    if (key.name === "up" && plain && (text === "" || this.recall >= 0)) {
+      return this.browseHistory(-1)
+    }
+    if (key.name === "down" && plain && this.recall >= 0) {
+      return this.browseHistory(1)
+    }
+    if (matchesShortcut(key, "?") && text === "") {
+      this.help = true
+      this.helpTop = 0
+      return true
+    }
+    return false
+  }
+
+  /** A press or a turn of the wheel that no field took. */
+  pointed(key: Key): boolean {
+    const mouse = key.mouse
+    if (!mouse) {
+      return false
+    }
+    if (mouse.action === "press" && mouse.button === "left") {
+      for (let index = this.hits.length - 1; index >= 0; index--) {
+        const hit = this.hits[index]
+        if (hit && mouse.x >= hit.x && mouse.x < hit.x + hit.columns && mouse.y >= hit.y && mouse.y < hit.y + hit.rows) {
+          hit.run()
+          return true
+        }
+      }
+      return false
+    }
+    const by = mouse.action === "scroll-up" ? -3 : mouse.action === "scroll-down" ? 3 : 0
+    if (by === 0) {
+      return false
+    }
+    if (this.picker !== null) {
+      const count = this.picked().length
+      this.picker.at = Math.max(0, Math.min(count - 1, this.picker.at + Math.sign(by)))
+    } else if (this.help) {
+      this.helpTop = Math.max(0, this.helpTop + by)
+    } else if (this.viewer !== null) {
+      this.viewer.top = Math.max(0, this.viewer.top + by)
+    } else if (this.sidebarShown && mouse.x < this.sidebarColumns) {
+      this.sidebarTop = Math.max(0, this.sidebarTop + by)
+      this.sidebarHeld = true
+    } else if (this.connect === null) {
+      this.scroll(by)
+    }
+    return true
+  }
+
+  sidebarColumns = 0
+  /** Set while the wheel, not the selection, decides what the sidebar shows. */
+  sidebarHeld = false
+
+  /** Work the person should know of before leaving: how many threads are running. */
+  runningNote(): string {
+    let count = 0
+    for (const row of this.session?.shell.threads.values() ?? []) {
+      if (row.listed && row.working) {
+        count++
+      }
+    }
+    return count === 0 ? "" : `${plural(count, "thread")} still working`
+  }
+}
