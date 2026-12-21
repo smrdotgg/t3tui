@@ -1,8 +1,10 @@
 import { homedir } from "node:os"
 import { type Key, matchesShortcut } from "tui"
 import { messageOf, pair } from "./api.ts"
+import { type Attached, type Clip, pastedImages, readClipboard } from "./clipboard.ts"
 import { type Config, rememberServer, saveConfig, type Server } from "./config.ts"
 import { type Diff, readDiff } from "./diff.ts"
+import { Editor } from "./editor.ts"
 import { baseName, clean, plural, score, shortPath } from "./format.ts"
 import { bool, get, isObj, list, type Obj, obj, str } from "./json.ts"
 import { parsePairing } from "./link.ts"
@@ -137,6 +139,7 @@ export interface AppDeps {
   terminal: (sequence: string) => void
   copy: (text: string) => void
   openSession: (server: Server, events: SessionEvents) => Session
+  clipboard?: () => Promise<Clip>
 }
 
 /** Everything on screen as plain state, and what each key and click does to it. */
@@ -159,7 +162,11 @@ export class App {
   /** What is written but not sent, for each thread, and under "" for a new one. */
   drafts = new Map<string, string>()
   /** Changes when the app sets the composer's text, which puts its cursor at the end. */
-  composerKey = 0
+  editor = new Editor((value) => this.typed(value))
+  /** The files each draft will be sent with, by thread. */
+  attached = new Map<string, Attached[]>()
+  /** How many pastes are still being read from the clipboard. */
+  reading = 0
   completions: Completion[] = []
   completionAt = 0
   private completionFor = ""
@@ -172,7 +179,7 @@ export class App {
   sidebarAt = ""
   sidebarTop = 0
   sidebarRows = 0
-  openSections = new Set<string>()
+  openSections: Set<string>
   wide = true
   sidebarShown = false
 
@@ -193,6 +200,7 @@ export class App {
 
   constructor(config: Config, deps: AppDeps, mouse = true) {
     this.config = config
+    this.openSections = new Set(config.open)
     this.deps = deps
     this.mouse = mouse
   }
@@ -302,7 +310,7 @@ export class App {
     }
     if (this.thread === null && this.draft === null) {
       const now = Date.now()
-      const first = session.shell.section("pinned", now)[0] ?? session.shell.section("active", now)[0]
+      const first = this.ordered()[0]
       if (first) {
         this.openThread(first.id)
       } else {
@@ -369,7 +377,7 @@ export class App {
 
   /** Whether anything on screen is moving, so the app draws again without an event. */
   animated(): boolean {
-    if (this.connect?.busy === true || this.toast !== null || this.sending.length > 0) {
+    if (this.connect?.busy === true || this.toast !== null || this.sending.length > 0 || this.reading > 0) {
       return true
     }
     const session = this.session
@@ -382,8 +390,9 @@ export class App {
     if (this.thread !== null && (!this.thread.loaded || this.thread.activeRun() !== null)) {
       return true
     }
+    const now = Date.now()
     for (const row of this.sidebarShown ? session.shell.threads.values() : []) {
-      if (row.working && row.listed) {
+      if (row.listed && (row.working || row.lingers(now))) {
         return true
       }
     }
@@ -458,7 +467,7 @@ export class App {
     this.toggled.clear()
     this.panel = null
     this.recall = -1
-    this.composerKey++
+    this.editor.load(this.text())
     this.closeCompletions()
     this.syncPanel()
     this.deps.redraw()
@@ -471,7 +480,7 @@ export class App {
       return []
     }
     const now = Date.now()
-    return [...shell.section("pinned", now), ...shell.section("active", now)]
+    return [...shell.section("pinned", now), ...shell.section("active", now), ...shell.section("working", now)]
   }
 
   step(by: number): void {
@@ -498,7 +507,7 @@ export class App {
     this.panel = null
     this.anchor = null
     this.sidebarFocus = false
-    this.composerKey++
+    this.editor.load(this.text())
     this.closeCompletions()
     this.draft = {
       projectId: project,
@@ -698,8 +707,66 @@ export class App {
   /** Replaces what the composer holds and puts its cursor at the end. */
   setText(text: string): void {
     this.drafts.set(this.draftKey(), text)
-    this.composerKey++
+    this.editor.load(text)
     this.closeCompletions()
+  }
+
+  files(): Attached[] {
+    return this.attached.get(this.draftKey()) ?? []
+  }
+
+  private clearDraft(): void {
+    this.setText("")
+    this.attached.delete(this.draftKey())
+  }
+
+  detach(at: number): void {
+    this.attached.set(
+      this.draftKey(),
+      this.files().filter((_file, index) => index !== at),
+    )
+  }
+
+  /** Adds what a paste held to the draft it was pasted in, which may no longer be on screen. */
+  private take(key: string, clip: Clip): void {
+    const files = [...(this.attached.get(key) ?? [])]
+    for (const file of clip.files) {
+      // Every pasted picture is called image.png, and the agent should be able to tell them apart.
+      let name = file.name
+      for (let count = 2; files.some((other) => other.name === name); count++) {
+        const dot = file.name.lastIndexOf(".")
+        name = dot > 0 ? `${file.name.slice(0, dot)}-${count}${file.name.slice(dot)}` : `${file.name}-${count}`
+      }
+      files.push({ ...file, name })
+    }
+    this.attached.set(key, files)
+    if (clip.text !== "" && key === this.draftKey()) {
+      this.editor.insert(clip.text)
+    }
+    if (clip.problem !== "") {
+      this.say(clip.problem, true)
+    }
+  }
+
+  /** Reads the clipboard itself, for what a terminal cannot paste: images and files. */
+  pasteClipboard(): void {
+    const key = this.draftKey()
+    this.reading++
+    const read = this.deps.clipboard ?? readClipboard
+    read().then(
+      (clip) => {
+        this.reading--
+        this.take(key, clip)
+        if (clip.files.length === 0 && clip.text === "" && clip.problem === "") {
+          this.say("The clipboard is empty.")
+        }
+        this.deps.redraw()
+      },
+      (error: unknown) => {
+        this.reading--
+        this.say(messageOf(error), true)
+      },
+    )
   }
 
   private closeCompletions(): void {
@@ -823,7 +890,12 @@ export class App {
     if (session === null) {
       return
     }
-    if (text === "") {
+    if (this.reading > 0) {
+      this.say("Still reading the clipboard.")
+      return
+    }
+    const files = this.files()
+    if (text === "" && files.length === 0) {
       if (!queue && this.planReady() !== null) {
         this.implementPlan()
       }
@@ -842,7 +914,7 @@ export class App {
     }
     this.anchor = null
     if (this.draft !== null) {
-      this.launch(this.draft, text)
+      this.launch(this.draft, text, files)
       return
     }
     const thread = this.thread
@@ -852,12 +924,12 @@ export class App {
     const running = thread.activeRun() !== null
     const entry = { threadId: thread.id, text, queued: queue && running }
     this.sending.push(entry)
-    this.setText("")
-    session.send(thread.id, text, queue && running).then(
+    this.clearDraft()
+    session.send(thread.id, text, queue && running, files).then(
       () => this.sent(entry),
       (error: unknown) => {
         this.sent(entry)
-        this.restore(entry.threadId, text)
+        this.restore(entry.threadId, text, files)
         this.say(messageOf(error), true)
       },
     )
@@ -869,13 +941,16 @@ export class App {
   }
 
   /** Puts a message that did not go out back in the composer, over nothing written since. */
-  private restore(key: string, text: string): void {
+  private restore(key: string, text: string, files: Attached[] = []): void {
     const since = this.drafts.get(key) ?? ""
-    this.drafts.set(key, since === "" ? text : `${text}\n${since}`)
-    this.composerKey++
+    this.drafts.set(key, since === "" ? text : text === "" ? since : `${text}\n${since}`)
+    this.attached.set(key, [...files, ...(this.attached.get(key) ?? [])])
+    if (key === this.draftKey()) {
+      this.editor.load(this.text())
+    }
   }
 
-  private launch(draft: Draft, text: string): void {
+  private launch(draft: Draft, text: string, files: Attached[]): void {
     const session = this.session
     if (session === null || this.sending.length > 0) {
       return
@@ -890,8 +965,8 @@ export class App {
     }
     const entry = { threadId: "", text, queued: false }
     this.sending.push(entry)
-    this.setText("")
-    session.launch({ ...draft, text }).then(
+    this.clearDraft()
+    session.launch({ ...draft, text, files }).then(
       (id) => {
         this.sent(entry)
         if (this.session === session && this.draft === draft) {
@@ -900,7 +975,7 @@ export class App {
       },
       (error: unknown) => {
         this.sent(entry)
-        this.restore("", text)
+        this.restore("", text, files)
         this.say(messageOf(error), true)
       },
     )
@@ -964,7 +1039,7 @@ export class App {
     this.report(
       session
         .command("thread.interaction-mode.set", thread.id, { interactionMode: "default" })
-        .then(() => session.send(thread.id, text, false)),
+        .then(() => session.send(thread.id, text, false, [])),
     )
   }
 
@@ -1663,9 +1738,17 @@ export class App {
       this.help = false
       return
     }
-    if (this.connect === null && this.panel === null && this.text() !== "") {
-      this.setText("")
-      return
+    if (this.connect === null && this.panel === null && !this.sidebarFocus) {
+      const chosen = this.editor.selected()
+      if (chosen !== "") {
+        this.deps.copy(chosen)
+        this.say("Copied")
+        return
+      }
+      if (this.text() !== "" || this.files().length > 0) {
+        this.clearDraft()
+        return
+      }
     }
     const now = Date.now()
     if (now - this.quitAt < AGAIN_MS) {
@@ -1817,9 +1900,9 @@ export class App {
       this.scroll(-Math.max(1, this.layout.rows - 2))
     } else if (key.name === "pagedown") {
       this.scroll(Math.max(1, this.layout.rows - 2))
-    } else if (matchesShortcut(key, "shift+up")) {
+    } else if (matchesShortcut(key, "shift+up") && !this.writing()) {
       this.scroll(-1)
-    } else if (matchesShortcut(key, "shift+down")) {
+    } else if (matchesShortcut(key, "shift+down") && !this.writing()) {
       this.scroll(1)
     } else if (matchesShortcut(key, "ctrl+home")) {
       this.scrollTo(0)
@@ -1829,6 +1912,11 @@ export class App {
       return false
     }
     return true
+  }
+
+  /** Whether the keys are in a message that has text, where shift and the arrows select. */
+  private writing(): boolean {
+    return this.panel === null && !this.sidebarFocus && this.text() !== ""
   }
 
   /** The ids the keys move through in the sidebar: threads, and the headings that fold. */
@@ -1873,6 +1961,8 @@ export class App {
       if (!this.openSections.delete(name)) {
         this.openSections.add(name)
       }
+      this.config.open = [...this.openSections]
+      saveConfig(this.config)
       this.sidebarAt = id
     } else if (id !== "") {
       this.openThread(id)
@@ -1904,7 +1994,7 @@ export class App {
       // Still typing what the panel interrupted.
       panel.armedAt = Math.max(panel.armedAt, now + 250)
       if (key.name === "char" && !key.ctrl && !key.alt) {
-        this.drafts.set(this.draftKey(), this.text() + key.text)
+        this.setText(this.text() + key.text)
       }
       return true
     }
@@ -1973,15 +2063,40 @@ export class App {
       }
     }
     if (key.name === "escape") {
-      return this.escapeKey()
+      return this.editor.selectNone() || this.escapeKey()
+    }
+    if (matchesShortcut(key, "ctrl+v") || matchesShortcut(key, "alt+v") || (key.name === "paste" && key.text.trim() === "")) {
+      // Windows Terminal and others keep ctrl+v, and paste nothing when the clipboard has no text.
+      this.pasteClipboard()
+      return true
+    }
+    if (key.name === "paste") {
+      const clip = pastedImages(key.text)
+      if (clip !== null) {
+        this.take(this.draftKey(), clip)
+      }
+      return clip !== null
+    }
+    if (matchesShortcut(key, "ctrl+x") && this.editor.selected() !== "") {
+      this.deps.copy(this.editor.selected())
+      this.editor.insert("")
+      return true
+    }
+    if (matchesShortcut(key, "alt+a")) {
+      this.editor.select(0, this.editor.value.length)
+      return true
     }
     const text = this.text()
+    if (key.name === "backspace" && this.editor.cursor === 0 && this.editor.selected() === "" && this.files().length > 0) {
+      this.detach(this.files().length - 1)
+      return true
+    }
     if (matchesShortcut(key, "ctrl+d") && text === "") {
       this.deps.quit()
       return true
     }
     if (key.name === "tab") {
-      if (text.trim() !== "" && this.thread?.activeRun()) {
+      if ((text.trim() !== "" || this.files().length > 0) && this.thread?.activeRun()) {
         this.submit(true)
       } else if (text === "") {
         this.focusSidebar(true)

@@ -27,11 +27,16 @@ export interface Provider {
 }
 
 export type Attention = "approval" | "input" | "working" | "failed" | "done" | "idle"
-export type Section = "pinned" | "active" | "snoozed" | "settled"
+export type Section = "pinned" | "active" | "working" | "snoozed" | "settled"
+
+/** A run can end just before the next one starts, so a thread stays among the working this long. */
+const LINGER_MS = 2_000
 
 /** A thread's row, as the server's shell stream sends it. Reads its raw fields on demand. */
 export class ThreadRow {
   raw: Obj
+  /** When it was last seen working. */
+  workedAt = 0
   constructor(raw: Obj) {
     this.raw = raw
   }
@@ -83,7 +88,21 @@ export class ThreadRow {
     if (str(this.raw, "settledOverride") === "settled") {
       return "settled"
     }
-    return str(this.raw, "pinnedAt") === "" ? "active" : "pinned"
+    if (str(this.raw, "pinnedAt") !== "") {
+      return "pinned"
+    }
+    const attention = this.attention()
+    if (attention === "working") {
+      this.workedAt = now
+      return "working"
+    }
+    return this.lingers(now) ? "working" : "active"
+  }
+
+  /** Whether it stopped working only just now, with nothing for a person to answer. */
+  lingers(now: number): boolean {
+    const attention = this.attention()
+    return now - this.workedAt < LINGER_MS && (attention === "idle" || attention === "done")
   }
 
   /** When something last happened that a person would sort by: not every streamed token. */
@@ -157,7 +176,9 @@ export class Shell {
         if (str(item, "location") === "archive") {
           this.threads.delete(id)
         } else {
-          this.threads.set(id, new ThreadRow(thread))
+          const row = new ThreadRow(thread)
+          row.workedAt = this.threads.get(id)?.workedAt ?? 0
+          this.threads.set(id, row)
         }
         return id
       }
@@ -182,7 +203,12 @@ export class Shell {
     const rows: { row: ThreadRow; at: number }[] = []
     for (const row of this.threads.values()) {
       if (row.listed && row.section(now) === section) {
-        const at = section === "settled" ? time(row.raw, "settledAt") || row.activity() : row.activity()
+        const at =
+          section === "settled"
+            ? time(row.raw, "settledAt") || row.activity()
+            : section === "working"
+              ? Math.max(time(row.raw, "latestUserMessageAt"), time(row.raw, "createdAt"))
+              : row.activity()
         rows.push({ row, at })
       }
     }

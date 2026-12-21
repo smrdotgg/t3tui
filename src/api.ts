@@ -55,6 +55,26 @@ async function request(
   throw new ApiError(said, status === 401 || status === 403, status)
 }
 
+/** Sends a file's bytes to the address the server gave for them. */
+export async function upload(url: string, mime: string, bytes: Buffer): Promise<void> {
+  const abort = new AbortController()
+  const timer = setTimeout(() => abort.abort(), 120_000)
+  let status = 0
+  let said = ""
+  try {
+    const response = await fetch(url, { method: "POST", headers: { "content-type": mime }, body: new Uint8Array(bytes), signal: abort.signal })
+    status = response.status
+    said = await response.text()
+  } catch (error) {
+    throw new ApiError(`The upload failed: ${abort.signal.aborted ? "it took too long." : messageOf(error)}`, false)
+  } finally {
+    clearTimeout(timer)
+  }
+  if (status < 200 || status >= 300) {
+    throw new ApiError(`The upload failed: ${said.trim() || `HTTP ${status}`}`, false, status)
+  }
+}
+
 /** What a server says about itself, before any sign-in. */
 export interface Descriptor {
   id: string

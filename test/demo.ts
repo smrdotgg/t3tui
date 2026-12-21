@@ -1,5 +1,6 @@
 import { type ColorDepth, createTestApp } from "tui"
 import { App } from "../src/app.ts"
+import type { Attached, Clip } from "../src/clipboard.ts"
 import type { Config, Server } from "../src/config.ts"
 import type { Obj } from "../src/json.ts"
 import { theme } from "../src/look.ts"
@@ -20,6 +21,7 @@ export class FakeSession extends Session {
   calls: { tag: string; payload: Obj }[] = []
   answers = new Map<string, unknown>()
   refuse = ""
+  stored: { path: string; file: Attached }[] = []
 
   constructor(events: SessionEvents) {
     super(server, events)
@@ -34,6 +36,11 @@ export class FakeSession extends Session {
     }
     this.calls.push({ tag, payload })
     return this.refuse === "" ? Promise.resolve(this.answers.get(tag) ?? {}) : Promise.reject(new Error(this.refuse))
+  }
+
+  protected override store(path: string, file: Attached): Promise<void> {
+    this.stored.push({ path, file })
+    return Promise.resolve()
   }
 
   sent(type: string): Obj[] {
@@ -140,8 +147,8 @@ export function snapshot(id: string, items: Obj[], more: Obj = {}, extra: Obj = 
 }
 
 export function start(columns = 110, rows = 32, options: { threads?: Obj[]; config?: Partial<Config>; colors?: ColorDepth } = {}) {
-  const config: Config = { servers: [server], last: server.id, model: null, sidebar: true, ...options.config }
-  const log = { quit: 0, terminal: [] as string[], copied: [] as string[] }
+  const config: Config = { servers: [server], last: server.id, model: null, sidebar: true, open: [], ...options.config }
+  const log = { quit: 0, terminal: [] as string[], copied: [] as string[], clip: { files: [], text: "", problem: "" } as Clip }
   let session: FakeSession | null = null
   const app: App = new App(config, {
     redraw: () => screen.frame.redraw(),
@@ -149,13 +156,14 @@ export function start(columns = 110, rows = 32, options: { threads?: Obj[]; conf
       log.quit++
     },
     terminal: (sequence) => log.terminal.push(sequence),
+    clipboard: () => Promise.resolve(log.clip),
     copy: (value) => log.copied.push(value),
     openSession: (_server, events) => {
       session = new FakeSession(events)
       return session
     },
   })
-  const screen = createTestApp({ columns, rows, mouse: { motion: false }, theme, colors: options.colors ?? "16", view: (frame) => draw(app, frame) })
+  const screen = createTestApp({ columns, rows, mouse: true, theme, colors: options.colors ?? "16", view: (frame) => draw(app, frame) })
   app.start(config.servers[0] ?? null)
   const made = session as FakeSession | null
   if (made !== null) {

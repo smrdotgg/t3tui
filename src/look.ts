@@ -39,6 +39,8 @@ export interface Look {
   /** A chosen row. */
   chosen: number
   chosenDim: number
+  /** Selected text in the composer. */
+  selected: number
 }
 
 export function lookOf(frame: Frame): Look {
@@ -65,5 +67,6 @@ export function lookOf(frame: Frame): Look {
     raisedAccent: style(mergeStyles(raised, { fg: 5, bold: true })),
     chosen: style(mergeStyles(chosen, { bold: true })),
     chosenDim: style(tint === null ? chosen : mergeStyles(chosen, { dim: true })),
+    selected: style({ inverse: true }),
   }
 }

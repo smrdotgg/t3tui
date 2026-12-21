@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process"
+import { spawn, spawnSync } from "node:child_process"
 import { dirname } from "node:path"
 import { type Frame, runApp } from "tui"
 import { ApiError, messageOf, pair } from "./api.ts"
@@ -112,7 +112,15 @@ function open(config: Config, server: Server | null, mouse: boolean): void {
       terminal: (sequence) => {
         process.stdout.write(sequence)
       },
-      copy: (value) => frameNow?.copy(value),
+      copy: (value) => {
+        frameNow?.copy(value)
+        if (process.platform === "darwin") {
+          // Terminal.app does not let an app set the clipboard.
+          const child = spawn("pbcopy", [], { stdio: ["pipe", "ignore", "ignore"] })
+          child.on("error", () => {})
+          child.stdin?.end(value)
+        }
+      },
       openSession: (target, events) => new Session(target, events),
     },
     mouse,
@@ -123,7 +131,7 @@ function open(config: Config, server: Server | null, mouse: boolean): void {
       draw(app, frame)
     },
     theme,
-    mouse: { motion: false },
+    mouse: true,
     onFocusChange: (focused) => app.setFocused(focused),
   })
   setInterval(() => {

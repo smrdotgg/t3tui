@@ -1,0 +1,212 @@
+import assert from "node:assert/strict"
+import { mkdtempSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { test } from "node:test"
+import { imageType, localPath, pastedImages, readClip } from "../src/clipboard.ts"
+import { list, str } from "../src/json.ts"
+import { at, snapshot, start, threadRow, tick } from "./demo.ts"
+
+const home = mkdtempSync(join(tmpdir(), "t3tui-paste-"))
+process.env.T3TUI_HOME = home
+
+/** A PNG of one pixel. */
+const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64")
+const base64 = (value: string) => Buffer.from(value).toString("base64")
+const image = { name: "image.png", mime: "image/png", image: true, bytes: PNG }
+
+const mouse = (t: ReturnType<typeof start>, code: number, x: number, y: number, up = false) =>
+  t.screen.input(`\x1b[<${code};${x + 1};${y + 1}${up ? "m" : "M"}`)
+
+test("an empty paste, as Windows Terminal sends for an image, attaches the clipboard's image", async () => {
+  const t = start()
+  t.log.clip = { files: [image], text: "", problem: "" }
+  t.session.answers.set("attachments.createUploadUrl", { attachmentId: "pending-1", relativeUrl: "/api/attachments/upload/x.y" })
+  t.screen.type("Look at this")
+  t.screen.input("\x1b[200~\x1b[201~")
+  await tick()
+  t.screen.press("ctrl+v")
+  await tick()
+  t.screen.settle()
+  assert.match(t.text(), /image\.png 1 KB ×  +image-2\.png 1 KB ×/)
+  t.screen.press("enter")
+  await tick()
+  await tick()
+  assert.deepEqual(t.session.stored.map((entry) => [entry.path, entry.file.bytes.equals(PNG)]), [
+    ["/api/attachments/upload/x.y", true],
+    ["/api/attachments/upload/x.y", true],
+  ])
+  const sent = t.session.sent("message.dispatch")[0]
+  assert.equal(str(sent, "text"), "Look at this")
+  assert.deepEqual(list(sent, "attachments")[1], { type: "image", name: "image-2.png", mimeType: "image/png", sizeBytes: PNG.length, id: "pending-1" })
+  assert.doesNotMatch(t.text(), /image\.png/)
+})
+
+test("an image alone can be sent, and comes back with the text when sending fails", async () => {
+  const t = start()
+  t.log.clip = { files: [image], text: "", problem: "" }
+  t.screen.press("alt+v")
+  await tick()
+  t.session.refuse = "No room"
+  t.screen.press("enter")
+  await tick()
+  await tick()
+  t.screen.settle()
+  assert.match(t.text(), /No room/)
+  assert.match(t.text(), /image\.png 1 KB/)
+  t.screen.press("backspace")
+  assert.doesNotMatch(t.text(), /image\.png/)
+})
+
+test("a click takes a file out, and each thread keeps its own", async () => {
+  const t = start(110, 32, { threads: [threadRow("a", "First"), threadRow("b", "Second")] })
+  t.app.openThread("a")
+  t.log.clip = { files: [image], text: "", problem: "" }
+  t.screen.press("ctrl+v")
+  // The clipboard answers after the person has moved on.
+  t.app.openThread("b")
+  await tick()
+  t.screen.settle()
+  assert.doesNotMatch(t.text(), /image\.png/)
+  t.app.openThread("a")
+  t.screen.settle()
+  const place = t.screen.find("image.png")
+  t.screen.click(place?.x ?? 0, place?.y ?? 0)
+  assert.doesNotMatch(t.text(), /image\.png/)
+})
+
+test("pasted text still lands as text, and the clipboard's says why it holds nothing", async () => {
+  const t = start()
+  t.screen.input("\x1b[200~two\nlines\x1b[201~")
+  assert.equal(t.app.text(), "two\nlines")
+  t.screen.press("home")
+  t.log.clip = { files: [], text: "and ", problem: "" }
+  t.screen.press("ctrl+v")
+  await tick()
+  assert.equal(t.app.text(), "two\nand lines")
+  t.log.clip = { files: [], text: "", problem: "Install xclip to paste images." }
+  t.screen.press("ctrl+v")
+  await tick()
+  t.screen.settle()
+  assert.match(t.text(), /Install xclip/)
+})
+
+test("the path of an image attaches it, and any other path is text", () => {
+  const file = join(home, "a shot.png")
+  writeFileSync(file, PNG)
+  writeFileSync(join(home, "notes.txt"), "hi")
+  const t = start()
+  t.screen.input(`\x1b[200~"${file}"\x1b[201~`)
+  assert.match(t.text(), /a shot\.png 1 KB/)
+  assert.equal(t.app.text(), "")
+  t.screen.input(`\x1b[200~${join(home, "notes.txt")}\x1b[201~`)
+  assert.equal(t.app.text(), join(home, "notes.txt"))
+  assert.equal(pastedImages("/no/such.png"), null)
+  assert.equal(pastedImages("see a shot.png"), null)
+  if (process.platform !== "win32") {
+    assert.equal(localPath("/tmp/a\\ shot.png"), "/tmp/a shot.png")
+    assert.equal(localPath("file:///tmp/a%20shot.png"), "/tmp/a shot.png")
+  }
+})
+
+test("reads what the clipboard scripts print", () => {
+  const clip = readClip(`name ${base64("über.txt")}\r\nfile ${base64("hi")}\r\nimage ${PNG.toString("base64")}\r\n`)
+  assert.deepEqual(clip.files.map((file) => [file.name, file.mime, file.image]), [
+    ["über.txt", "application/octet-stream", false],
+    ["image.png", "image/png", true],
+  ])
+  assert.match(readClip(`name ${base64("src")}\nfolder\n`).problem, /src is a folder/)
+  assert.equal(readClip(`text ${base64("a\r\nb")}\n`).text, "a\nb")
+  assert.equal(imageType(Buffer.from("RIFF....WEBPVP8 ")), "image/webp")
+  assert.equal(imageType(Buffer.from([0xff, 0xd8, 0xff, 0xe0])), "image/jpeg")
+})
+
+test("a drag selects in the composer, and ctrl+c copies it without clearing", () => {
+  const t = start()
+  t.screen.type("rename the old handler")
+  const place = t.screen.find("old handler")
+  const { x, y } = place ?? { x: 0, y: 0 }
+  mouse(t, 0, x, y)
+  mouse(t, 32, x + 2, y)
+  mouse(t, 32, x + 3, y)
+  mouse(t, 0, x + 3, y, true)
+  assert.equal(t.app.editor.selected(), "old")
+  t.screen.press("ctrl+c")
+  assert.deepEqual(t.log.copied, ["old"])
+  assert.equal(t.app.text(), "rename the old handler")
+  t.screen.type("new")
+  assert.equal(t.app.text(), "rename the new handler")
+  // Past the end of the field, the drag takes the rest.
+  mouse(t, 0, x, y)
+  mouse(t, 32, x + 60, y + 3)
+  mouse(t, 0, x + 60, y + 3, true)
+  assert.equal(t.app.editor.selected(), "new handler")
+  t.screen.press("ctrl+x")
+  assert.equal(t.app.text(), "rename the ")
+  assert.deepEqual(t.log.copied, ["old", "new handler"])
+})
+
+test("two clicks choose a word, and three a line", () => {
+  const t = start()
+  t.screen.input("\x1b[200~first line\nsecond line\x1b[201~")
+  const place = t.screen.find("second")
+  const { x, y } = place ?? { x: 0, y: 0 }
+  t.screen.click(x + 2, y)
+  t.screen.click(x + 2, y)
+  assert.equal(t.app.editor.selected(), "second")
+  t.screen.click(x + 2, y)
+  assert.equal(t.app.editor.selected(), "second line")
+  t.screen.press("escape")
+  assert.equal(t.app.editor.selected(), "")
+})
+
+test("shift and the arrows select, and scroll when nothing is written", () => {
+  const t = start()
+  t.screen.input("\x1b[200~one two\nthree\x1b[201~")
+  t.screen.press("shift+left")
+  t.screen.press("shift+left")
+  assert.equal(t.app.editor.selected(), "ee")
+  t.screen.press("shift+up")
+  assert.equal(t.app.editor.selected(), " two\nthree")
+  t.screen.press("left")
+  assert.equal(t.app.editor.selected(), "")
+  assert.equal(t.app.editor.cursor, 3)
+  t.screen.press("alt+a")
+  t.screen.press("backspace")
+  assert.equal(t.app.text(), "")
+})
+
+test("working threads fold away at the bottom, and come back when they are done", () => {
+  const busy = threadRow("b", "Busy one", { status: "running", latestUserMessageAt: at(1) })
+  const t = start(110, 32, { threads: [threadRow("a", "First"), threadRow("c", "Third"), busy, threadRow("d", "Old", { settledOverride: "settled" })] })
+  t.app.openThread("a")
+  t.screen.settle()
+  const rows = () => t.screen.screen().map((line) => line.slice(0, 32).trimEnd())
+  const folded = rows()
+  assert.match(folded[31] ?? "", /▸ Settled 1/)
+  assert.match(folded[29] ?? "", /▸ Working 1/)
+  assert.ok(!folded.some((line) => line.includes("Busy one")))
+  // A row between threads.
+  const first = folded.findIndex((line) => line.includes("First"))
+  const third = folded.findIndex((line) => line.includes("Third"))
+  assert.equal(Math.abs(first - third), 3)
+
+  const place = t.screen.find("Working 1")
+  t.screen.click(place?.x ?? 0, place?.y ?? 0)
+  assert.ok(rows().some((line) => line.includes("Busy one")))
+  assert.deepEqual(t.app.config.open, ["working"])
+  t.screen.click(place?.x ?? 0, (t.screen.find("Working 1")?.y ?? 0))
+  assert.ok(!rows().some((line) => line.includes("Busy one")))
+
+  // The open thread shows even while its section is folded.
+  t.app.openThread("b")
+  t.screen.settle()
+  assert.ok(rows().findIndex((line) => line.includes("Busy one")) > rows().findIndex((line) => line.includes("Working 1")))
+
+  t.session.shell.apply({ kind: "thread.updated", thread: { ...busy, status: "completed" } })
+  const row = t.session.shell.threads.get("b")
+  const now = Date.now()
+  assert.equal(row?.section(now), "working")
+  assert.equal(row?.section(now + 3000), "active")
+  t.stream(snapshot("b", []))
+})

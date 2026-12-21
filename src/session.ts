@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto"
-import { ApiError, describe, historyPage, messageOf, PROTOCOL, protocolProblem, socketUrl } from "./api.ts"
+import { ApiError, describe, historyPage, messageOf, PROTOCOL, protocolProblem, socketUrl, upload } from "./api.ts"
+import type { Attached } from "./clipboard.ts"
 import type { Server } from "./config.ts"
 import { get, isObj, list, num, type Obj, obj, str } from "./json.ts"
 import { RpcSocket } from "./rpc.ts"
@@ -10,7 +11,6 @@ import { openTunnel, type Tunnel } from "./tunnel.ts"
 export type Phase = "connecting" | "online" | "offline" | "blocked"
 
 const KEPT_THREADS = 12
-const NO_ATTACHMENTS: unknown[] = []
 
 export interface SessionEvents {
   changed: () => void
@@ -304,13 +304,30 @@ export class Session {
     }
   }
 
-  send(threadId: string, text: string, queue: boolean): Promise<unknown> {
-    return this.command("message.dispatch", threadId, {
+  /** Gives the server the files of a message, and returns them as the message names them. */
+  private async upload(files: Attached[]): Promise<unknown[]> {
+    const out: unknown[] = []
+    for (const file of files) {
+      const about = { type: file.image ? "image" : "file", name: file.name, mimeType: file.mime, sizeBytes: file.bytes.length }
+      const slot = await this.call("attachments.createUploadUrl", about)
+      await this.store(str(slot, "relativeUrl"), file)
+      out.push({ ...about, id: str(slot, "attachmentId") })
+    }
+    return out
+  }
+
+  protected store(path: string, file: Attached): Promise<void> {
+    return upload(`${this.base}${path}`, file.mime, file.bytes)
+  }
+
+  async send(threadId: string, text: string, queue: boolean, files: Attached[]): Promise<unknown> {
+    const attachments = await this.upload(files)
+    return await this.command("message.dispatch", threadId, {
       createdBy: "user",
       creationSource: "web",
       messageId: randomUUID(),
       text,
-      attachments: NO_ATTACHMENTS,
+      attachments,
       ...(queue
         ? { dispatchMode: { type: "queue_after_active" } }
         : { deliveryIntent: "auto", dispatchMode: { type: "start_immediately" } }),
@@ -324,20 +341,22 @@ export class Session {
     runtimeMode: string
     interactionMode: string
     worktree: boolean
+    files: Attached[]
   }): Promise<string> {
+    const attachments = await this.upload(input.files)
     const threadId = randomUUID()
     const first = input.text.trim().split("\n")[0] ?? ""
     await this.call("orchestration.launchThread", {
       commandId: randomUUID(),
       threadId,
       projectId: input.projectId,
-      title: first.length > 60 ? `${first.slice(0, 59).trimEnd()}…` : first || "New thread",
+      title: first.length > 60 ? `${first.slice(0, 59).trimEnd()}…` : first || input.files[0]?.name || "New thread",
       generateTitle: true,
       modelSelection: input.model,
       runtimeMode: input.runtimeMode,
       interactionMode: input.interactionMode,
       workspaceStrategy: input.worktree ? { type: "worktree" } : { type: "root" },
-      initialMessage: { text: input.text, attachments: NO_ATTACHMENTS },
+      initialMessage: { text: input.text, attachments },
     })
     return threadId
   }

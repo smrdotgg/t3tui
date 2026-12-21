@@ -57,6 +57,8 @@ Type and press enter. Everything else is in the palette, on `ctrl+k`.
 | `enter` | Send, or steer the agent while it works |
 | `tab` | Queue the message while the agent works |
 | `esc` `esc` | Stop the agent |
+| `ctrl+v` | Paste an image or a file. `alt+v` where the terminal keeps `ctrl+v` |
+| `shift` and arrows | Select in the message. `ctrl+c` copies, `ctrl+x` cuts |
 | `shift+tab` | Plan mode |
 | `ctrl+l` `alt+e` `alt+p` | Model, reasoning, permissions |
 | `ctrl+g` | What changed, as a diff |
@@ -65,7 +67,9 @@ Type and press enter. Everything else is in the palette, on `ctrl+k`.
 | `ctrl+b` | Sidebar |
 | `ctrl+c` `ctrl+c` | Quit |
 
-`@` mentions a file, `/` lists commands, and `$` lists skills. `?` in an empty message shows every key. The mouse works too; hold shift to select text the terminal's way, or start with `--no-mouse`.
+`@` mentions a file, `/` lists commands, and `$` lists skills. `?` in an empty message shows every key. The mouse works too: drag in the message to select, or double-click a word. Everywhere else, hold shift to select text the terminal's way, or start with `--no-mouse`.
+
+Threads the agent is working in fold away under Working at the bottom of the sidebar, as in T3 Code. Click it, or press enter on it, to keep it open.
 
 Approvals and the agent's questions appear above the message box and are answered from the keyboard. The agent keeps working on the server when you quit or lose the connection, and t3tui reconnects by itself.
 
@@ -78,7 +82,7 @@ For scripts, `t3tui threads` prints each thread's title, project, and state, sep
 
 ## Limits
 
-- Images and other attachments cannot be sent, and show as a line of text.
+- Images and files show as a line with their name. Pasting them needs t3tui to run on the machine whose clipboard you use, and on Linux `wl-clipboard` or `xclip`.
 - T3 Connect relay links are not supported. Use SSH, a tailnet, or a direct address.
 - Requests for secrets, sign-in links, and handoffs between machines have to be answered in the T3 Code app.
 - It speaks T3 Code's orchestration protocol 2, and says so if the server is older or newer.

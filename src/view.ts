@@ -1,7 +1,9 @@
-import { drawBox, fill, type Frame, Input, type Rect, Textarea, text, widthOf, wrap } from "tui"
+import { drawBox, fill, type Frame, Input, type Rect, text, widthOf, wrap } from "tui"
 import type { App, Choice, Hit } from "./app.ts"
 import { modeLabel } from "./app.ts"
 import { diffMark, diffStyle } from "./diff.ts"
+import { sizeOf } from "./clipboard.ts"
+import { EditorField } from "./editor.ts"
 import { ago, clean, oneLine, plural, shortPath, took } from "./format.ts"
 import { num, obj, str, time } from "./json.ts"
 import { type Look, lookOf, SPIN_MS, SPINNER, theme } from "./look.ts"
@@ -185,15 +187,20 @@ function attentionMark(look: Look, attention: Attention): { mark: string; style:
   }
 }
 
-function sideLines(app: App): SideLine[] {
+const FOLDS = [
+  ["working", "Working"],
+  ["snoozed", "Snoozed"],
+  ["settled", "Settled"],
+] as const
+
+/** The sidebar's lines, spread over at least `room` rows. */
+function sideLines(app: App, room: number): SideLine[] {
   const shell = app.session?.shell
   const out: SideLine[] = []
   if (!shell) {
     return out
   }
   const now = Date.now()
-  const pinned = shell.section("pinned", now)
-  const active = shell.section("active", now)
   const heading = (label: string, id: string) => {
     if (out.length > 0) {
       out.push({ id: "", kind: "gap", row: null, label: "" })
@@ -201,27 +208,41 @@ function sideLines(app: App): SideLine[] {
     out.push({ id, kind: "heading", row: null, label })
   }
   const rows = (threads: ThreadRow[]) => {
-    for (const row of threads) {
+    threads.forEach((row, index) => {
+      if (index > 0) {
+        out.push({ id: "", kind: "gap", row: null, label: "" })
+      }
       out.push({ id: row.id, kind: "title", row, label: "" }, { id: row.id, kind: "detail", row, label: "" })
-    }
+    })
   }
+  const pinned = shell.section("pinned", now)
   if (pinned.length > 0) {
     heading("Pinned", "")
     rows(pinned)
   }
   heading("Threads", "")
-  rows(active)
-  for (const section of ["snoozed", "settled"] as const) {
+  rows(shell.section("active", now))
+  const above = out.length
+  for (const [section, name] of FOLDS) {
     const threads = shell.section(section, now)
     if (threads.length === 0) {
       continue
     }
     const open = app.openSections.has(section)
-    const name = section === "snoozed" ? "Snoozed" : "Settled"
     heading(`${open ? "▾" : "▸"} ${name} ${threads.length}`, `section:${section}`)
-    for (const row of open ? threads : []) {
-      out.push({ id: row.id, kind: "single", row, label: "" })
+    // A folded section keeps the open thread's row, so a person can see where they are.
+    const shown = open ? threads : threads.filter((row) => row.id === app.thread?.id)
+    if (section === "working") {
+      rows(shown)
+    } else {
+      for (const row of shown) {
+        out.push({ id: row.id, kind: "single", row, label: "" })
+      }
     }
+  }
+  // The folded sections sit at the bottom, as in T3 Code.
+  for (let spare = room - out.length; spare > 0 && out.length > above; spare--) {
+    out.splice(above, 0, { id: "", kind: "gap", row: null, label: "" })
   }
   return out
 }
@@ -237,7 +258,7 @@ function drawSidebar(app: App, look: Look, rect: Rect): void {
   text(frame, width - 2, rect.y, mark, online ? look.good : session?.phase === "blocked" ? look.bad : look.warn)
   hit(app, rect.x, rect.y, width, 1, () => app.pickServer())
 
-  const lines = sideLines(app)
+  const lines = sideLines(app, rect.rows - 2)
   const ids: string[] = []
   for (const line of lines) {
     if (line.id !== "" && line.kind !== "detail") {
@@ -291,6 +312,9 @@ function drawSidebar(app: App, look: Look, rect: Rect): void {
     const dim = on ? look.chosenDim : look.dim
     if (line.kind === "heading") {
       text(frame, view.x + 1, y, line.label, dim)
+      if (line.id === "section:working") {
+        text(frame, view.x + width - 2, y, spinner(frame), on ? dim : look.accent)
+      }
     } else if (line.row !== null && line.kind !== "gap") {
       drawSideRow(app, look, line, line.row, view.x, y, width, now, plain, dim)
     }
@@ -602,13 +626,27 @@ function drawComposer(app: App, look: Look, rect: Rect): number {
   const thread = app.thread
   const running = (thread?.activeRun() ?? null) !== null
   const planning = app.planning()
-  let top = rect.y + rect.rows - 3
-  Textarea.Root(
+  const files = app.files()
+  const head = files.length > 0 || app.reading > 0 ? 1 : 0
+  const columns = rect.columns - 6
+  const most = Math.max(1, Math.min(10, Math.floor(rect.rows / 2) - 2 - head))
+  const rows = Math.max(1, Math.min(most, app.editor.rows(columns).length))
+  const top = rect.y + rect.rows - rows - head - 2
+  const style = app.sidebarFocus ? look.faint : planning ? look.warn : look.accent
+  drawBox(frame.cells, { x: rect.x, y: top, columns: rect.columns, rows: rows + head + 2 }, { border: "rounded", style })
+  if (head > 0) {
+    drawAttached(app, look, { x: rect.x + 4, y: top + 1, columns, rows: 1 })
+  }
+  text(frame, rect.x + 2, top + head + 1, "›", style)
+  EditorField.Root(
     frame,
     {
-      id: `composer-${thread?.id ?? "new"}-${app.composerKey}`,
+      id: "composer",
       label: "Message",
-      value: app.text(),
+      editor: app.editor,
+      plain: look.plain,
+      dim: look.dim,
+      chosen: look.selected,
       placeholder: running
         ? "Steer the agent, or press tab to queue"
         : app.draft !== null || thread === null
@@ -616,24 +654,46 @@ function drawComposer(app: App, look: Look, rect: Rect): number {
           : planning
             ? "Plan something"
             : "Reply, @ for files, / for commands",
-      onValueChange: (value) => app.typed(value),
       onSubmit: () => app.submit(false),
     },
     (root) => {
-      const columns = rect.columns - 6
-      const most = Math.max(1, Math.min(10, Math.floor(rect.rows / 2) - 2))
-      const rows = Math.max(1, Math.min(most, root.api.rows(columns)))
-      top = rect.y + rect.rows - rows - 2
-      const style = app.sidebarFocus ? look.faint : planning ? look.warn : look.accent
-      drawBox(frame.cells, { x: rect.x, y: top, columns: rect.columns, rows: rows + 2 }, { border: "rounded", style })
-      text(frame, rect.x + 2, top + 1, "›", style)
-      Textarea.Field(root, { x: rect.x + 4, y: top + 1, columns, rows })
+      EditorField.Field(root, { x: rect.x + 4, y: top + head + 1, columns, rows })
     },
   )
   if (app.sidebarFocus) {
     frame.cursor = null
   }
   return top
+}
+
+/** The files that go with the message. A click takes one out. */
+function drawAttached(app: App, look: Look, rect: Rect): void {
+  const frame = look.frame
+  const files = app.files()
+  let x = rect.x
+  for (let at = 0; at < files.length; at++) {
+    const file = files[at]
+    if (!file) {
+      break
+    }
+    const left = files.length - at
+    const name = cut(clean(file.name), 28)
+    const size = sizeOf(file.bytes.length)
+    const wide = widthOf(name) + size.length + 5
+    if (x + wide + (left > 1 ? 9 : 0) > rect.x + rect.columns && at > 0) {
+      text(frame, x, rect.y, `${left} more`, look.dim, rect)
+      return
+    }
+    let next = text(frame, x, rect.y, name, look.accent, rect)
+    next = text(frame, next + 1, rect.y, size, look.dim, rect)
+    text(frame, next + 1, rect.y, "×", look.dim, rect)
+    const index = at
+    hit(app, x, rect.y, wide - 2, 1, () => app.detach(index))
+    x += wide
+  }
+  if (app.reading > 0) {
+    text(frame, x, rect.y, `${spinner(frame)} Reading the clipboard`, look.dim, rect)
+  }
 }
 
 function drawCompletions(app: App, look: Look, rect: Rect): void {
@@ -997,6 +1057,9 @@ const KEYS: [string, string][] = [
   ["tab", "Queue the message until the agent is done"],
   ["shift+enter", "New line; alt+enter and ctrl+j too"],
   ["@  /  $", "Mention a file, run a command, use a skill"],
+  ["ctrl+v", "Paste an image or a file; alt+v where the terminal keeps ctrl+v"],
+  ["shift+arrows", "Select; a drag or a double click does too"],
+  ["ctrl+c ctrl+x", "Copy or cut what is selected; alt+a selects all"],
   ["↑", "Earlier messages, from an empty composer"],
   ["esc esc", "Stop the agent"],
   ["", "Agent"],
@@ -1007,7 +1070,7 @@ const KEYS: [string, string][] = [
   ["alt+q", "Queued messages"],
   ["alt+w", "New worktree or current checkout, for a new thread"],
   ["", "Reading"],
-  ["pgup pgdn", "Scroll; shift+↑ and shift+↓ by a row"],
+  ["pgup pgdn", "Scroll; shift+↑ and shift+↓ by a row, from an empty composer"],
   ["ctrl+end", "Back to the latest"],
   ["ctrl+o", "Show or hide the details of work"],
   ["ctrl+g", "Changes in the thread"],

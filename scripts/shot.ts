@@ -1,6 +1,6 @@
 // Draws the app with made-up threads to an SVG: node scripts/shot.ts <scene> <out.svg> [light]
 import { writeFileSync } from "node:fs"
-import { at, item, snapshot, start, threadRow } from "../test/demo.ts"
+import { at, item, snapshot, start, threadRow, tick } from "../test/demo.ts"
 
 const [scene = "thread", out = "docs/t3tui.svg", tone = "dark"] = process.argv.slice(2)
 const light = tone === "light"
@@ -17,6 +17,8 @@ const threads = [
   threadRow("t3", "Dark mode for receipts", { latestUserMessageAt: at(22), latestRunCompletedAt: at(14), lastVisitedAt: at(20) }),
   threadRow("t4", "Why does CI flake on Tuesdays?", { latestUserMessageAt: at(95), latestRunCompletedAt: at(90) }),
   threadRow("t5", "Upgrade to Node 24", { latestUserMessageAt: at(1500), latestRunCompletedAt: at(1490) }),
+  threadRow("t8", "Retry failed webhooks", { status: "running", latestUserMessageAt: at(6), branch: "webhooks" }),
+  threadRow("t9", "Trim the Docker image", { status: "running", latestUserMessageAt: at(18), branch: "docker" }),
   threadRow("t6", "Old thing", { settledOverride: "settled" }),
   threadRow("t7", "Older thing", { settledOverride: "settled" }),
 ]
@@ -53,6 +55,16 @@ if (scene === "approve") {
 } else if (scene === "draft") {
   t.screen.press("ctrl+n")
   t.screen.type("/")
+} else if (scene === "write") {
+  const bytes = Buffer.concat([Buffer.from("\x89PNG\r\n", "latin1"), Buffer.alloc(180_000)])
+  t.log.clip = { files: [{ name: "image.png", mime: "image/png", image: true, bytes }], text: "", problem: "" }
+  t.screen.press("ctrl+v")
+  await tick()
+  t.screen.press("ctrl+v")
+  await tick()
+  t.app.pressSidebar("section:working")
+  t.screen.type("The second one is after the change. Match its spacing.")
+  t.app.editor.select(4, 14)
 } else if (scene === "connect") {
   t.app.askServer("")
 }

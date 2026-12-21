@@ -1,12 +1,12 @@
 // Runs a built t3tui against a stand-in server: node scripts/smoke.mjs <binary>
 // It pairs, lists threads, and with node-pty installed also draws and types in a real terminal.
 import assert from "node:assert/strict"
-import { spawn } from "node:child_process"
+import { spawn, spawnSync } from "node:child_process"
 import { createHash } from "node:crypto"
-import { mkdtempSync, readFileSync } from "node:fs"
+import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { createServer } from "node:http"
 import { tmpdir } from "node:os"
-import { join, resolve } from "node:path"
+import { delimiter, join, resolve } from "node:path"
 
 const binary = resolve(process.argv[2] ?? "")
 const home = mkdtempSync(join(tmpdir(), "t3tui-smoke-"))
@@ -17,6 +17,8 @@ const thread = {
   lineage: {}, createdAt: now, latestUserMessageAt: now, latestRunCompletedAt: now, lastVisitedAt: now,
 }
 const sent = []
+const uploads = []
+const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64")
 
 function frame(text) {
   const body = Buffer.from(text)
@@ -37,6 +39,9 @@ function answer(message, say) {
     const item = { id: "i1", type: "assistant_message", ordinal: 1, runId: "r1", status: "completed", text: "Hello from the **server**: 漢字" }
     const projection = { thread, runs: [], runtimeRequests: [], messages: [], checkpoints: [], providerThreads: [], visibleTurnItems: [{ visibility: "local", item }] }
     chunk({ kind: "snapshot", projection, hasMoreHistory: false, historyCursor: null })
+  } else if (message.tag === "attachments.createUploadUrl") {
+    const value = { attachmentId: "pending-1", relativeUrl: "/api/attachments/upload/a.b", expiresAt: Date.now() + 60_000 }
+    say({ _tag: "Exit", requestId: message.id, exit: { _tag: "Success", value } })
   } else if (message.tag === "orchestration.dispatchCommand") {
     sent.push(message.payload)
     say({ _tag: "Exit", requestId: message.id, exit: { _tag: "Success", value: { sequence: 1 } } })
@@ -44,9 +49,16 @@ function answer(message, say) {
 }
 
 const server = createServer((request, response) => {
-  let body = ""
-  request.on("data", (chunk) => (body += chunk))
+  const chunks = []
+  request.on("data", (chunk) => chunks.push(chunk))
   request.on("end", () => {
+    const body = Buffer.concat(chunks)
+    if (request.url === "/api/attachments/upload/a.b" && request.method === "POST") {
+      uploads.push(body)
+      response.writeHead(204)
+      response.end()
+      return
+    }
     const say = (value, status = 200) => {
       response.writeHead(status, { "content-type": "application/json" })
       response.end(JSON.stringify(value))
@@ -95,6 +107,32 @@ await new Promise((done) => server.listen(0, "127.0.0.1", done))
 const base = `http://127.0.0.1:${server.address().port}`
 const env = { ...process.env, T3TUI_HOME: home }
 
+/** Puts an image on the clipboard, as a screenshot does, and says how a terminal then pastes it. */
+function copyImage() {
+  const file = join(home, "clip.png")
+  writeFileSync(file, PNG)
+  const must = (command, args) => {
+    const done = spawnSync(command, args, { encoding: "utf8" })
+    assert.equal(done.status, 0, `${command}: ${done.stderr}`)
+  }
+  if (process.platform === "win32") {
+    must("powershell.exe", ["-NoProfile", "-STA", "-Command", `Add-Type -AssemblyName System.Windows.Forms, System.Drawing; [Windows.Forms.Clipboard]::SetImage([Drawing.Image]::FromFile('${file}'))`])
+    // Windows Terminal keeps ctrl+v, and pastes nothing.
+    return "\x1b[200~\x1b[201~"
+  }
+  if (process.platform === "darwin") {
+    must("osascript", ["-e", `set the clipboard to (read (POSIX file "${file}") as «class PNGf»)`])
+  } else {
+    // A stand-in, since a build machine has no desktop.
+    const tool = join(home, "wl-paste")
+    writeFileSync(tool, `#!/bin/sh\ncase "$*" in *list-types*) echo image/png ;; *image/png*) cat "${file}" ;; esac\n`)
+    chmodSync(tool, 0o755)
+    env.WAYLAND_DISPLAY = "wayland-0"
+    env.PATH = `${home}${delimiter}${env.PATH}`
+  }
+  return "\x16"
+}
+
 function run(...args) {
   return new Promise((done, reject) => {
     const child = spawn(binary, args, { env, stdio: ["ignore", "pipe", "pipe"] })
@@ -134,6 +172,7 @@ const pty = await import("node-pty").catch(() => null)
 if (pty === null) {
   console.log("--  node-pty is not installed, so the interface was not drawn")
 } else {
+  const paste = copyImage()
   const terminal = pty.spawn(binary, [], { name: "xterm-256color", cols: 110, rows: 30, env, cwd: process.cwd() })
   let output = ""
   terminal.onData((data) => (output += data))
@@ -159,12 +198,39 @@ if (pty === null) {
   await type("r")
   await type("\r")
   await until("sends a message", () => sent.some((command) => command.type === "message.dispatch" && command.text === "hi there"))
+  console.log("ok  draws and sends in a terminal")
+
+  if (process.platform !== "win32") {
+    // Without this mode a terminal keeps drags to itself. Windows' console hides it from here.
+    assert.ok(output.includes("\x1b[?1003h"), "asks the terminal for drags")
+  }
+  // Drags over "old", in the composer's own cells, and types over it.
+  await type("an old bug")
+  const mouse = async (code, column, end) => {
+    terminal.write(`\x1b[<${code};${41 + column};28${end}`)
+    await new Promise((done) => setTimeout(done, 60))
+  }
+  await mouse(0, 3, "M")
+  await mouse(32, 5, "M")
+  await mouse(32, 6, "M")
+  await mouse(0, 6, "m")
+  await type("new")
+  output = ""
+  terminal.write(paste)
+  await until("reads the clipboard", () => output.includes("image.png"))
+  await type("\r")
+  await until("sends the image", () => sent.some((command) => command.attachments?.length === 1))
+  const last = sent.find((command) => command.attachments?.length === 1)
+  assert.equal(last.text, "an new bug")
+  assert.deepEqual([last.attachments[0].id, last.attachments[0].mimeType, last.attachments[0].sizeBytes], ["pending-1", "image/png", uploads[0].length])
+  assert.equal(uploads[0].subarray(1, 4).toString(), "PNG")
+  console.log("ok  selects with the mouse, and sends an image from the clipboard")
   await type("\x03")
   await type("\x03")
   await until("quits", () => exit !== null)
   assert.equal(exit, 0)
   assert.ok(output.includes("\x1b[?1049l"), "leaves the alternate screen")
-  console.log("ok  draws, sends, and quits in a terminal")
+  console.log("ok  quits")
 }
 server.close()
 process.exit(0)

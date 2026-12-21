@@ -20,6 +20,8 @@ export interface Config {
   /** The model picked last, for new threads: a T3 `ModelSelection`. */
   model: Obj | null
   sidebar: boolean
+  /** The sidebar's folded sections that were left open. */
+  open: string[]
 }
 
 export function configDir(): string {
@@ -53,11 +55,18 @@ export function loadConfig(): Config {
     }
   }
   const model = get(raw, "model")
+  const open: string[] = []
+  for (const name of list(raw, "open")) {
+    if (typeof name === "string") {
+      open.push(name)
+    }
+  }
   return {
     servers,
     last: str(raw, "last"),
     model: isObj(model) ? model : null,
     sidebar: get(raw, "sidebar") !== false,
+    open,
   }
 }
 
