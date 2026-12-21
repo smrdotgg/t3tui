@@ -1,0 +1,40 @@
+# Runs the README's install commands against the published release.
+name: Install
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  unix:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04, shell: bash }
+          - { os: macos-15, shell: zsh }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - run: |
+          export SHELL="$(command -v ${{ matrix.shell }})"
+          curl -fsSL https://github.com/smrdotgg/t3tui/releases/latest/download/install.sh | sh && ~/.local/bin/t3tui --version
+          # A new terminal, which has only what the startup files give it.
+          env -i HOME="$HOME" TERM=xterm PATH=/usr/bin:/bin "$SHELL" -ic 'command -v t3tui && t3tui servers'
+          ~/.local/bin/t3tui update
+  windows:
+    runs-on: windows-2025
+    steps:
+      - shell: powershell
+        run: |
+          $before = (Get-Item HKCU:\Environment).GetValue("Path", "", "DoNotExpandEnvironmentNames")
+          irm https://github.com/smrdotgg/t3tui/releases/latest/download/install.ps1 | iex; t3tui --version
+          $dir = "$env:LOCALAPPDATA\Programs\t3tui"
+          t3tui update
+          if ($LASTEXITCODE -ne 0) { throw "The update failed." }
+          $key = Get-Item HKCU:\Environment
+          $after = $key.GetValue("Path", "", "DoNotExpandEnvironmentNames")
+          "Before: $before"
+          "After:  $after"
+          if ($after -ne ((@($before.TrimEnd(";"), $dir) | Where-Object { $_ }) -join ";")) { throw "PATH is not what it was with one folder added." }
+          if ($key.GetValueKind("Path") -ne "ExpandString") { throw "PATH lost its kind." }
+          if ($key.GetValueNames() -contains "T3TUI_PATH_CHANGED") { throw "The marker was left behind." }
+          & "$dir\t3tui.exe" servers
