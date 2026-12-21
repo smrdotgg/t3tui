@@ -39,12 +39,13 @@ function fail(message: string): never {
 
 function update(): never {
   const base = `https://github.com/${REPO}/releases/latest/download`
-  // Over this copy, wherever it was installed.
-  const env = { ...process.env, T3TUI_INSTALL: dirname(process.execPath) }
+  // Over this copy, wherever it was installed. Set here and inherited, since the native build
+  // spreads process.env to nothing.
+  process.env.T3TUI_INSTALL = dirname(process.execPath)
   const done =
     process.platform === "win32"
-      ? spawnSync("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", `irm ${base}/install.ps1 | iex`], { stdio: "inherit", env })
-      : spawnSync("sh", ["-c", `curl -fsSL ${base}/install.sh | sh`], { stdio: "inherit", env })
+      ? spawnSync("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", `irm ${base}/install.ps1 | iex`], { stdio: "inherit" })
+      : spawnSync("sh", ["-c", `curl -fsSL ${base}/install.sh | sh`], { stdio: "inherit" })
   process.exit(done.status ?? 1)
 }
 

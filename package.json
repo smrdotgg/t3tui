@@ -1,6 +1,6 @@
 {
   "name": "t3tui",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "A terminal client for T3 Code servers, local or remote.",
   "license": "MIT",
   "type": "module",
