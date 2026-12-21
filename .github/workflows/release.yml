@@ -16,7 +16,6 @@ jobs:
           - { name: linux-arm64, target: aarch64-linux-musl, runtime: linux-arm64-musl }
           - { name: macos-arm64, target: aarch64-macos, runtime: darwin-arm64 }
           - { name: macos-x64, target: x86_64-macos, runtime: darwin-x64 }
-          - { name: windows-x64, target: x86_64-windows-gnu, runtime: win32-x64-msvc }
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -42,22 +41,40 @@ jobs:
           SCRIPTC_TARGET: ${{ matrix.target }}
         run: |
           mkdir -p out
-          if [ "${{ matrix.name }}" = windows-x64 ]; then
-            npx scriptc build src/main.ts -o out/t3tui.exe
-            (cd out && zip "../t3tui-${{ matrix.name }}.zip" t3tui.exe)
-          else
-            npx scriptc build src/main.ts -o out/t3tui
-            chmod 755 out/t3tui
-            tar -C out -czf "t3tui-${{ matrix.name }}.tar.gz" t3tui
-          fi
+          npx scriptc build src/main.ts -o out/t3tui
+          chmod 755 out/t3tui
+          tar -C out -czf "t3tui-${{ matrix.name }}.tar.gz" t3tui
       - uses: actions/upload-artifact@v7
         with:
           name: t3tui-${{ matrix.name }}
-          path: t3tui-${{ matrix.name }}.*
+          path: t3tui-${{ matrix.name }}.tar.gz
+          if-no-files-found: error
+
+  # Node in one file, and not native code: see scripts/sea.mjs.
+  build-windows:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Build
+        shell: pwsh
+        run: |
+          $env:SIGNTOOL = (Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" | Select-Object -Last 1).FullName
+          node scripts/sea.mjs out/t3tui.exe
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          Compress-Archive out/t3tui.exe t3tui-windows-x64.zip -CompressionLevel Optimal
+      - uses: actions/upload-artifact@v7
+        with:
+          name: t3tui-windows-x64
+          path: t3tui-windows-x64.zip
           if-no-files-found: error
 
   package:
-    needs: build
+    needs: [build, build-windows]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
@@ -98,8 +115,14 @@ jobs:
         with:
           name: release
           path: release
-      - run: npm i --prefix "$RUNNER_TEMP/pty" node-pty@1.1.0 && mkdir -p node_modules && cp -R "$RUNNER_TEMP/pty/node_modules/." node_modules/
+      - name: Install node-pty
         shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/pty" node_modules
+          npm i --prefix "$RUNNER_TEMP/pty" node-pty@1.1.0
+          cp -R "$RUNNER_TEMP/pty/node_modules/." node_modules/
+          # Its package leaves this without the right to run.
+          chmod +x node_modules/node-pty/prebuilds/darwin-*/spawn-helper
       - name: Install and run
         if: runner.os != 'Windows'
         run: |

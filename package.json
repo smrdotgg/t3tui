@@ -6,16 +6,22 @@
   "type": "module",
   "private": true,
   "repository": "github:smrdotgg/t3tui",
-  "engines": { "node": ">=24" },
+  "engines": {
+    "node": ">=24"
+  },
   "scripts": {
     "dev": "node src/main.ts",
     "typecheck": "tsc --noEmit",
     "test": "node --test test/*.test.ts",
     "build": "scriptc build src/main.ts -o dist/t3tui"
   },
-  "dependencies": { "tui": "0.5.3" },
+  "dependencies": {
+    "tui": "0.5.3"
+  },
   "devDependencies": {
     "@types/node": "24.10.1",
+    "esbuild": "0.28.2",
+    "postject": "1.0.0-alpha.6",
     "scriptc": "0.6.0",
     "typescript": "7.0.2"
   }

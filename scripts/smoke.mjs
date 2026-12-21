@@ -153,7 +153,10 @@ if (pty === null) {
     }
   }
   await until("draws the thread", () => output.includes("Smoke signal") && output.includes("漢") && output.includes("Test Model"))
-  await type("hi there")
+  await type("hi thee")
+  terminal.write("\x1b[D")
+  await new Promise((done) => setTimeout(done, 200))
+  await type("r")
   await type("\r")
   await until("sends a message", () => sent.some((command) => command.type === "message.dispatch" && command.text === "hi there"))
   await type("\x03")

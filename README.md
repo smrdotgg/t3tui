@@ -21,7 +21,7 @@ Windows, in PowerShell:
 irm https://github.com/smrdotgg/t3tui/releases/latest/download/install.ps1 | iex; t3tui
 ```
 
-It is one file of about 8 MB, with nothing else to install. `t3tui update` gets the newest version. The scripts check the download against the release's checksums, install to `~/.local/bin` or `%LOCALAPPDATA%\Programs\t3tui`, and add that folder to your PATH. [install.sh](install.sh) and [install.ps1](install.ps1) list the settings that change this.
+It is one file, with nothing else to install: about 8 MB, or 90 MB on Windows, where it carries Node. `t3tui update` gets the newest version. The scripts check the download against the release's checksums, install to `~/.local/bin` or `%LOCALAPPDATA%\Programs\t3tui`, and add that folder to your PATH. [install.sh](install.sh) and [install.ps1](install.ps1) list the settings that change this.
 
 ## Connect
 
@@ -87,7 +87,7 @@ This is an independent project, not made by the T3 Code team.
 
 ## Develop
 
-Built with [tui](https://tui-sdk.dev), and compiled to native code with [scriptc](https://github.com/vercel-labs/scriptc). Node 24 runs the source as it is.
+Built with [tui](https://tui-sdk.dev), and compiled to native code with [scriptc](https://github.com/vercel-labs/scriptc). On Windows it is packed with Node instead, by [scripts/sea.mjs](scripts/sea.mjs), which says why. Node 24 runs the source as it is.
 
 ```sh
 npm install
