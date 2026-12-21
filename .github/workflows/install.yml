@@ -21,7 +21,11 @@ jobs:
           curl -fsSL https://github.com/smrdotgg/t3tui/releases/latest/download/install.sh | sh && ~/.local/bin/t3tui --version
           # A new terminal, which has only what the startup files give it.
           env -i HOME="$HOME" TERM=xterm PATH=/usr/bin:/bin "$SHELL" -ic 'command -v t3tui && t3tui servers'
+          # From an older version, as a person upgrades.
+          curl -fsSL https://github.com/smrdotgg/t3tui/releases/latest/download/install.sh | T3TUI_VERSION=0.1.1 sh
           ~/.local/bin/t3tui update
+          latest="$(curl -fsSLI -o /dev/null -w '%{url_effective}' https://github.com/smrdotgg/t3tui/releases/latest)"
+          test "v$(~/.local/bin/t3tui --version)" = "${latest##*/}"
   windows:
     runs-on: windows-2025
     steps:
@@ -30,8 +34,15 @@ jobs:
           $before = (Get-Item HKCU:\Environment).GetValue("Path", "", "DoNotExpandEnvironmentNames")
           irm https://github.com/smrdotgg/t3tui/releases/latest/download/install.ps1 | iex; t3tui --version
           $dir = "$env:LOCALAPPDATA\Programs\t3tui"
+          # From an older version, as a person upgrades.
+          $latest = t3tui --version
+          $env:T3TUI_VERSION = "0.1.1"
+          irm https://github.com/smrdotgg/t3tui/releases/latest/download/install.ps1 | iex
+          $env:T3TUI_VERSION = $null
+          if ((t3tui --version) -ne "0.1.1") { throw "The older version did not install." }
           t3tui update
           if ($LASTEXITCODE -ne 0) { throw "The update failed." }
+          if ((t3tui --version) -ne $latest) { throw "The update did not bring the newest version." }
           $key = Get-Item HKCU:\Environment
           $after = $key.GetValue("Path", "", "DoNotExpandEnvironmentNames")
           "Before: $before"
