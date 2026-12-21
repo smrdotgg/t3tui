@@ -15,6 +15,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - run: |
+          # The runners have ~/.local/bin on their PATH already, and a new Mac does not.
+          export PATH="$(printf %s "$PATH" | tr ':' '\n' | grep -vxF "$HOME/.local/bin" | paste -sd: -)"
           export SHELL="$(command -v ${{ matrix.shell }})"
           curl -fsSL https://github.com/smrdotgg/t3tui/releases/latest/download/install.sh | sh && ~/.local/bin/t3tui --version
           # A new terminal, which has only what the startup files give it.
