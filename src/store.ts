@@ -41,6 +41,8 @@ export interface Provider {
 }
 
 export interface Limit {
+  /** "session" for the short one, "weekly", "monthly" or "other". */
+  kind: string
   label: string
   used: number
   resetsAt: number
@@ -466,6 +468,7 @@ export function readProviders(raw: unknown[]): Provider[] {
     const usage = get(item, "usageLimits")
     for (const window of list(usage, "windows")) {
       limits.push({
+        kind: str(window, "kind"),
         label: str(window, "label"),
         used: num(window, "usedPercent"),
         resetsAt: time(window, "resetsAt"),

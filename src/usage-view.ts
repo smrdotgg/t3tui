@@ -761,22 +761,28 @@ function drawLimit(page: Page, limit: Limit, top: number, width: number, now: nu
   return y + 2
 }
 
-/** The way in from the sidebar, with the limit closest to its end. */
+/** The way in from the sidebar, with what is used of the limits of the thread's provider. */
 export function drawUsageButton(app: App, look: Look, rect: Rect): void {
   const frame = look.frame
-  const most = app.usage.fullest()
-  text(frame, rect.x + 1, rect.y, "Usage", look.plain)
-  let right = rightText(frame, rect.x + rect.columns - 1, rect.y, "alt+s", look.dim) - 2
-  if (most >= 0) {
-    const value = `${Math.round(most)}%`
-    const room = right - rect.x - 9 - value.length
-    right = rightText(frame, right, rect.y, value, look.dim) - 1
-    if (room >= 6) {
-      const columns = Math.min(10, room)
-      const filled = Math.round((most / 100) * columns)
-      const style = most >= 90 ? look.bad : most >= 75 ? look.warn : look.good
-      text(frame, right - columns, rect.y, "━".repeat(columns), look.faint)
-      text(frame, right - columns, rect.y, "━".repeat(filled), style)
+  const glance = app.usage.glance(Date.now())
+  const right = rightText(frame, rect.x + rect.columns - 1, rect.y, "alt+s", look.dim) - 2
+  if (glance === null) {
+    text(frame, rect.x + 1, rect.y, "Usage", look.plain)
+  } else {
+    const value = `${Math.round(glance.used)}%`.padStart(4)
+    // The name gives way to the bar, and the bar to the numbers.
+    const spare = right - rect.x - 1 - value.length - 1 - glance.widest - 1
+    const columns = Math.max(0, Math.min(10, spare - 1 - Math.min(8, widthOf(glance.name)) - 1))
+    const bar = columns >= 4 ? columns : 0
+    const name = cut(glance.name, spare - 1 - (bar > 0 ? bar + 1 : 0))
+    const next = text(frame, rect.x + 1, rect.y, name, look.plain)
+    text(frame, next + 1, rect.y, glance.label, look.dim)
+    text(frame, right - value.length, rect.y, value, look.dim)
+    if (bar > 0) {
+      const at = right - value.length - 1 - bar
+      const style = glance.used >= 90 ? look.bad : glance.used >= 75 ? look.warn : look.good
+      text(frame, at, rect.y, "━".repeat(bar), look.faint)
+      text(frame, at, rect.y, "━".repeat(Math.round((glance.used / 100) * bar)), style)
     }
   }
   hit(app, rect.x, rect.y, rect.columns, 1, () => app.usage.show())

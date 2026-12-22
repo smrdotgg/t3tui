@@ -6,10 +6,10 @@ import { test } from "node:test"
 import type { Obj } from "../src/json.ts"
 import { CallError } from "../src/rpc.ts"
 import { readProviders } from "../src/store.ts"
-import { amount, daysUntil, groupSlots, limitAccounts, paceOf, percent, readSummary, scale, usd, versionProblem, windowOf } from "../src/usage.ts"
+import { TURN_MS, amount, daysUntil, groupSlots, limitAccounts, paceOf, percent, readSummary, scale, usd, versionProblem, windowOf } from "../src/usage.ts"
 import { bigText, until } from "../src/usage-view.ts"
 import { fixedZone, zoneOf } from "../src/zone.ts"
-import { limited, start, tick, usageOf } from "./demo.ts"
+import { at, limited, start, threadRow, tick, usageOf } from "./demo.ts"
 
 process.env.T3TUI_HOME = mkdtempSync(join(tmpdir(), "t3tui-usage-"))
 process.env.T3TUI_ZONE = "UTC"
@@ -255,4 +255,45 @@ test("fits every size, in each view", async () => {
     }
     assert.equal(t.screen.screen().length, rows)
   }
+})
+
+test("the sidebar shows the limits of the thread's provider, in turns", (context) => {
+  const now = 1_800_000_000_000 - (1_800_000_000_000 % (TURN_MS * 2))
+  context.mock.timers.enable({ apis: ["Date"], now })
+  const uses = (id: string, instanceId: string, more: Obj = {}) => threadRow(id, `On ${instanceId}`, { modelSelection: { instanceId, model: "x" }, ...more })
+  const t = start(110, 32, { threads: [uses("t1", "claude", { latestUserMessageAt: at(1) }), uses("t2", "codex"), uses("t3", "other")] })
+  const [claude, codex] = limited()
+  const weekly = { ...claude, instanceId: "other", displayName: "Weekly only", auth: {}, usageLimits: { checkedAt: at(1), windows: [{ id: "w", kind: "weekly", label: "Weekly", usedPercent: 7, resetsAt: at(-600), windowDurationMins: 10_080 }] } }
+  t.session["config"]({ type: "providerStatuses", payload: { providers: [claude, codex, weekly] } })
+  const bottom = () => {
+    t.screen.frame.redraw()
+    t.screen.settle()
+    return (t.screen.screen().at(-1) ?? "").slice(0, 33).trim()
+  }
+  assert.match(bottom(), /^Claude 5h +━+ +64% +alt\+s$/)
+  assert.equal(t.app.usage.due(now + TURN_MS - 1), false)
+  assert.equal(t.app.usage.due(now + TURN_MS), true)
+  context.mock.timers.setTime(now + TURN_MS)
+  const week = bottom()
+  // The week for every model, and not the one for Opus alone.
+  assert.match(week, /^Claude week +━+ +41% +alt\+s$/)
+  context.mock.timers.setTime(now + 2 * TURN_MS)
+  assert.equal(bottom().indexOf("━"), week.indexOf("━"))
+  // Another thread has another provider, and one without a short limit does not take turns.
+  t.app.openThread("t2")
+  assert.match(bottom(), /^Codex 5h .*12%/)
+  t.app.openThread("t3")
+  assert.match(bottom(), /week .* 7%/)
+  context.mock.timers.setTime(now + 3 * TURN_MS)
+  assert.match(bottom(), /week .* 7%/)
+  assert.equal(t.app.usage.due(now + 9 * TURN_MS), false)
+  // Past its end the short one has started over, and the server is asked, once.
+  t.app.openThread("t1")
+  const later = now + 4 * 3_600_000
+  context.mock.timers.setTime(later - (later % (TURN_MS * 2)))
+  assert.match(bottom(), /^Claude 5h .* 0%/)
+  const refreshes = () => t.session.calls.filter((call) => call.tag === "server.refreshProviders").length
+  t.app.usage.keepFresh(Date.now())
+  t.app.usage.keepFresh(Date.now())
+  assert.equal(refreshes(), 1)
 })

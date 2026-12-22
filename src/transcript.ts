@@ -1,6 +1,6 @@
 import { createMarkdown, type Line, widthOf, wrap } from "tui"
 import { diffMark, diffStyle, type DiffLine, readDiff, replaceDiff } from "./diff.ts"
-import { FOLD, goesOn, isWork, tally, wentWrong } from "./fold.ts"
+import { FOLD, goesOn, isWork, sentence, tally, wentWrong } from "./fold.ts"
 import { baseName, clean, oneLine, plural, shortPath, took } from "./format.ts"
 import { bool, get, isObj, list, num, obj, str, time } from "./json.ts"
 import { linkParts, withLinks } from "./links.ts"
@@ -219,7 +219,7 @@ export class Transcript {
         ends.push({ text: `  ${sum.failed} failed`, style: wentWrong(items.at(-1) ?? first) ? look.bad : look.dim })
       }
       const room = width - 2 - ends.reduce((total, span) => total + widthOf(span.text), 0)
-      line.push({ text: cut(sum.text, Math.max(8, room)), style: look.dim }, ...ends)
+      line.push({ text: cut(sentence(sum.parts, room), Math.max(8, room)), style: look.dim }, ...ends)
       const block = { id, rows: [row(line, id, 2)], tight: true, steps }
       this.cache.set(id, { key, block })
       out.push(block)

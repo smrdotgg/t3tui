@@ -179,7 +179,15 @@ function open(config: Config, server: Server | null, mouse: boolean): void {
     }
   }, SPIN_MS)
   // The ages in the sidebar.
-  setInterval(() => running.redraw(), 30_000)
+  setInterval(() => {
+    app.usage.keepFresh(Date.now())
+    running.redraw()
+  }, 30_000)
+  setInterval(() => {
+    if (app.usage.due(Date.now())) {
+      running.redraw()
+    }
+  }, 1000)
   app.start(server)
 }
 

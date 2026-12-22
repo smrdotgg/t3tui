@@ -4,7 +4,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
 import { loadConfig } from "../src/config.ts"
-import { tally } from "../src/fold.ts"
+import { sentence, tally } from "../src/fold.ts"
 import type { Obj } from "../src/json.ts"
 import type { Item } from "../src/store.ts"
 import { item, mouse, snapshot, start } from "./demo.ts"
@@ -41,14 +41,21 @@ test("says what a batch did", () => {
   const edit = (fileName: string) => item("file_change", { fileName, additions: 2, deletions: 1 })
   const tool = (toolName: string, input: Obj = {}) => item("dynamic_tool", { toolName, input })
   assert.deepEqual(tally(as(run("a"), run("b", { exitCode: 2 }), edit("a.ts"), edit("a.ts"), edit("b.ts"), item("reasoning", { text: "hm" }))), {
-    text: "Ran 2 commands and changed 2 files",
+    parts: [
+      { text: "ran 2 commands", steps: 2 },
+      { text: "changed 2 files", steps: 3 },
+    ],
     added: 6,
     removed: 3,
     failed: 1,
   })
-  const of = (...items: Obj[]) => tally(as(...items)).text
+  const of = (...items: Obj[]) => sentence(tally(as(...items)).parts, 200)
   assert.equal(of(tool("Read", { file_path: "a" }), tool("Read", { file_path: "a" }), tool("Grep"), item("web_search"), tool("mcp__db__read"), item("subagent")), "Started 1 agent, read 1 file, searched code 1 time, searched the web 1 time and used 1 tool")
   assert.equal(of(item("reasoning", { text: "a" }), item("reasoning", { text: "b" })), "Thought 2 times")
+  const parts = tally(as(run("a"), edit("a.ts"), tool("Grep"), tool("Grep"))).parts
+  assert.equal(sentence(parts, 60), "Ran 1 command, changed 1 file and searched code 2 times")
+  assert.equal(sentence(parts, 50), "Ran 1 command, changed 1 file and 2 more steps")
+  assert.equal(sentence(parts, 10), "Ran 1 command and 3 more steps")
 })
 
 test("ten tool calls and twenty are two lines, which open and close", () => {

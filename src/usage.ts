@@ -3,7 +3,7 @@ import { saveConfig } from "./config.ts"
 import { clean, plural } from "./format.ts"
 import { bool, get, isObj, list, num, type Obj, obj, str, time } from "./json.ts"
 import { CallError } from "./rpc.ts"
-import type { Provider } from "./store.ts"
+import type { Limit, Provider } from "./store.ts"
 import { timeZone } from "./zone.ts"
 
 export type Metric = "cost" | "tokens" | "limits"
@@ -477,6 +477,39 @@ export function limitAccounts(providers: Provider[]): { names: string; provider:
   return out
 }
 
+/** How long each limit shows at the sidebar. */
+export const TURN_MS = 6000
+const OLD_MS = 10 * 60_000
+/** As long as T3 Code itself waits before it asks again. */
+const PROBE_MS = 5 * 60_000
+
+export interface Glance {
+  name: string
+  label: string
+  widest: number
+  used: number
+}
+
+/** The limits that matter at a glance: the short one and the week's, or else the first there is. */
+export function glanced(provider: Provider): Limit[] {
+  const out: Limit[] = []
+  for (const kind of ["session", "weekly"]) {
+    // The first of a kind is for every model; those after it are for one.
+    const limit = provider.limits.find((item) => item.kind === kind)
+    if (limit) {
+      out.push(limit)
+    }
+  }
+  return out.length > 0 ? out : provider.limits.slice(0, 1)
+}
+
+export function shortLimit(limit: Limit): string {
+  if (limit.kind === "session") {
+    return limit.minutes > 0 && limit.minutes % 60 === 0 ? `${limit.minutes / 60}h` : "session"
+  }
+  return limit.kind === "weekly" ? "week" : limit.kind === "monthly" ? "month" : ""
+}
+
 /** The usage view: what it shows, and what it asks the server for. */
 export class Usage {
   open = false
@@ -504,6 +537,7 @@ export class Usage {
   private busy = new Set<string>()
   private probing = false
   private probed = 0
+  private shownTurn = -1
 
   constructor(app: App, redraw: () => void) {
     this.app = app
@@ -569,15 +603,55 @@ export class Usage {
     this.redraw()
   }
 
-  /** The most used of the limits, for a glance. */
-  fullest(): number {
-    let most = -1
-    for (const { provider } of limitAccounts(this.app.session?.providers ?? [])) {
-      for (const limit of provider.limits) {
-        most = Math.max(most, limit.used)
+  /** The provider the thread on screen uses, or a new one would. */
+  current(): Provider | null {
+    const id = str(this.app.selection(), "instanceId")
+    const providers = this.app.session?.providers ?? []
+    let found = providers.find((provider) => provider.id === id) ?? null
+    for (const other of providers) {
+      // Two of them can use one account, and have asked after its limits at different times.
+      if (found !== null && found.account !== "" && other.account === found.account && other.limitsAt > found.limitsAt) {
+        found = { ...found, limits: other.limits, limitsAt: other.limitsAt }
       }
     }
-    return most
+    return found
+  }
+
+  /** How much is used of the limits of the thread's provider, which take turns at the sidebar. */
+  glance(now: number): Glance | null {
+    const provider = this.current()
+    const limits = provider === null ? [] : glanced(provider)
+    const limit = limits[Math.floor(now / TURN_MS) % Math.max(1, limits.length)]
+    this.shownTurn = limits.length > 1 ? Math.floor(now / TURN_MS) : -1
+    if (provider === null || !limit) {
+      return null
+    }
+    return {
+      name: provider.name,
+      label: shortLimit(limit),
+      // Room for either, so that nothing moves when they change places.
+      widest: Math.max(...limits.map((item) => shortLimit(item).length)),
+      // One that has started over since is empty, until the server says otherwise.
+      used: limit.resetsAt > 0 && limit.resetsAt <= now ? 0 : limit.used,
+    }
+  }
+
+  /** Whether the other limit is next at the sidebar. */
+  due(now: number): boolean {
+    return this.app.sidebarShown && this.shownTurn >= 0 && this.shownTurn !== Math.floor(now / TURN_MS)
+  }
+
+  /** Asks after the limits at the sidebar when they are old. While the agent works they come by themselves. */
+  keepFresh(now: number): void {
+    const provider = this.current()
+    if (provider === null || !this.app.sidebarShown || !this.app.focused || this.app.session?.phase !== "online") {
+      return
+    }
+    const limits = glanced(provider)
+    const over = limits.some((limit) => limit.resetsAt > provider.limitsAt && limit.resetsAt <= now)
+    if (limits.length > 0 && (over || now - provider.limitsAt > OLD_MS) && now - this.probed > PROBE_MS) {
+      void this.probe(false)
+    }
   }
 
   show(metric: Metric = this.metric): void {
@@ -647,6 +721,7 @@ export class Usage {
       await session.call("server.refreshProviders", { limitsOnly: true, fresh: force })
       this.probed = Date.now()
     } catch (error) {
+      this.probed = Date.now()
       // What is on screen still holds; a person who asked should know it is not newer.
       if (force) {
         this.error = this.reason(error)

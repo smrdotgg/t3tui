@@ -113,7 +113,8 @@ function said(kind: Kind, items: Item[]): string {
 }
 
 export interface Tally {
-  text: string
+  /** What was done, and in how many steps, the most telling first. */
+  parts: { text: string; steps: number }[]
   added: number
   removed: number
   failed: number
@@ -126,10 +127,10 @@ const FIRST: Kind[] = ["command", "edit", "agent", "read", "code", "web", "tool"
 export function tally(items: Item[]): Tally {
   // Thoughts and answered approvals are about the steps, and are not steps.
   const steps = items.filter((item) => item.type !== "reasoning" && item.type !== "approval_request")
-  const out: Tally = { text: "", added: 0, removed: 0, failed: 0 }
+  const out: Tally = { parts: [], added: 0, removed: 0, failed: 0 }
   if (steps.length === 0) {
     const thoughts = items.filter((item) => item.type === "reasoning").length
-    out.text = thoughts === 0 ? some(items.length, "approval") : thoughts === 1 ? "Thought" : `Thought ${thoughts} times`
+    out.parts.push({ text: thoughts === 0 ? some(items.length, "approval") : thoughts === 1 ? "thought" : `thought ${thoughts} times`, steps: items.length })
     return out
   }
   const kinds = new Map<Kind, Item[]>()
@@ -149,15 +150,30 @@ export function tally(items: Item[]): Tally {
       out.removed += num(item.raw, "deletions")
     }
   }
-  const parts: string[] = []
   for (const kind of FIRST) {
     const own = kinds.get(kind)
     if (own) {
-      parts.push(said(kind, own))
+      out.parts.push({ text: said(kind, own), steps: own.length })
     }
   }
-  const last = parts.length > 1 ? (parts.pop() ?? "") : ""
-  const text = parts.join(", ") + (last === "" ? "" : ` and ${last}`)
-  out.text = text.charAt(0).toUpperCase() + text.slice(1)
+  return out
+}
+
+/** A tally in one sentence of at most `room` characters, where that is enough for its first part. */
+export function sentence(parts: Tally["parts"], room: number): string {
+  let out = ""
+  for (let count = parts.length; count > 0; count--) {
+    const said = parts.slice(0, count).map((part) => part.text)
+    const left = parts.slice(count).reduce((total, part) => total + part.steps, 0)
+    if (left > 0) {
+      said.push(`${some(left, "more step")}`)
+    }
+    const last = said.length > 1 ? ` and ${said.pop() ?? ""}` : ""
+    const text = said.join(", ") + last
+    out = text.charAt(0).toUpperCase() + text.slice(1)
+    if (out.length <= room) {
+      break
+    }
+  }
   return out
 }
