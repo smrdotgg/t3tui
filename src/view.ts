@@ -578,6 +578,12 @@ function drawHeader(app: App, look: Look, x: number, y: number, width: number): 
     if (agents > 0) {
       add([{ text: spinner(frame), style: look.accent }, { text: plural(agents, "agent"), style: look.plain }], "See the agents at work", "ctrl+r", () => app.toggleAside())
     }
+    const background = draft ? [] : aside.background()
+    if (background.length > 0) {
+      const asks = background.some((task) => task.needsPerson)
+      const waits = background.some((task) => task.awaited)
+      add([{ text: asks ? "!" : waits ? spinner(frame) : "●", style: asks ? look.warn : waits ? look.accent : look.good }, { text: `${background.length} in background`, style: look.plain }], "See what runs in the background", "ctrl+r", () => app.toggleAside())
+    }
     const terminals = draft ? 0 : aside.ownTerminals().length
     if (terminals > 0) {
       add([{ text: plural(terminals, "terminal"), style: look.dim }], "Go to the terminal", "ctrl+t", () => app.toggleTerminal())

@@ -67,7 +67,18 @@ if (scene === "approve") {
   ]
   const steps = [["Read the port from PORT", "completed"], ["Keep 3000 as the default", "completed"], ["Say so in the README", "running"], ["Check the deploy scripts", "pending"]]
   const plans = [{ id: "pl", kind: "todo_list", status: "active", runId: "r2", steps: steps.map(([text, status], index) => ({ id: String(index), text, status })) }]
-  t.stream(snapshot("t1", items, { ...more, subagents, plans, runs: [{ ...runs[0], ordinal: 1 }, { ...runs[1], ordinal: 2 }] }))
+  const command = (id: string, input: string, minutes: number) => item("command_execution", { id, input, status: "completed", runId: "r1", startedAt: at(minutes), completedAt: at(minutes) })
+  items.splice(1, 0, command("bg1", "npm run test:e2e", 3), command("bg2", "npm run dev", 12))
+  const providerThreads = [
+    {
+      id: "pt",
+      pendingBackgroundTasks: [
+        { taskId: "b1", kind: "command", description: "Run the end-to-end tests", command: "npm run test:e2e", itemId: "bg1", awaited: true },
+        { taskId: "b2", kind: "command", description: "Dev server", command: "npm run dev", itemId: "bg2" },
+      ],
+    },
+  ]
+  t.stream(snapshot("t1", items, { ...more, subagents, plans, providerThreads, runs: [{ ...runs[0], ordinal: 1 }, { ...runs[1], ordinal: 2 }] }))
   const project = { id: "p1", title: "shop", workspaceRoot: "/home/dev/shop", scripts: [{ name: "Dev server", command: "npm run dev" }, { name: "Seed the database", command: "npm run db:seed" }] }
   t.shell({ kind: "project.updated", project })
   if (scene === "over") {

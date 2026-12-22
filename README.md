@@ -148,6 +148,7 @@ The panel at the right shows what T3 Code has in its top bar and side panel. It 
 - **Editor.** Opens the thread's folder on your own computer, over SSH: VS Code, Cursor, VSCodium, Zed, and JetBrains' editors. VS Code and those like it need their Remote - SSH extension. Inside an SSH session there is no screen to open one on, so the link is copied for you to open.
 - **Branch.** What is ahead and behind, uncommitted changes as a diff, commit, push, pull, pull requests, and switching branches. Leave the commit message empty and T3 Code writes it.
 - **Tasks and agents.** The agent's list of tasks, and the agents that run and ran. Open one to read along, and `alt+u` goes back.
+- **Background.** The commands and monitors that go on by themselves, and for how long. One that turns is what the agent waits for, `!` needs you, such as a sign-in, and the others were left running. Open one to go to where it was started, and `x` copies its command. T3 Code cannot stop just one of them.
 - **Side chats.** Ask something about the thread without the thread hearing of it. `/side` starts one.
 - **Terminals.** The same terminals as in T3 Code, so what you start here goes on there. They run on the server, and take full-screen programs, colors, and the mouse. The project's scripts are listed below them.
 - **Servers, automations, and usage.** What listens on a port, opened in your browser and through SSH where it has to be. What is scheduled, and how much of the plan's limits is used.

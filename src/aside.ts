@@ -10,7 +10,7 @@ import { editorName, isJetBrains, remoteEditors, remoteUrl, routeOf } from "./op
 import { isLoopback } from "./remote.ts"
 import { CallError } from "./rpc.ts"
 import type { Route } from "./session.ts"
-import { type Agent, active, type ThreadRow } from "./store.ts"
+import { type Agent, active, type Background, type ThreadRow } from "./store.ts"
 import { readTerminal, type TerminalRow } from "./terminal.ts"
 import { openTunnel, type Tunnel, validTarget } from "./tunnel.ts"
 
@@ -337,6 +337,12 @@ export class Aside {
     return this.agents().filter(active).length
   }
 
+  /** What the thread on screen has running in its background. */
+  background(): Background[] {
+    const thread = this.app.thread
+    return thread === null ? [] : thread.background(this.app.session?.shell.threads.get(thread.id)?.raw ?? null)
+  }
+
   /** The side chats of the thread on screen, newest first. */
   sideChats(): ThreadRow[] {
     const thread = this.app.thread?.id ?? ""
@@ -441,6 +447,7 @@ export class Aside {
 
     if (thread !== null) {
       this.agentRows(heading, row, now)
+      this.backgroundRows(heading, row, now)
       this.sideRows(heading, row, now)
       this.terminalRows(heading, row)
     }
@@ -557,6 +564,32 @@ export class Aside {
     }
   }
 
+  private backgroundRows(
+    heading: (label: string, end?: string, tone?: Tone) => void,
+    row: (id: string, mark: string, tone: Tone, label: string, run: (() => void) | null, more?: Partial<AsideRow>) => void,
+    now: number,
+  ): void {
+    const tasks = this.background()
+    if (tasks.length === 0) {
+      return
+    }
+    heading("Background", `${tasks.length} running`, "accent")
+    const most = this.opened.has("background") ? tasks.length : FEW
+    for (const task of tasks.slice(0, most)) {
+      const spent = task.startedAt > 0 ? took(now - task.startedAt) : ""
+      row(`background:${task.id}`, task.needsPerson ? "!" : "●", task.needsPerson ? "warn" : task.awaited ? "accent" : "good", oneLine(task.label), () => this.openBackground(task), {
+        // Turns while the agent waits for it: one it left running, such as a dev server, only is there.
+        spins: task.awaited && !task.needsPerson,
+        detail: task.command === task.label ? "" : oneLine(task.command),
+        end: task.needsPerson ? "needs you" : task.awaited ? `awaited ${spent}`.trim() : spent,
+        other: task.command !== "" ? { word: "copy", run: () => this.app.copyText(task.command, "Copied the command.") } : null,
+      })
+    }
+    if (tasks.length > most) {
+      this.more(row, "background", tasks.length - most)
+    }
+  }
+
   private sideRows(
     heading: (label: string, end?: string, tone?: Tone) => void,
     row: (id: string, mark: string, tone: Tone, label: string, run: (() => void) | null, more?: Partial<AsideRow>) => void,
@@ -621,6 +654,19 @@ export class Aside {
       this.app.openThread(agent.threadId)
     } else if (!this.app.reveal(agent.id)) {
       this.app.say("Its provider keeps this agent's work to itself.")
+    }
+  }
+
+  /** Goes to where the work was started. */
+  private openBackground(task: Background): void {
+    if (task.url !== "") {
+      this.openLink(task.url)
+    } else if (task.itemId !== "") {
+      this.app.revealItem(task.itemId)
+    } else if (task.threadId !== this.app.thread?.id) {
+      this.app.openThread(task.threadId)
+    } else {
+      this.app.say(this.app.thread?.hasMore ? "It started further up. Scroll there to load it." : "The thread has no row for it.")
     }
   }
 

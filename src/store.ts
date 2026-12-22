@@ -574,6 +574,36 @@ export function active(agent: Agent): boolean {
   return agent.status === "pending" || agent.status === "running" || agent.status === "waiting"
 }
 
+/** A command, monitor or other work that goes on in the background of a thread. */
+export interface Background {
+  id: string
+  label: string
+  /** The command it runs, or "". */
+  command: string
+  /** Its row in the timeline, where that is loaded. */
+  itemId: string
+  /** The thread that started it: an agent can leave work running in this one. */
+  threadId: string
+  /** The page of the pull request it watches. */
+  url: string
+  /** Whether the agent goes on once it ends. */
+  awaited: boolean
+  /** Whether only a person can end it. */
+  needsPerson: boolean
+  startedAt: number
+}
+
+/** Runs whose own steps are the agent's work of the moment, and not in its background. */
+const FOREGROUND = ["queued", "preparing", "starting", "running"]
+const WATCH = "pull-request-watch:"
+
+const nativeId = (raw: unknown) => str(get(raw, "nativeItemRef"), "nativeId")
+const watchId = (link: unknown) => `${WATCH}${str(link, "host").toLowerCase()}/${str(link, "repository").toLowerCase()}#${num(link, "number")}`
+
+function kindLabel(kind: string): string {
+  return kind === "command" ? "Command" : kind === "monitor" ? "Monitor" : "Background task"
+}
+
 export interface Step {
   text: string
   status: string
@@ -590,6 +620,7 @@ export class ThreadModel {
   private messages = new Map<string, string>()
   private subagents = new Map<string, Obj>()
   private plans = new Map<string, Obj>()
+  private providers = new Map<string, Obj>()
   context: Obj | null = null
   turns = 0
   cursor = ""
@@ -624,6 +655,7 @@ export class ThreadModel {
     this.messages.clear()
     this.subagents.clear()
     this.plans.clear()
+    this.providers.clear()
     this.context = null
     this.turns = 0
     for (const run of list(projection, "runs")) {
@@ -650,7 +682,7 @@ export class ThreadModel {
       }
     }
     for (const thread of list(projection, "providerThreads")) {
-      this.takeContext(thread)
+      this.takeProvider(thread)
     }
     for (const checkpoint of list(projection, "checkpoints")) {
       this.turns = Math.max(this.turns, num(checkpoint, "appRunOrdinal"))
@@ -687,7 +719,10 @@ export class ThreadModel {
     }
   }
 
-  private takeContext(thread: unknown): void {
+  private takeProvider(thread: unknown): void {
+    if (isObj(thread)) {
+      this.providers.set(str(thread, "id"), thread)
+    }
     const usage = get(thread, "contextUsage")
     if (isObj(usage) && num(usage, "usedTokens") > 0) {
       this.context = usage
@@ -713,7 +748,7 @@ export class ThreadModel {
     } else if (type === "plan.updated") {
       this.plans.set(str(payload, "id"), payload)
     } else if (type === "provider-thread.updated") {
-      this.takeContext(payload)
+      this.takeProvider(payload)
     } else if (type === "checkpoint.captured") {
       this.turns = Math.max(this.turns, num(payload, "appRunOrdinal"))
     } else if (type.startsWith("thread.") && str(payload, "id") === this.id) {
@@ -821,6 +856,86 @@ export class ThreadModel {
       const working = Number(active(right)) - Number(active(left))
       return working !== 0 ? working : active(left) ? left.startedAt - right.startedAt : right.endedAt - left.endedAt
     })
+    return out
+  }
+
+  /**
+   * What runs in the background: first what waits for a person, then what the agent waits for.
+   * `row` is the thread as the server lists it. That has all of it, but nothing during a turn.
+   */
+  background(row: Obj | null): Background[] {
+    const out: Background[] = []
+    for (const task of row !== null && this.activeRun() === null ? list(row, "pendingBackgroundTasks") : this.unlisted()) {
+      const id = str(task, "taskId")
+      // The agents have a list of their own.
+      if (id === "" || str(task, "kind") === "subagent") {
+        continue
+      }
+      const key = str(task, "itemId")
+      const native = str(task, "nativeItemId") || id
+      const item = this.items.findLast((one) => (key === "" ? one.id === native || nativeId(one.raw) === native : one.id === key))
+      const command = str(task, "command").trim() || (item?.type === "command_execution" ? str(item.raw, "input").trim() : "")
+      const label = str(task, "description").trim() || command || kindLabel(str(task, "kind"))
+      const link = id.startsWith(WATCH) ? list(this.raw, "pullRequests").find((one) => watchId(one) === id) : undefined
+      out.push({
+        id,
+        label,
+        command,
+        itemId: item?.id ?? "",
+        threadId: str(task, "sourceThreadId") || this.id,
+        url: str(link, "url"),
+        awaited: holds(task),
+        needsPerson: bool(task, "needsUserAction"),
+        startedAt: time(item?.raw, "startedAt"),
+      })
+    }
+    const rank = (one: Background) => (one.needsPerson ? 0 : one.awaited ? 1 : 2)
+    return out.sort((left, right) => rank(left) - rank(right))
+  }
+
+  /** The background work of a thread in a turn, put together as T3 Code does it. */
+  private unlisted(): unknown[] {
+    const status = (runId: string) => str(this.runs.get(runId), "status")
+    const steps = new Set<string>()
+    for (const item of this.items) {
+      if (item.local && FOREGROUND.includes(status(item.runId)) && nativeId(item.raw) !== "") {
+        steps.add(nativeId(item.raw))
+      }
+    }
+    const out: unknown[] = []
+    const known = new Set<string>()
+    const current = str(this.raw, "activeProviderThreadId")
+    for (const provider of this.providers.values()) {
+      for (const task of current === "" || str(provider, "id") === current ? list(provider, "pendingBackgroundTasks") : []) {
+        const id = str(task, "taskId")
+        if (!steps.has(id) && !known.has(id)) {
+          out.push(task)
+          for (const name of [id, str(task, "itemId"), str(task, "nativeItemId")]) {
+            known.add(name)
+          }
+        }
+      }
+    }
+    // Left running by an earlier turn, and only known by its row.
+    for (const item of this.items) {
+      const works = item.status === "running" || item.status === "pending" || item.status === "waiting"
+      const kind = item.type === "command_execution" ? (bool(item.raw, "monitor") ? "monitor" : "command") : item.type === "dynamic_tool" ? "background_task" : ""
+      if (!item.local || !works || kind === "" || FOREGROUND.includes(status(item.runId)) || status(item.runId) === "rolled_back" || bool(get(item.raw, "input"), "persistent")) {
+        continue
+      }
+      const id = nativeId(item.raw) || item.id
+      if (!known.has(id) && !known.has(item.id)) {
+        known.add(id)
+        out.push({ taskId: id, kind, itemId: item.id, description: str(item.raw, "title") || (kind === "background_task" ? str(item.raw, "toolName") : "") })
+      }
+    }
+    for (const link of list(this.raw, "pullRequests")) {
+      const watch = get(link, "watch")
+      if (isObj(watch) && str(link, "source") !== "stack-dismissed") {
+        const merged = str(watch, "until") === "merged" || str(get(link, "snapshot"), "state") === "merged"
+        out.push({ taskId: watchId(link), kind: "monitor", description: `Watching pull request #${num(link, "number")}`, awaited: get(watch, "checksPending") !== false || merged })
+      }
+    }
     return out
   }
 

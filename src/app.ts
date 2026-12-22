@@ -2680,19 +2680,24 @@ export class App {
   reveal(agentId: string): boolean {
     for (const item of this.thread?.items ?? []) {
       if (item.type === "subagent" && (str(item.raw, "subagentId") === agentId || str(item.raw, "nodeId") === agentId || str(item.raw, "childNodeId") === agentId)) {
-        this.anchor = { id: item.id, row: 0 }
-        if (this.details === this.toggled.has(item.id)) {
-          this.toggleItem(item.id)
-        }
-        // With details shown, one that was put away still hides it.
-        const batch = this.details ? this.layout.blocks[blockAt(this.layout.blocks, item.id)]?.steps : undefined
-        if (batch) {
-          turnFold(batch, this.shown())
-        }
+        this.revealItem(item.id)
         return true
       }
     }
     return false
+  }
+
+  /** Brings a row of the thread to the top, and opens it. */
+  revealItem(id: string): void {
+    this.anchor = { id, row: 0 }
+    if (this.details === this.toggled.has(id)) {
+      this.toggleItem(id)
+    }
+    // With details shown, one that was put away still hides it.
+    const batch = this.details ? this.layout.blocks[blockAt(this.layout.blocks, id)]?.steps : undefined
+    if (batch) {
+      turnFold(batch, this.shown())
+    }
   }
 
   /** Opens an image in what this machine shows images with. */
