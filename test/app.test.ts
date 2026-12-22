@@ -17,7 +17,7 @@ const talk = () => [
 ]
 
 test("opens the newest thread and shows its timeline", () => {
-  const t = start(110, 32, { threads: [threadRow("old", "Old one"), threadRow("new", "New one", { latestUserMessageAt: at(3) })] })
+  const t = start(110, 32, { threads: [threadRow("old", "Old one"), threadRow("new", "New one", { latestUserMessageAt: at(3) })], config: { fold: false } })
   assert.equal(t.app.thread?.id, "new")
   t.stream(snapshot("new", talk()))
   const text = t.text()
@@ -312,6 +312,8 @@ test("clicks open threads, unfold work, and pick what the status line shows", ()
   t.screen.click(other?.x ?? 0, other?.y ?? 0)
   assert.equal(t.app.thread?.id, "b")
   t.stream(snapshot("b", talk()))
+  const batch = t.screen.find("Ran 1 command")
+  t.screen.click(batch?.x ?? 0, batch?.y ?? 0)
   const command = t.screen.find("npm test")
   t.screen.click(command?.x ?? 0, command?.y ?? 0)
   assert.match(t.text(), /│ ok 12/)

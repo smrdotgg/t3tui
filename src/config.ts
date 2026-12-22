@@ -24,6 +24,8 @@ export interface Config {
   sidebar: boolean
   /** Whether the panel at the right shows, where there is room for it. */
   aside: boolean
+  /** Whether the agent's steps between two messages are one row. */
+  fold: boolean
   /** The editor that opened a folder last. */
   editor: string
   /** The sidebar's folded sections that were left open. */
@@ -76,6 +78,7 @@ export function loadConfig(): Config {
     model: isObj(model) ? model : null,
     sidebar: get(raw, "sidebar") !== false,
     aside: get(raw, "aside") !== false,
+    fold: get(raw, "fold") !== false,
     editor: str(raw, "editor"),
     open,
     usage: str(raw, "usage"),

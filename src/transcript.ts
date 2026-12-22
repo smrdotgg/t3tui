@@ -1,5 +1,6 @@
 import { createMarkdown, type Line, widthOf, wrap } from "tui"
 import { diffMark, diffStyle, type DiffLine, readDiff, replaceDiff } from "./diff.ts"
+import { FOLD, goesOn, isWork, tally, wentWrong } from "./fold.ts"
 import { baseName, clean, oneLine, plural, shortPath, took } from "./format.ts"
 import { bool, get, isObj, list, num, obj, str, time } from "./json.ts"
 import { linkParts, withLinks } from "./links.ts"
@@ -28,6 +29,52 @@ export interface Block {
   tight: boolean
   /** Whether its last row is for what can be done with it. */
   bar?: boolean
+  /** The steps of the batch it stands for. */
+  steps?: string[]
+}
+
+/** How much of the work shows. */
+export interface Shown {
+  /** Whether a batch of steps is one row until it is opened. */
+  fold: boolean
+  /** Whether steps are open, with what they wrote, unless they are in `toggled`. */
+  details: boolean
+  toggled: Set<string>
+  /** Steps whose batch is the other way around than `details` has it. */
+  folds: Set<string>
+  /** Whether messages have a row for what can be done with them. */
+  bars: boolean
+}
+
+/** Whether a batch shows its steps: one that has a step of its own open does. */
+function unfolded(steps: string[], shown: Shown): boolean {
+  const turned = steps.some((id) => shown.folds.has(id))
+  return shown.details ? !turned : turned || steps.some((id) => shown.toggled.has(id))
+}
+
+/** Shows the steps of a batch, or puts them away with all that was open in them. */
+export function turnFold(steps: string[], shown: Shown): void {
+  const open = unfolded(steps, shown)
+  for (const id of steps) {
+    shown.folds.delete(id)
+    if (open && !shown.details) {
+      shown.toggled.delete(id)
+    }
+  }
+  if (open === shown.details) {
+    shown.folds.add(steps[0] ?? "")
+  }
+}
+
+/** Where a block is, or the one it is folded into, or -1. */
+export function blockAt(blocks: Block[], id: string): number {
+  const at = blocks.findIndex((block) => block.id === id)
+  if (at >= 0) {
+    return at
+  }
+  const step = id.startsWith(FOLD) ? id.slice(FOLD.length) : id
+  const own = blocks.findIndex((block) => block.id === step)
+  return own >= 0 ? own : blocks.findIndex((block) => block.steps?.includes(step) === true)
 }
 
 const LONGEST = 400
@@ -58,9 +105,7 @@ export class Transcript {
     width: number,
     root: string,
     home: string,
-    details: boolean,
-    toggled: Set<string>,
-    bars = false,
+    shown: Shown,
   ): Block[] {
     const generation = look.frame.styles.generation()
     if (generation !== this.generation || model.id !== this.threadId || root !== this.root) {
@@ -72,33 +117,133 @@ export class Transcript {
       this.markdown = createMarkdown(look.frame.styles, theme, { tables: { border: "open" } })
     }
     this.look = look
-    this.width = width
     this.root = root
     this.home = home
-    this.bars = bars
+    this.bars = shown.bars
     const out: Block[] = []
+    let batch: Item[] = []
+    const flush = (last: boolean) => {
+      if (batch.length > 0) {
+        this.batch(model, look, width, batch, shown, last, out)
+        batch = []
+      }
+    }
     for (const item of model.items) {
       if (!model.shows(item)) {
         continue
       }
-      const open = details !== toggled.has(item.id)
-      const request = model.requests.get(str(item.raw, "requestId"))
-      const answered = request ? `${str(request, "status")}${str(request, "decision")}` : ""
-      const key = `${item.rev}|${width}|${open}|${answered}|${look.raised}|${bars}`
-      let entry = this.cache.get(item.id)
-      if (!entry || entry.key !== key) {
-        const block = this.block(item, open, request)
-        if (block !== null) {
-          this.link(look, block, item)
+      if (shown.fold && isWork(item)) {
+        if (!this.blank(model, item)) {
+          batch.push(item)
         }
-        entry = { key, block }
-        this.cache.set(item.id, entry)
+        continue
       }
-      if (entry.block !== null) {
-        out.push(entry.block)
+      const block = this.drawn(model, look, item, shown.details !== shown.toggled.has(item.id), width)
+      if (block !== null) {
+        flush(false)
+        out.push(block)
       }
     }
+    flush(true)
     return out
+  }
+
+  /** Whether a step has nothing to show yet, or shows elsewhere. */
+  private blank(model: ThreadModel, item: Item): boolean {
+    if (item.type === "reasoning") {
+      return str(item.raw, "text").trim() === "" && !(bool(item.raw, "streaming") && item.status === "running")
+    }
+    return item.type === "approval_request" && awaits(item, model.requests.get(str(item.raw, "requestId")))
+  }
+
+  /** An item as it was drawn, or drawn again when what it shows changed. */
+  private drawn(model: ThreadModel, look: Look, item: Item, open: boolean, width: number, inset = 0): Block | null {
+    const request = model.requests.get(str(item.raw, "requestId"))
+    const answered = request ? `${str(request, "status")}${str(request, "decision")}` : ""
+    const key = `${item.rev}|${width}|${inset}|${open}|${answered}|${look.raised}|${this.bars}`
+    const known = this.cache.get(item.id)
+    if (known && known.key === key) {
+      return known.block
+    }
+    this.width = width - inset
+    const block = this.block(item, open, request)
+    if (block !== null) {
+      this.link(look, block, item)
+      for (const line of inset > 0 ? block.rows : []) {
+        line.line.unshift({ text: " ".repeat(inset), style: look.plain })
+        line.lead += inset
+      }
+    }
+    this.cache.set(item.id, { key, block })
+    return block
+  }
+
+  /** The steps between two things that are said: one row, with a row for each below it while open. */
+  private batch(model: ThreadModel, look: Look, width: number, items: Item[], shown: Shown, last: boolean, out: Block[]): void {
+    const first = items[0]
+    if (!first) {
+      return
+    }
+    const openly = (item: Item) => shown.details !== shown.toggled.has(item.id)
+    if (items.length === 1) {
+      const block = this.drawn(model, look, first, openly(first), width)
+      if (block !== null) {
+        out.push(block)
+      }
+      return
+    }
+    const steps = items.map((item) => item.id)
+    const open = unfolded(steps, shown)
+    const id = FOLD + first.id
+    if (!open && ((last && model.activeRun() !== null) || items.some(goesOn))) {
+      out.push(this.current(model, look, width, items, id, steps))
+      return
+    }
+    let rev = 0
+    for (const item of items) {
+      rev += item.rev
+    }
+    const key = `${items.length}|${rev}|${items.at(-1)?.id}|${width}|${open}`
+    const known = this.cache.get(id)
+    if (known && known.key === key && known.block !== null) {
+      out.push(known.block)
+    } else {
+      const sum = tally(items)
+      const line: Line = [{ text: open ? "▾ " : "▸ ", style: look.dim }]
+      const ends: Line = []
+      if (sum.added + sum.removed > 0) {
+        ends.push({ text: `  +${sum.added}`, style: look.good }, { text: ` -${sum.removed}`, style: look.bad })
+      }
+      if (sum.failed > 0) {
+        // One that was put right since is only worth a mention.
+        ends.push({ text: `  ${sum.failed} failed`, style: wentWrong(items.at(-1) ?? first) ? look.bad : look.dim })
+      }
+      const room = width - 2 - ends.reduce((total, span) => total + widthOf(span.text), 0)
+      line.push({ text: cut(sum.text, Math.max(8, room)), style: look.dim }, ...ends)
+      const block = { id, rows: [row(line, id, 2)], tight: true, steps }
+      this.cache.set(id, { key, block })
+      out.push(block)
+    }
+    for (const item of open ? items : []) {
+      const block = this.drawn(model, look, item, openly(item), width, 2)
+      if (block !== null) {
+        out.push(block)
+      }
+    }
+  }
+
+  /** While the agent works, the row of a batch is what it does now. */
+  private current(model: ThreadModel, look: Look, width: number, items: Item[], id: string, steps: string[]): Block {
+    const now = items.findLast(goesOn) ?? items.at(-1)
+    const count = `  ${items.length} steps`
+    const own = now ? this.drawn(model, look, now, false, width - count.length)?.rows[0] : undefined
+    const line: Line = [...(own?.line ?? []), { text: count, style: look.dim }]
+    if (own?.spins !== true) {
+      line[0] = { text: "▸ ", style: look.dim }
+    }
+    const head = row(line, id, 2)
+    head.spins = own?.spins === true
+    return { id, rows: [head], tight: true, steps }
   }
 
   /** What an item says, in whole lines as they are drawn. */
@@ -391,7 +536,6 @@ export class Transcript {
     const raw = item.raw
     const input = clean(str(raw, "input")).trim()
     const exit = get(raw, "exitCode")
-    const failed = (typeof exit === "number" && exit !== 0) || bool(raw, "outputIndicatesFailure")
     const spent = time(raw, "completedAt") - time(raw, "startedAt")
     const ends: string[] = []
     if (typeof exit === "number" && exit !== 0) {
@@ -422,7 +566,7 @@ export class Transcript {
     const what = description !== "" ? description : oneLine(input)
     // T3 Code reports its own steps, such as preparing a worktree, as commands with no command.
     const own = input.startsWith("Preparing ")
-    return this.work(look, item, own ? "" : "$", what, ends.join(" · "), open, lines, failed)
+    return this.work(look, item, own ? "" : "$", what, ends.join(" · "), open, lines, wentWrong(item))
   }
 
   private fileChange(look: Look, item: Item, open: boolean): Block {
@@ -564,10 +708,10 @@ export class Transcript {
   }
 
   private approval(look: Look, item: Item, request: unknown): Block | null {
-    const status = str(request, "status")
-    if (status === "pending" || (status === "" && item.status !== "completed")) {
+    if (awaits(item, request)) {
       return null
     }
+    const status = str(request, "status")
     const decision = str(request, "decision")
     const refused = decision === "decline" || decision === "cancel" || status === "cancelled"
     const what = oneLine(str(item.raw, "prompt")) || str(item.raw, "requestKind").replaceAll("-", " ")
@@ -678,6 +822,12 @@ export class Transcript {
     const next = open ? " Answer it in the T3 Code app." : ` ${status.charAt(0).toUpperCase()}${status.slice(1)}.`
     return this.note(look, item, open ? "!" : "·", open ? look.warn : look.dim, said + next)
   }
+}
+
+/** Whether an approval has yet to be answered. */
+function awaits(item: Item, request: unknown): boolean {
+  const status = str(request, "status")
+  return status === "pending" || (status === "" && item.status !== "completed")
 }
 
 /** `value` in at most `room` cells, ending in an ellipsis when some of it is left out. */

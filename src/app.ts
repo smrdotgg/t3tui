@@ -17,7 +17,7 @@ import { isLoopback, pairOverSsh, pairThroughTunnel } from "./remote.ts"
 import { Session, type SessionEvents } from "./session.ts"
 import type { Item, Model, Provider, Queued, ThreadModel, ThreadRow } from "./store.ts"
 import { Terminal } from "./terminal.ts"
-import { type Block, mention, Transcript } from "./transcript.ts"
+import { type Block, blockAt, mention, type Shown, Transcript, turnFold } from "./transcript.ts"
 import { PERIODS, Usage } from "./usage.ts"
 
 export interface Choice {
@@ -250,6 +250,9 @@ export class App {
 
   details = false
   toggled = new Set<string>()
+  private folds = new Set<string>()
+  /** The batch of steps that was just opened or closed, or "". */
+  turned = ""
   private asked = new Set<string>()
   /** The block and the row in it at the top of the view, or null to follow the end. */
   anchor: { id: string; row: number } | null = null
@@ -322,6 +325,7 @@ export class App {
     this.draft = null
     this.sidebarAt = ""
     this.toggled.clear()
+    this.folds.clear()
     this.asked.clear()
     if (this.config.last !== server.id) {
       this.config.last = server.id
@@ -627,6 +631,7 @@ export class App {
     this.anchor = null
     this.sidebarAt = this.listedId()
     this.toggled.clear()
+    this.folds.clear()
     this.panel = null
     this.recall = -1
     this.editor.load(this.text())
@@ -1621,6 +1626,7 @@ export class App {
       )
     }
     out.push(
+      this.command(this.config.fold ? "Always show every tool call" : "Fold tool calls into one line", "", () => this.toggleFolding()),
       this.command(this.details ? "Hide details of work" : "Show details of work", "ctrl+o", () => this.toggleDetails()),
       this.command(`Open in ${editorName(this.aside.editor())}`, "alt+o", () => this.aside.openEditor()),
       this.command("Open in another editor…", "", () => this.aside.pickEditor()),
@@ -2085,6 +2091,14 @@ export class App {
     const index = layout.blocks.findIndex((block, order) => at >= (layout.starts[order] ?? 0) && at < (layout.starts[order] ?? 0) + block.rows.length)
     const block = layout.blocks[index]
     const item = this.thread?.items.find((entry) => entry.id === block?.id)
+    if (block?.steps) {
+      const { id, steps } = block
+      const open = layout.blocks[index + 1]?.id === steps[0]
+      actions.push(
+        { short: "", label: open ? "Hide steps" : `Show ${steps.length} steps`, key: "", run: () => this.toggleItem(id) },
+        { short: "", label: "Always show every step", key: "", run: () => this.toggleFolding() },
+      )
+    }
     if (item) {
       actions.push(...this.actions(item))
       if (block?.rows[0]?.item) {
@@ -2323,9 +2337,32 @@ export class App {
   toggleDetails(): void {
     this.details = !this.details
     this.toggled.clear()
+    this.folds.clear()
+  }
+
+  shown(): Shown {
+    return { fold: this.config.fold, details: this.details, toggled: this.toggled, folds: this.folds, bars: this.mouse }
+  }
+
+  toggleFolding(): void {
+    this.config.fold = !this.config.fold
+    this.folds.clear()
+    saveConfig(this.config)
+    this.say(this.config.fold ? "Tool calls between two messages are one line. Click it to see them." : "Every tool call has its own line.")
+  }
+
+  /** Whether part of the transcript is chosen, or is being. */
+  choosing(): boolean {
+    return this.held !== null || this.picking !== null
   }
 
   toggleItem(id: string): void {
+    const steps = this.layout.blocks.find((block) => block.id === id)?.steps
+    if (steps) {
+      turnFold(steps, this.shown())
+      this.turned = id
+      return
+    }
     if (!this.toggled.delete(id)) {
       this.toggled.add(id)
     }
@@ -2382,6 +2419,11 @@ export class App {
         this.anchor = { id: item.id, row: 0 }
         if (this.details === this.toggled.has(item.id)) {
           this.toggleItem(item.id)
+        }
+        // With details shown, one that was put away still hides it.
+        const batch = this.details ? this.layout.blocks[blockAt(this.layout.blocks, item.id)]?.steps : undefined
+        if (batch) {
+          turnFold(batch, this.shown())
         }
         return true
       }

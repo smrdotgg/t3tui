@@ -14,7 +14,7 @@ import { num, str, time } from "./json.ts"
 import { type Look, lookOf, theme } from "./look.ts"
 import { Stage } from "./stage.ts"
 import type { Attention, ThreadRow } from "./store.ts"
-import { type Block, cut, tokens } from "./transcript.ts"
+import { type Block, blockAt, cut, tokens } from "./transcript.ts"
 import { drawUsage, drawUsageButton } from "./usage-view.ts"
 
 const WIDE = 100
@@ -573,7 +573,7 @@ function drawTranscript(app: App, look: Look, rect: Rect): void {
     return
   }
   const frame = look.frame
-  const blocks = app.transcript.blocks(thread, look, rect.columns - 1, app.folder(), app.remoteHome(), app.details, app.toggled, app.mouse)
+  const blocks = app.transcript.blocks(thread, look, rect.columns - 1, app.folder(), app.remoteHome(), app.shown())
   drawTail(app, look, blocks, rect.columns - 1)
 
   const starts: number[] = []
@@ -588,13 +588,22 @@ function drawTranscript(app: App, look: Look, rect: Rect): void {
   })
   const end = Math.max(0, total - rect.rows)
   let top = end
+  const turned = app.turned === "" ? -1 : blockAt(blocks, app.turned)
+  app.turned = ""
+  if (turned >= 0 && app.anchor === null && (starts[turned] ?? 0) < end) {
+    // What was opened is longer than the view: its first row stays in sight.
+    app.anchor = { id: blocks[turned]?.id ?? "", row: 0 }
+  }
   const anchor = app.anchor
   if (anchor !== null) {
-    const at = blocks.findIndex((block) => block.id === anchor.id)
+    const at = blockAt(blocks, anchor.id)
     if (at < 0) {
       app.anchor = null
     } else {
       top = Math.min(end, (starts[at] ?? 0) + Math.min(anchor.row, blocks[at]?.rows.length ?? 0))
+      if (turned >= 0 && top >= end && !app.choosing()) {
+        app.anchor = null
+      }
     }
   }
   // A short thread sits on the composer, where the next message will be written.
@@ -638,7 +647,7 @@ function drawTranscript(app: App, look: Look, rect: Rect): void {
         x = next
       }
       if (row.spins) {
-        text(frame, rect.x, y, spinner(frame), look.accent)
+        text(frame, rect.x + Math.max(0, row.lead - 2), y, spinner(frame), look.accent)
       }
       if (row.item !== "") {
         const item = row.item
