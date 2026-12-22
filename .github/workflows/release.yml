@@ -7,15 +7,37 @@ on:
 permissions:
   contents: read
 jobs:
+  # What draws the app's own window. On macOS, for the tools that take the Mac's apart.
+  window:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: |
+          node scripts/window.mjs windows window/windows
+          node scripts/window.mjs macos window/macos
+          lipo -archs window/macos/*/alacritty
+          find window -type f -exec ls -l {} +
+      - uses: actions/upload-artifact@v7
+        with:
+          name: window
+          path: window
+          if-no-files-found: error
+
   build:
+    needs: window
     runs-on: ubuntu-24.04
     strategy:
       matrix:
         include:
           - { name: linux-x64, target: x86_64-linux-musl, runtime: linux-x64-musl }
           - { name: linux-arm64, target: aarch64-linux-musl, runtime: linux-arm64-musl }
-          - { name: macos-arm64, target: aarch64-macos, runtime: darwin-arm64 }
-          - { name: macos-x64, target: x86_64-macos, runtime: darwin-x64 }
+          - { name: macos-arm64, target: aarch64-macos, runtime: darwin-arm64, window: macos/arm64 }
+          - { name: macos-x64, target: x86_64-macos, runtime: darwin-x64, window: macos/x64 }
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -36,6 +58,11 @@ jobs:
           echo "$RUNNER_TEMP/zig" >> "$GITHUB_PATH"
       - run: npm ci
       - run: npm i --no-save --force "@scriptc/runtime-${{ matrix.runtime }}@0.6.0"
+      - uses: actions/download-artifact@v8
+        if: matrix.window
+        with:
+          name: window
+          path: window
       - name: Build
         env:
           SCRIPTC_TARGET: ${{ matrix.target }}
@@ -43,7 +70,11 @@ jobs:
           mkdir -p out
           npx scriptc build src/main.ts -o out/t3tui
           chmod 755 out/t3tui
-          tar -C out -czf "t3tui-${{ matrix.name }}.tar.gz" t3tui
+          if [ -n "${{ matrix.window }}" ]; then
+            cp -R "window/${{ matrix.window }}" out/window
+            chmod 755 out/window/alacritty
+          fi
+          tar -C out -czf "t3tui-${{ matrix.name }}.tar.gz" $(ls out)
       - uses: actions/upload-artifact@v7
         with:
           name: t3tui-${{ matrix.name }}
@@ -52,6 +83,7 @@ jobs:
 
   # Node in one file, and not native code: see scripts/sea.mjs.
   build-windows:
+    needs: window
     runs-on: windows-2025
     steps:
       - uses: actions/checkout@v7
@@ -60,13 +92,18 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      - uses: actions/download-artifact@v8
+        with:
+          name: window
+          path: window
       - name: Build
         shell: pwsh
         run: |
           $env:SIGNTOOL = (Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" | Select-Object -Last 1).FullName
           node scripts/sea.mjs out/t3tui.exe
           if ($LASTEXITCODE -ne 0) { exit 1 }
-          Compress-Archive out/t3tui.exe t3tui-windows-x64.zip -CompressionLevel Optimal
+          Copy-Item window/windows out/window -Recurse
+          Compress-Archive out/* t3tui-windows-x64.zip -CompressionLevel Optimal
       - uses: actions/upload-artifact@v7
         with:
           name: t3tui-windows-x64
@@ -147,14 +184,22 @@ jobs:
       - name: Open it as an app
         if: runner.os != 'Windows'
         run: |
-          if [ "$RUNNER_OS" = Linux ]; then sudo apt-get install -y desktop-file-utils >/dev/null; fi
+          if [ "$RUNNER_OS" = Linux ]; then sudo apt-get update >/dev/null; sudo apt-get install -y desktop-file-utils xvfb imagemagick >/dev/null; fi
+          node scripts/smoke.mjs --serve 8124 &
           sh scripts/try-app.sh "$RUNNER_TEMP/bin/t3tui" "$RUNNER_TEMP/app.png"
       - name: Open it as an app
         if: runner.os == 'Windows'
         shell: powershell
-        run: scripts/try-app.ps1 "$env:RUNNER_TEMP\bin\t3tui.exe" "$env:RUNNER_TEMP\app.png"
+        run: |
+          # The runner has no graphics card. Mesa draws in its place, and only here.
+          curl.exe -fsSL --retry 3 -o mesa.7z https://github.com/pal1000/mesa-dist-win/releases/download/26.3.2/mesa3d-26.3.2-release-msvc.7z
+          if ((Get-FileHash mesa.7z).Hash -ne "c84f03ab5732298821e9d72c9d459f5301a1f1a98ce9a195f0e5fabfc8056d08") { throw "Mesa is not what it was." }
+          7z x mesa.7z -omesa x64\*.dll | Out-Null
+          $server = Start-Process node -ArgumentList "scripts/smoke.mjs", "--serve", "8124" -PassThru -NoNewWindow
+          scripts/try-app.ps1 "$env:RUNNER_TEMP\bin\t3tui.exe" "$env:RUNNER_TEMP\app.png" mesa\x64
+          Stop-Process $server
       - uses: actions/upload-artifact@v7
-        if: always() && runner.os != 'Linux'
+        if: always()
         with:
           name: app-${{ matrix.os }}
           path: ${{ runner.temp }}/app*.png

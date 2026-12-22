@@ -44,6 +44,8 @@ export interface Look {
 }
 
 export function lookOf(frame: Frame): Look {
+  // Has tui ask the terminal for its background, which the tint is made from.
+  frame.surfaceUsed = true
   const style = (input: StyleInput) => frame.styles.style(input)
   const tint = frame.tint
   const raised = tint ?? {}

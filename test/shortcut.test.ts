@@ -4,7 +4,8 @@ import { mkdtempSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
-import { execQuoted, icns, ico, isInstalled, linuxFiles, macFiles, macTerminal, windowsProfile } from "../src/shortcut.ts"
+import { windowDefaults, windowLaunch } from "../src/window.ts"
+import { execQuoted, icns, ico, isInstalled, linuxFiles, macFiles, windowsProfile } from "../src/shortcut.ts"
 
 const PNG = "89504e470d0a1a0a"
 const file = (files: ReturnType<typeof macFiles>, end: string) => String(files.find((item) => item.path.replaceAll("\\", "/").endsWith(end))?.data)
@@ -40,38 +41,50 @@ test("the Mac icon's parts add up", () => {
 test("a desktop entry keeps odd paths whole", () => {
   assert.equal(execQuoted("/home/me/bin/t3tui"), '"/home/me/bin/t3tui"')
   assert.equal(execQuoted("/a b/$x%/t3tui"), '"/a b/\\\\$x%%/t3tui"')
-  const entry = String(linuxFiles("/a b/t3tui", "/data")[0]?.data)
+  const entry = String(linuxFiles("/a b/t3tui", "/data", "")[0]?.data)
   assert.match(entry, /^Terminal=true$/m)
   assert.match(entry, /^Icon=\/data\/icons\/hicolor\/256x256\/apps\/t3tui\.png$/m)
+  const fast = String(linuxFiles("/a b/t3tui", "/data", "/usr/bin/alacritty")[0]?.data)
+  assert.match(fast, /^Exec="\/usr\/bin\/alacritty" --class t3tui --title T3TUI -e "\/a b\/t3tui"$/m)
+  assert.match(fast, /^Terminal=false$/m)
 })
 
-test("a Mac opens the terminal it was added from", () => {
-  assert.equal(macTerminal({ TERM_PROGRAM: "ghostty", TERM: "xterm-ghostty" }), "ghostty")
-  assert.equal(macTerminal({ TERM_PROGRAM: "iTerm.app" }), "iterm")
-  assert.equal(macTerminal({ TERM_PROGRAM: "WezTerm" }), "wezterm")
-  assert.equal(macTerminal({ TERM: "xterm-kitty" }), "kitty")
-  assert.equal(macTerminal({ TERM_PROGRAM: "Apple_Terminal", TERM: "xterm-256color" }), "terminal")
-  assert.equal(macTerminal({ TERM_PROGRAM: "tmux" }), "terminal")
-  const own = macFiles("/x/t3tui", "/Apps/T3TUI.app", "ghostty")
-  assert.match(file(own, "MacOS/T3TUI"), /open -na "\$app" --args -e/)
-  assert.match(file(own, "MacOS/T3TUI"), /exec open -a Terminal/)
+test("the Mac's app has its own window, or Terminal's without one", () => {
+  const own = macFiles("/x/t3tui", "/Apps/T3TUI.app", true, "/c/window.toml", "/home/me")
+  assert.match(file(own, "MacOS/T3TUI"), /exec "\$here\/alacritty"/)
+  assert.ok(!file(own, "Info.plist").includes("LSUIElement"))
+  assert.match(file(own, "launch.toml"), /^import = \["\/Apps\/T3TUI\.app\/Contents\/Resources\/defaults\.toml", "\/c\/window\.toml"\]$/m)
+  const plain = macFiles("/x/t3tui", "/Apps/T3TUI.app", false, "", "")
+  assert.match(file(plain, "MacOS/T3TUI"), /exec open -a Terminal/)
+  assert.match(file(plain, "Info.plist"), /LSUIElement/)
 })
 
 test("the Mac's scripts are valid shell, and run what they should", { skip: process.platform === "win32" }, () => {
   const folder = mkdtempSync(join(tmpdir(), "t3tui-app-it's "))
   const program = join(folder, "t3tui")
   writeFileSync(program, "#!/bin/sh\necho it ran\nexit 3\n", { mode: 0o755 })
-  for (const terminal of ["terminal", "ghostty", "iterm"]) {
-    for (const end of ["MacOS/T3TUI", "T3TUI.command"]) {
-      const script = file(macFiles(program, "/Apps/T3TUI.app", terminal), end)
-      const checked = spawnSync("sh", ["-n"], { input: script, encoding: "utf8" })
-      assert.equal(checked.status, 0, checked.stderr)
-    }
-  }
+  const plain = macFiles(program, "/Apps/T3TUI.app", false, "", "")
   const path = join(folder, "T3TUI.command")
-  writeFileSync(path, file(macFiles(program, "/Apps/T3TUI.app", "terminal"), "T3TUI.command"), { mode: 0o755 })
+  writeFileSync(path, file(plain, "T3TUI.command"), { mode: 0o755 })
   const ran = spawnSync(path, [], { input: "\n", encoding: "utf8", env: { ...process.env, TERM: "xterm" } })
   assert.match(ran.stdout, /it ran\n\nt3tui ended with 3/)
+
+  // A window that only runs what it is told to, after -e.
+  writeFileSync(join(folder, "alacritty"), '#!/bin/sh\necho "$1"\nshift 3\nexec "$@"\n', { mode: 0o755 })
+  const launcher = join(folder, "T3TUI")
+  writeFileSync(launcher, file(macFiles(program, "/Apps/T3TUI.app", true, "", ""), "MacOS/T3TUI"), { mode: 0o755 })
+  const shown = spawnSync(launcher, [], { encoding: "utf8", env: { ...process.env, SHELL: "/bin/bash" } })
+  assert.match(shown.stdout, /^--config-file\n(.*\n)*it ran\n$/)
+  assert.equal(shown.status, 3)
+})
+
+test("the window's settings keep Windows paths whole, and Windows' keys to itself", () => {
+  const launch = windowLaunch("C:\\a b\\defaults.toml", "C:\\c\\window.toml", "C:\\me", "C:\\a b\\t3tui.exe")
+  assert.match(launch, /^program = "C:\\\\a b\\\\t3tui\.exe"$/m)
+  assert.match(launch, /^import = \["C:\\\\a b\\\\defaults\.toml", "C:\\\\c\\\\window\.toml"\]$/m)
+  assert.match(windowDefaults("win32", "Cascadia Mono"), /^normal = \{ family = "Cascadia Mono" \}$/m)
+  assert.match(windowDefaults("win32", ""), /chars = "\\u001b\\r"/)
+  assert.ok(!windowDefaults("darwin", "").includes("powershell"))
 })
 
 test("the Windows Terminal profile starts t3tui with its icon", () => {

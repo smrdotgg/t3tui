@@ -112,6 +112,15 @@ main() {
   cp "$work/t3tui" "$dir/.t3tui.new"
   chmod 755 "$dir/.t3tui.new"
   mv -f "$dir/.t3tui.new" "$dir/t3tui"
+  if [ -d "$work/window" ]; then
+    # What draws the app's own window, for `t3tui app`.
+    share="${XDG_DATA_HOME:-$HOME/.local/share}/t3tui/window"
+    mkdir -p "$share"
+    for file in "$work/window"/*; do
+      cp "$file" "$share/.new"
+      mv -f "$share/.new" "$share/${file##*/}"
+    done
+  fi
   version="$("$dir/t3tui" --version)" || fail "installed to $dir/t3tui, but it does not run here."
   echo "Installed t3tui $version to $dir/t3tui"
   if [ "${T3TUI_NO_APP:-}" != 1 ]; then

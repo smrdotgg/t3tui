@@ -34,11 +34,18 @@
     Expand-Archive "$work\$name" -DestinationPath "$work\out"
     New-Item -ItemType Directory -Force -Path $dir | Out-Null
     $exe = Join-Path $dir "t3tui.exe"
-    # Windows will not replace a program that is running, but it will rename it.
-    Get-ChildItem $dir -Filter "t3tui.old-*.exe" | Remove-Item -Force -ErrorAction SilentlyContinue
-    if (Test-Path $exe) { Move-Item $exe (Join-Path $dir "t3tui.old-$([Guid]::NewGuid()).exe") }
-    Copy-Item "$work\out\t3tui.exe" $exe
-    Get-ChildItem $dir -Filter "t3tui.old-*.exe" | Remove-Item -Force -ErrorAction SilentlyContinue
+    # The folder "window" has what draws the app's own window. Versions before 0.5.0 have none.
+    $names = @("t3tui.exe") + @(Get-ChildItem "$work\out\window" -ErrorAction SilentlyContinue | ForEach-Object { "window\$($_.Name)" })
+    New-Item -ItemType Directory -Force -Path (Join-Path $dir "window") | Out-Null
+    foreach ($name in $names) {
+      $to = Join-Path $dir $name
+      # Windows will not replace a program that is running, but it will rename it.
+      if (Test-Path $to) { Move-Item $to "$to.old-$([Guid]::NewGuid())" }
+      Copy-Item "$work\out\$name" $to
+      Remove-Item "$to.old-*" -Force -ErrorAction SilentlyContinue
+    }
+    # As versions before 0.5.0 named them.
+    Remove-Item (Join-Path $dir "t3tui.old-*.exe") -Force -ErrorAction SilentlyContinue
   } finally {
     Remove-Item -Recurse -Force $work
   }

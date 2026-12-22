@@ -21,9 +21,9 @@ Windows, in PowerShell:
 irm https://github.com/smrdotgg/t3tui/releases/latest/download/install.ps1 | iex; t3tui
 ```
 
-It is one file, with nothing else to install: about 8 MB, or 90 MB on Windows, where it carries Node. `t3tui update` gets the newest version. The scripts check the download against the release's checksums, install to `~/.local/bin` or `%LOCALAPPDATA%\Programs\t3tui`, and add that folder to your PATH. [install.sh](install.sh) and [install.ps1](install.ps1) list the settings that change this.
+There is nothing else to install. t3tui itself is one file: about 8 MB, or 90 MB on Windows, where it carries Node. `t3tui update` gets the newest version. The scripts check the download against the release's checksums, install to `~/.local/bin` or `%LOCALAPPDATA%\Programs\t3tui`, and add that folder to your PATH. [install.sh](install.sh) and [install.ps1](install.ps1) list the settings that change this.
 
-The installer also adds **T3TUI** to the Start menu, or on a desktop system to your applications. It opens a terminal window with t3tui in it, so there is no terminal to open first.
+The installer also adds **T3TUI** to the Start menu, or on a desktop system to your applications. It opens t3tui in a window of its own, so there is no terminal to open first.
 
 ```sh
 t3tui app            # add it again, such as after removing it
@@ -31,7 +31,17 @@ t3tui app desktop    # put an icon on the desktop too
 t3tui app remove     # take it away, for good
 ```
 
-On Windows it opens in Windows Terminal where that is installed, and adds a T3TUI profile there. On a Mac it is in the Applications folder in your home folder, and opens in the terminal you ran `t3tui app` from, or in Terminal. On Linux your desktop chooses the terminal. In WSL, install t3tui on Windows itself to get the app.
+The window is [Alacritty](https://alacritty.org) with T3TUI's name and icon: one program of about 6 MB that draws on the graphics card, with no tabs or menus. Everything Alacritty can be [told to do](https://alacritty.org/config-alacritty.html) goes in `window.toml` in the config folder, `~/.config/t3tui` or `%APPDATA%\t3tui`. A larger font, for example:
+
+```toml
+[font]
+size = 14
+```
+
+- **Windows.** To pin it to the taskbar, right-click T3TUI in the Start menu, and not the open window. On a computer without OpenGL 3.3, such as some virtual machines, it opens in Windows Terminal, or in the console where that is missing.
+- **macOS.** The app is in the Applications folder in your home folder.
+- **Linux.** It opens in Alacritty if you have that, with your own settings, and otherwise in your desktop's terminal.
+- **WSL.** Install t3tui on Windows itself to get the app.
 
 ## Connect
 
@@ -144,7 +154,7 @@ This is an independent project, not made by the T3 Code team.
 
 ## Develop
 
-Built with [tui](https://tui-sdk.dev), and compiled to native code with [scriptc](https://github.com/vercel-labs/scriptc). On Windows it is packed with Node instead, by [scripts/sea.mjs](scripts/sea.mjs), which says why. Node 24 runs the source as it is.
+Built with [tui](https://tui-sdk.dev), and compiled to native code with [scriptc](https://github.com/vercel-labs/scriptc). On Windows it is packed with Node instead, by [scripts/sea.mjs](scripts/sea.mjs), which says why. [scripts/window.mjs](scripts/window.mjs) gathers what draws the app's window, and [its licenses](scripts/window-licenses.txt) come with it. Node 24 runs the source as it is.
 
 ```sh
 npm install

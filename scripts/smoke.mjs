@@ -1,4 +1,5 @@
 // Runs a built t3tui against a stand-in server: node scripts/smoke.mjs <binary>
+// or only the server, for scripts/try-app: node scripts/smoke.mjs --serve <port>
 // It pairs, lists threads, and with node-pty installed also draws and types in a real terminal.
 import assert from "node:assert/strict"
 import { spawn, spawnSync } from "node:child_process"
@@ -134,9 +135,13 @@ server.on("upgrade", (request, socket) => {
     }
   })
 })
-await new Promise((done) => server.listen(0, "127.0.0.1", done))
+const serve = process.argv[2] === "--serve"
+await new Promise((done) => server.listen(serve ? Number(process.argv[3]) : 0, "127.0.0.1", done))
+if (serve) {
+  await new Promise(() => {})
+}
 const base = `http://127.0.0.1:${server.address().port}`
-const env = { ...process.env, T3TUI_HOME: home }
+const env = { ...process.env, T3TUI_HOME: home, COLORTERM: "truecolor" }
 
 /** Puts an image on the clipboard, as a screenshot does, and says how a terminal then pastes it. */
 function copyImage() {
@@ -206,7 +211,14 @@ if (pty === null) {
   const paste = copyImage()
   const terminal = pty.spawn(binary, [], { name: "xterm-256color", cols: 110, rows: 30, env, cwd: process.cwd() })
   let output = ""
-  terminal.onData((data) => (output += data))
+  let asked = false
+  terminal.onData((data) => {
+    output += data
+    if (!asked && output.includes("\x1b]11;?")) {
+      asked = true
+      terminal.write("\x1b]11;rgb:0000/0000/0000\x1b\\")
+    }
+  })
   let exit = null
   terminal.onExit((event) => (exit = event.exitCode))
   const until = async (what, check) => {
@@ -223,6 +235,10 @@ if (pty === null) {
     }
   }
   await until("draws the thread", () => output.includes("Smoke signal") && output.includes("漢") && output.includes("Test Model"))
+  if (process.platform !== "win32") {
+    // Windows' console keeps the question to itself.
+    await until("tints what is raised", () => output.includes("48;2;20;20;20"))
+  }
   await type("hi thee")
   terminal.write("\x1b[D")
   await new Promise((done) => setTimeout(done, 200))

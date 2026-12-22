@@ -1,6 +1,7 @@
 import { spawn, spawnSync } from "node:child_process"
+import { readSync } from "node:fs"
 import { dirname } from "node:path"
-import { type Frame, runApp } from "tui"
+import { colorDepthOf, type Frame, runApp } from "tui"
 import { ApiError, messageOf, pair } from "./api.ts"
 import { App } from "./app.ts"
 import { type Config, configDir, findServer, loadConfig, rememberServer, saveConfig, type Server } from "./config.ts"
@@ -25,7 +26,7 @@ Usage
   t3tui servers             List saved servers
   t3tui forget <server>     Remove a saved server
   t3tui update              Install the newest version
-  t3tui app                 Add an app that opens t3tui in a terminal window
+  t3tui app                 Add an app that opens t3tui in a window of its own
   t3tui app desktop         The same, with an icon on the desktop
   t3tui app remove          Remove that app
 
@@ -38,6 +39,13 @@ Servers and their access tokens are saved in ${configDir()}
 
 function fail(message: string): never {
   process.stderr.write(`t3tui: ${message}\n`)
+  if (process.env.T3TUI_WINDOW === "1" && process.stdin.isTTY === true) {
+    // The app's window closes with t3tui.
+    process.stderr.write("\nPress enter to close.")
+    try {
+      readSync(0, new Uint8Array(1))
+    } catch {}
+  }
   process.exit(1)
 }
 
@@ -157,6 +165,8 @@ function open(config: Config, server: Server | null, mouse: boolean): void {
       draw(app, frame)
     },
     theme,
+    // Windows' terminals show every color, and do not say so.
+    colors: (process.env.NO_COLOR ?? "") === "" && (process.platform === "win32" || (process.env.WT_SESSION ?? "") !== "") ? "truecolor" : colorDepthOf(process.env),
     mouse: true,
     onFocusChange: (focused) => app.setFocused(focused),
   })

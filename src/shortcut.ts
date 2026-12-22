@@ -6,6 +6,7 @@ import { configDir } from "./config.ts"
 import { ICONS } from "./icon.ts"
 import { hasScreen } from "./open.ts"
 import { VERSION } from "./version.ts"
+import { windowDefaults, windowFont, windowLaunch } from "./window.ts"
 
 const NAME = "T3TUI"
 const ABOUT = "T3 Code in the terminal"
@@ -73,16 +74,17 @@ export function shellQuoted(value: string): string {
   return `'${value.replaceAll("'", "'\\''")}'`
 }
 
-export function linuxFiles(program: string, data: string): AppFile[] {
+/** `alacritty` is where that is installed, or "": then the desktop picks the terminal. */
+export function linuxFiles(program: string, data: string, alacritty: string): AppFile[] {
   const image = join(data, "icons", "hicolor", "256x256", "apps", "t3tui.png")
   const entry = [
     "[Desktop Entry]",
     "Type=Application",
     `Name=${NAME}`,
     `Comment=${ABOUT}`,
-    `Exec=${execQuoted(program)}`,
+    alacritty === "" ? `Exec=${execQuoted(program)}` : `Exec=${execQuoted(alacritty)} --class t3tui --title ${NAME} -e ${execQuoted(program)}`,
     `Icon=${image.replaceAll("\\", "\\\\")}`,
-    "Terminal=true",
+    ...(alacritty === "" ? ["Terminal=true"] : ["Terminal=false", "StartupWMClass=t3tui"]),
     "Categories=Development;",
     "Keywords=t3;agents;code;",
     "",
@@ -93,41 +95,23 @@ export function linuxFiles(program: string, data: string): AppFile[] {
   ]
 }
 
-/** How each terminal on a Mac is told to run a program in a new window. The rest open a file. */
-const MAC_TERMINALS: { id: string; app: string; open: string }[] = [
-  { id: "ghostty", app: "Ghostty", open: '-na "$app" --args -e' },
-  { id: "wezterm", app: "WezTerm", open: '-na "$app" --args start --' },
-  { id: "kitty", app: "kitty", open: '-na "$app" --args' },
-  { id: "alacritty", app: "Alacritty", open: '-na "$app" --args -e' },
-  { id: "iterm", app: "iTerm", open: "" },
-  { id: "terminal", app: "Terminal", open: "" },
-]
-
-/** The terminal this runs in, as MAC_TERMINALS names it. */
-export function macTerminal(env: { [name: string]: string | undefined }): string {
-  const program = (env["TERM_PROGRAM"] ?? "").toLowerCase()
-  const term = env["TERM"] ?? ""
-  if (program === "iterm.app") {
-    return "iterm"
-  }
-  return MAC_TERMINALS.find((item) => item.id === program || term === item.id || term === `xterm-${item.id}`)?.id ?? "terminal"
-}
-
-export function macFiles(program: string, app: string, terminal: string): AppFile[] {
-  const chosen = MAC_TERMINALS.find((item) => item.id === terminal)
-  const direct =
-    chosen === undefined || chosen.open === ""
-      ? ""
-      : `app=${shellQuoted(chosen.app)}
-if open -Ra "$app" 2>/dev/null; then
-  # A login shell, for the PATH and the SSH agent that its startup files set.
-  exec open ${chosen.open} "\${SHELL:-/bin/zsh}" -ilc "exec '$here/../Resources/T3TUI.command'"
-fi
+/**
+ * `window` says whether the app has a window of its own. The script then turns into that window, so
+ * the Dock has T3TUI and not a terminal. Without one, Terminal opens.
+ */
+export function macFiles(program: string, app: string, window: boolean, own: string, home: string): AppFile[] {
+  const inside = join(app, "Contents")
+  const launcher = window
+    ? `#!/bin/sh
+# Opens t3tui in a window of its own. Made by \`t3tui app\`.
+here="$(cd "$(dirname "$0")" && pwd)"
+# A login shell, for the PATH and the SSH agent that its startup files set.
+exec "$here/alacritty" --config-file "$here/../Resources/launch.toml" -e "\${SHELL:-/bin/zsh}" -ilc "exec "${shellQuoted(shellQuoted(program))}
 `
-  const launcher = `#!/bin/sh
+    : `#!/bin/sh
 # Opens t3tui in a terminal window. Made by \`t3tui app\`.
 here="$(cd "$(dirname "$0")" && pwd)"
-${direct}${chosen?.id === "iterm" ? 'open -a iTerm "$here/../Resources/T3TUI.command" 2>/dev/null && exit\n' : ""}exec open -a Terminal "$here/../Resources/T3TUI.command"
+exec open -a Terminal "$here/../Resources/T3TUI.command"
 `
   const command = `#!/bin/sh
 # Terminal starts out too small for the panels.
@@ -169,18 +153,30 @@ end run
   <key>CFBundleExecutable</key><string>T3TUI</string>
   <key>CFBundleIconFile</key><string>T3TUI</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
-  <key>LSUIElement</key><true/>
-  <key>LSArchitecturePriority</key><array><string>arm64</string><string>x86_64</string></array>
+  <key>NSHighResolutionCapable</key><true/>
+  <key>NSSupportsAutomaticGraphicsSwitching</key><true/>
+${window ? "" : "  <key>LSUIElement</key><true/>\n"}  <key>LSArchitecturePriority</key><array><string>arm64</string><string>x86_64</string></array>
 </dict>
 </plist>
 `
-  const inside = join(app, "Contents")
-  return [
+  const resources = join(inside, "Resources")
+  const files: AppFile[] = [
     { path: join(inside, "Info.plist"), data: plist, runs: false },
     { path: join(inside, "MacOS", "T3TUI"), data: launcher, runs: true },
-    { path: join(inside, "Resources", "T3TUI.command"), data: command, runs: true },
-    { path: join(inside, "Resources", "close.applescript"), data: close, runs: false },
-    { path: join(inside, "Resources", "T3TUI.icns"), data: icns(), runs: false },
+    { path: join(resources, "T3TUI.icns"), data: icns(), runs: false },
+  ]
+  if (window) {
+    const defaults = join(resources, "defaults.toml")
+    return [
+      ...files,
+      { path: defaults, data: windowDefaults("darwin", ""), runs: false },
+      { path: join(resources, "launch.toml"), data: windowLaunch(defaults, own, home, program), runs: false },
+    ]
+  }
+  return [
+    ...files,
+    { path: join(resources, "T3TUI.command"), data: command, runs: true },
+    { path: join(resources, "close.applescript"), data: close, runs: false },
   ]
 }
 
@@ -195,7 +191,7 @@ $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"
 try {
   $shell = New-Object -ComObject WScript.Shell
-  $terminal = (Get-Command wt.exe -ErrorAction SilentlyContinue | Select-Object -First 1).Source
+  $terminal = if (-not $env:T3TUI_WINDOW_EXE) { (Get-Command wt.exe -ErrorAction SilentlyContinue | Select-Object -First 1).Source }
   foreach ($folder in $env:T3TUI_FOLDERS -split ",") {
     $path = Join-Path ([Environment]::GetFolderPath($folder)) "T3TUI.lnk"
     if ($env:T3TUI_REMOVE -eq "1") {
@@ -203,7 +199,10 @@ try {
       continue
     }
     $link = $shell.CreateShortcut($path)
-    if ($terminal) {
+    if ($env:T3TUI_WINDOW_EXE) {
+      $link.TargetPath = $env:T3TUI_WINDOW_EXE
+      $link.Arguments = '--config-file "' + $env:T3TUI_LAUNCH + '"'
+    } elseif ($terminal) {
       $link.TargetPath = $terminal
       $link.Arguments = '-w new new-tab -p T3TUI --title T3TUI "' + $env:T3TUI_PROGRAM.Replace(";", "\\;") + '"'
     } else {
@@ -220,11 +219,14 @@ try {
 }
 `
 
-function shortcuts(folders: string, program: string, image: string, remove: boolean): void {
+/** `window` is the program that draws t3tui's own window, or "" to use the system's terminal. */
+function shortcuts(folders: string, program: string, image: string, window: string, remove: boolean): void {
   // Set here and inherited, so no path is ever read as a script.
   process.env.T3TUI_FOLDERS = folders
   process.env.T3TUI_PROGRAM = program
   process.env.T3TUI_ICON = image
+  process.env.T3TUI_WINDOW_EXE = window
+  process.env.T3TUI_LAUNCH = windowsLaunch(program)
   process.env.T3TUI_REMOVE = remove ? "1" : ""
   const done = spawnSync("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-EncodedCommand", Buffer.from(SHORTCUTS, "utf16le").toString("base64")], { encoding: "utf8", windowsHide: true })
   if (done.status !== 0) {
@@ -262,7 +264,7 @@ function desktop(): string {
   return join(homedir(), "Desktop")
 }
 
-/** What the last `t3tui app` chose: "off", or the terminal a Mac opens. Kept by itself, since a t3tui that runs writes its config over any change. */
+/** What the last `t3tui app` chose: "on" or "off". Kept by itself, since a t3tui that runs writes its config over any change. */
 function choiceFile(): string {
   return join(configDir(), "app")
 }
@@ -288,31 +290,75 @@ function windowsFragment(): string {
   return join(local(), "Microsoft", "Windows Terminal", "Fragments", "t3tui", "t3tui.json")
 }
 
-function add(program: string, terminal: string, onDesktop: boolean): void {
+/** Where the installer puts the program that draws the window. */
+function windowFolder(program: string): string {
+  return process.platform === "win32" ? join(dirname(program), "window") : join(dataHome(), "t3tui", "window")
+}
+
+function windowsLaunch(program: string): string {
+  return join(windowFolder(program), "launch.toml")
+}
+
+function ownSettings(): string {
+  return join(configDir(), "window.toml")
+}
+
+/** Writes the settings of the window on Windows, and opens it out of sight once. Returns its program, or "" where it does not work: it needs OpenGL. */
+function windowsWindow(program: string): string {
+  const folder = windowFolder(program)
+  const window = join(folder, "t3tui-window.exe")
+  if (!existsSync(window)) {
+    return ""
+  }
+  const defaults = join(folder, "defaults.toml")
+  const launch = windowsLaunch(program)
+  write([
+    { path: defaults, data: windowDefaults("win32", windowFont()), runs: false },
+    { path: launch, data: windowLaunch(defaults, ownSettings(), homedir(), program), runs: false },
+  ])
+  const tried = spawnSync(window, ["--config-file", launch, "-o", "window.position={x=-32000,y=-32000}", "-e", program, "--version"], { timeout: 20_000, stdio: "ignore", windowsHide: true })
+  return tried.status === 0 ? window : ""
+}
+
+/** Adds the app, and returns what it opens in when that is not its own window. */
+function add(program: string, onDesktop: boolean): string {
   if (process.platform === "win32") {
     const image = windowsIcon(program)
-    write([
-      { path: image, data: ico(), runs: false },
-      { path: windowsFragment(), data: windowsProfile(program, image), runs: false },
-    ])
-    shortcuts(onDesktop ? "Programs,Desktop" : "Programs", program, image, false)
-  } else if (process.platform === "darwin") {
-    write(macFiles(program, macApp(), terminal))
+    const window = windowsWindow(program)
+    write([{ path: image, data: ico(), runs: false }])
+    if (window === "") {
+      write([{ path: windowsFragment(), data: windowsProfile(program, image), runs: false }])
+    } else {
+      rmSync(dirname(windowsFragment()), { recursive: true, force: true })
+    }
+    shortcuts(onDesktop ? "Programs,Desktop" : "Programs", program, image, window, false)
+    return window === "" ? "Windows' own terminal" : ""
+  }
+  if (process.platform === "darwin") {
+    const window = join(windowFolder(program), "alacritty")
+    const has = existsSync(window)
+    rmSync(macApp(), { recursive: true, force: true })
+    write(macFiles(program, macApp(), has, ownSettings(), homedir()))
+    if (has) {
+      write([{ path: join(macApp(), "Contents", "MacOS", "alacritty"), data: readFileSync(window), runs: true }])
+    }
     const link = join(desktop(), `${NAME}.app`)
     if (onDesktop && !existsSync(link)) {
       symlinkSync(macApp(), link)
     }
-  } else {
-    const files = linuxFiles(program, dataHome())
-    write(files)
-    const entry = files[0]
-    if (onDesktop && entry) {
-      const path = join(desktop(), "t3tui.desktop")
-      write([{ path, data: entry.data, runs: true }])
-      // GNOME starts an icon on the desktop only once it is trusted.
-      spawnSync("gio", ["set", path, "metadata::trusted", "true"], { stdio: "ignore" })
-    }
+    return has ? "" : "Terminal"
   }
+  const alacritty = (spawnSync("sh", ["-c", "command -v alacritty"], { encoding: "utf8" }).stdout ?? "").trim()
+  const files = linuxFiles(program, dataHome(), alacritty)
+  write(files)
+  const entry = files[0]
+  if (onDesktop && entry) {
+    const path = join(desktop(), "t3tui.desktop")
+    write([{ path, data: entry.data, runs: true }])
+    // GNOME starts an icon on the desktop only once it is trusted.
+    spawnSync("gio", ["set", path, "metadata::trusted", "true"], { stdio: "ignore" })
+  }
+  return alacritty === "" ? "your desktop's terminal" : "Alacritty"
 }
 
 function where(): string {
@@ -321,11 +367,9 @@ function where(): string {
 
 /** Adds t3tui to the system's applications. `program` is this t3tui. Returns what to tell the person. */
 export function addApp(program: string, onDesktop: boolean): string {
-  const terminal = process.platform === "darwin" ? macTerminal({ TERM_PROGRAM: process.env.TERM_PROGRAM, TERM: process.env.TERM }) : "on"
-  add(program, terminal, onDesktop)
-  choose(terminal)
-  const opens = process.platform === "darwin" ? ` It opens in ${MAC_TERMINALS.find((item) => item.id === terminal)?.app ?? "Terminal"}.` : ""
-  return `Added ${NAME} to ${where()}${onDesktop ? " and to the desktop" : ""}.${opens}`
+  const opens = add(program, onDesktop)
+  choose("on")
+  return `Added ${NAME} to ${where()}${onDesktop ? " and to the desktop" : ""}.${opens === "" ? "" : ` It opens in ${opens}.`}`
 }
 
 /** After an install or an update: brings the app up to date, or adds it the first time. Leaves a removed one alone. */
@@ -337,20 +381,20 @@ export function refreshApp(program: string): string {
   if (before === "") {
     return `${addApp(program, false)} Remove it with t3tui app remove.`
   }
-  add(program, before, false)
+  add(program, false)
   return ""
 }
 
 export function removeApp(program: string): string {
   if (process.platform === "win32") {
-    shortcuts("Programs,Desktop", program, "", true)
+    shortcuts("Programs,Desktop", program, "", "", true)
     rmSync(dirname(windowsFragment()), { recursive: true, force: true })
     rmSync(windowsIcon(program), { force: true })
   } else if (process.platform === "darwin") {
     rmSync(join(desktop(), `${NAME}.app`), { force: true })
     rmSync(macApp(), { recursive: true, force: true })
   } else {
-    for (const file of linuxFiles(program, dataHome())) {
+    for (const file of linuxFiles(program, dataHome(), "")) {
       rmSync(file.path, { force: true })
     }
     rmSync(join(desktop(), "t3tui.desktop"), { force: true })
