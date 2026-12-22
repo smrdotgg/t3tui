@@ -24,7 +24,8 @@ let usage = null
 /** What was typed in the terminal, and how its shell answers. */
 let typed = ""
 let shell = () => {}
-const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64")
+/** Orange all over. */
+const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAAEElEQVR42mP438AARwzEcQB+ohfxtaDPigAAAABJRU5ErkJggg==", "base64")
 
 function frame(text) {
   const body = Buffer.from(text)
@@ -301,8 +302,9 @@ if (pty === null) {
   const pasted = Date.now()
   await until("reads the clipboard", () => output.includes("image.png"), 45)
   console.log(`    the clipboard took ${Date.now() - pasted} ms`)
-  // Its colors come from its own pixels, so this also takes the image apart.
-  await until("shows the image's colors", () => output.split("■").length > 5)
+  // Its colors come from its own pixels, so this also takes the image apart. The boxes alone say
+  // nothing: there are gray ones until it is read, if that takes long enough to see them.
+  await until("shows the image's colors", () => output.includes("38;2;255;128;0") && output.includes("■"))
   await type("\r")
   await until("sends the image", () => sent.some((command) => command.attachments?.length === 1))
   const last = sent.find((command) => command.attachments?.length === 1)
