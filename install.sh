@@ -5,6 +5,7 @@
 # T3TUI_VERSION         a version to install, such as 0.1.0 (default: the newest)
 # T3TUI_INSTALL         the folder to install to (default: ~/.local/bin)
 # T3TUI_NO_MODIFY_PATH  set to 1 to leave your shell's startup file alone
+# T3TUI_NO_APP          set to 1 to not add T3TUI to your applications
 set -eu
 
 fail() {
@@ -113,6 +114,10 @@ main() {
   mv -f "$dir/.t3tui.new" "$dir/t3tui"
   version="$("$dir/t3tui" --version)" || fail "installed to $dir/t3tui, but it does not run here."
   echo "Installed t3tui $version to $dir/t3tui"
+  if [ "${T3TUI_NO_APP:-}" != 1 ]; then
+    # Versions before 0.5.0 do not have it.
+    "$dir/t3tui" app refresh 2>/dev/null || true
+  fi
   add_to_path
 }
 

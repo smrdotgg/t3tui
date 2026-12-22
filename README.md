@@ -23,6 +23,16 @@ irm https://github.com/smrdotgg/t3tui/releases/latest/download/install.ps1 | iex
 
 It is one file, with nothing else to install: about 8 MB, or 90 MB on Windows, where it carries Node. `t3tui update` gets the newest version. The scripts check the download against the release's checksums, install to `~/.local/bin` or `%LOCALAPPDATA%\Programs\t3tui`, and add that folder to your PATH. [install.sh](install.sh) and [install.ps1](install.ps1) list the settings that change this.
 
+The installer also adds **T3TUI** to the Start menu, or on a desktop system to your applications. It opens a terminal window with t3tui in it, so there is no terminal to open first.
+
+```sh
+t3tui app            # add it again, such as after removing it
+t3tui app desktop    # put an icon on the desktop too
+t3tui app remove     # take it away, for good
+```
+
+On Windows it opens in Windows Terminal where that is installed, and adds a T3TUI profile there. On a Mac it is in the Applications folder in your home folder, and opens in the terminal you ran `t3tui app` from, or in Terminal. On Linux your desktop chooses the terminal. In WSL, install t3tui on Windows itself to get the app.
+
 ## Connect
 
 **Over SSH.** If you can `ssh` to the machine, this is all it takes:

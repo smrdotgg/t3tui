@@ -106,6 +106,7 @@ jobs:
     env:
       T3TUI_BASE_URL: http://127.0.0.1:8123
       T3TUI_NO_MODIFY_PATH: "1"
+      T3TUI_NO_APP: "1"
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -143,6 +144,20 @@ jobs:
           $code = $LASTEXITCODE
           Stop-Process $server
           exit $code
+      - name: Open it as an app
+        if: runner.os != 'Windows'
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then sudo apt-get install -y desktop-file-utils >/dev/null; fi
+          sh scripts/try-app.sh "$RUNNER_TEMP/bin/t3tui" "$RUNNER_TEMP/app.png"
+      - name: Open it as an app
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: scripts/try-app.ps1 "$env:RUNNER_TEMP\bin\t3tui.exe" "$env:RUNNER_TEMP\app.png"
+      - uses: actions/upload-artifact@v7
+        if: always() && runner.os != 'Linux'
+        with:
+          name: app-${{ matrix.os }}
+          path: ${{ runner.temp }}/app*.png
 
   publish:
     if: github.ref_type == 'tag'

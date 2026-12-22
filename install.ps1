@@ -4,6 +4,7 @@
 # $env:T3TUI_VERSION         a version to install, such as 0.1.0 (default: the newest)
 # $env:T3TUI_INSTALL         the folder to install to (default: %LOCALAPPDATA%\Programs\t3tui)
 # $env:T3TUI_NO_MODIFY_PATH  set to 1 to leave your PATH alone
+# $env:T3TUI_NO_APP          set to 1 to not add T3TUI to the Start menu
 & {
   $ErrorActionPreference = "Stop"
   $ProgressPreference = "SilentlyContinue"
@@ -45,6 +46,14 @@
   $version = & $exe --version
   if ($LASTEXITCODE -ne 0) { throw "Installed to $exe, but it does not run here." }
   Write-Host "Installed t3tui $version to $exe"
+
+  if ($env:T3TUI_NO_APP -ne "1") {
+    # Versions before 0.5.0 do not have it, and say so where nobody needs to hear it.
+    $ErrorActionPreference = "Continue"
+    & $exe app refresh 2>$null | Write-Host
+    $ErrorActionPreference = "Stop"
+    $global:LASTEXITCODE = 0
+  }
 
   if ($env:T3TUI_NO_MODIFY_PATH -ne "1") {
     # Read and written unexpanded, so entries such as %USERPROFILE%\bin stay as they are.

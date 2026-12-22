@@ -9,6 +9,7 @@ import { parsePairing } from "./link.ts"
 import { SPIN_MS, theme } from "./look.ts"
 import { isLoopback, pairOverSsh, pairThroughTunnel } from "./remote.ts"
 import { Session } from "./session.ts"
+import { addApp, isInstalled, refreshApp, removeApp } from "./shortcut.ts"
 import { REPO, VERSION } from "./version.ts"
 import { draw } from "./view.ts"
 
@@ -24,6 +25,9 @@ Usage
   t3tui servers             List saved servers
   t3tui forget <server>     Remove a saved server
   t3tui update              Install the newest version
+  t3tui app                 Add an app that opens t3tui in a terminal window
+  t3tui app desktop         The same, with an icon on the desktop
+  t3tui app remove          Remove that app
 
 Options
   --no-mouse                Leave the mouse to the terminal
@@ -47,6 +51,26 @@ function update(): never {
       ? spawnSync("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", `irm ${base}/install.ps1 | iex`], { stdio: "inherit" })
       : spawnSync("sh", ["-c", `curl -fsSL ${base}/install.sh | sh`], { stdio: "inherit" })
   process.exit(done.status ?? 1)
+}
+
+function desktopApp(what: string): void {
+  const program = process.execPath
+  if (!isInstalled(program)) {
+    fail("Only an installed t3tui can be added as an app.")
+  }
+  if (what === "remove") {
+    process.stdout.write(`${removeApp(program)}\n`)
+  } else if (what === "refresh") {
+    // For the installers, which run it after every update.
+    const said = refreshApp(program)
+    if (said !== "") {
+      process.stdout.write(`${said}\n`)
+    }
+  } else if (what === "" || what === "desktop") {
+    process.stdout.write(`${addApp(program, what === "desktop")}\n`)
+  } else {
+    fail(`"${what}" is not something t3tui app does. See t3tui --help.`)
+  }
 }
 
 const STATES: { [key: string]: string } = {
@@ -182,6 +206,10 @@ async function main(): Promise<void> {
   const command = words[0] ?? ""
   if (command === "update") {
     update()
+  }
+  if (command === "app") {
+    desktopApp(words[1] ?? "")
+    return
   }
   if (command === "servers") {
     for (const server of config.servers) {
