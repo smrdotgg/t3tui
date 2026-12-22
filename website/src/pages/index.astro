@@ -86,7 +86,6 @@ const commands = [
             video.controls = true
           } else {
             video.play().catch(() => (video.controls = true))
-            video.addEventListener("click", () => (video.paused ? video.play() : video.pause()))
           }
         }
       }
