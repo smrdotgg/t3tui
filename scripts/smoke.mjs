@@ -275,6 +275,13 @@ if (pty === null) {
   await new Promise((done) => setTimeout(done, 300))
   console.log("ok  selects in the thread, and opens the menu of the right button")
 
+  // The button that hides the sidebar, at the right end of its first row.
+  output = ""
+  await point(35, 32, 1, "M")
+  await until("says what a button does", () => output.includes("Hide the sidebar"))
+  await point(35, 60, 10, "M")
+  console.log("ok  says what the button under the mouse does")
+
   // Drags over "old", in the composer's own cells, and types over it.
   await type("an old bug")
   const mouse = async (code, column, end) => {

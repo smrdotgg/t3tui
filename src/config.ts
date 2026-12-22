@@ -31,6 +31,10 @@ export interface Config {
   aside: boolean
   /** Whether the agent's steps between two messages are one row. */
   fold: boolean
+  /** Whether chosen text has its buttons above it. */
+  popup: boolean
+  /** Whether a button says what it does, and its shortcut, where the mouse rests on it. */
+  tips: boolean
   /** The editor that opened a folder last. */
   editor: string
   /** The sidebar's folded sections that were left open. */
@@ -85,6 +89,8 @@ export function loadConfig(): Config {
     sidebarColumns: num(raw, "sidebarColumns") || SIDEBAR,
     aside: get(raw, "aside") !== false,
     fold: get(raw, "fold") !== false,
+    popup: get(raw, "popup") !== false,
+    tips: get(raw, "tips") !== false,
     editor: str(raw, "editor"),
     open,
     usage: str(raw, "usage"),

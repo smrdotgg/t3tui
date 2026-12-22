@@ -1,17 +1,18 @@
-import { type Frame, text, widthOf } from "tui"
+import { drawBox, fill, type Frame, text, widthOf } from "tui"
 import type { App, Hit } from "./app.ts"
 import type { Tone } from "./aside.ts"
 import { type Look, SPIN_MS, SPINNER } from "./look.ts"
+import { cut } from "./transcript.ts"
 
 /** Makes a place press something. Places of one `group` light up together under the mouse. `text` is on what a drag chooses. */
-export function hit(app: App, x: number, y: number, columns: number, rows: number, run: () => void, group = "", on: { text?: boolean; link?: string; within?: string } = {}): void {
-  const place: Hit = { x, y, columns, rows, run, group, shows: true, text: on.text === true, link: on.link ?? "", within: on.within ?? "" }
+export function hit(app: App, x: number, y: number, columns: number, rows: number, run: () => void, group = "", on: { text?: boolean; link?: string; within?: string; tip?: string; keys?: string } = {}): void {
+  const place: Hit = { x, y, columns, rows, run, group, shows: true, text: on.text === true, link: on.link ?? "", within: on.within ?? "", tip: on.tip ?? "", keys: on.keys ?? "" }
   app.hits.push(place)
 }
 
 /** Takes the presses on what is not a button: the inside of a box, or what is behind one. */
 export function cover(app: App, x: number, y: number, columns: number, rows: number, run: () => void): void {
-  const place: Hit = { x, y, columns, rows, run, group: "", shows: false, text: false, link: "", within: "" }
+  const place: Hit = { x, y, columns, rows, run, group: "", shows: false, text: false, link: "", within: "", tip: "", keys: "" }
   app.hits.push(place)
 }
 
@@ -83,6 +84,29 @@ export function drawOver(app: App, frame: Frame): void {
       }
     }
   }
+}
+
+/** Says what the button does that the mouse rests on, with its shortcut. */
+export function drawTip(app: App, look: Look): void {
+  const tip = app.tip
+  const place = tip === null ? null : app.hitAt(tip.x, tip.y)
+  if (tip === null || place === null || place.tip === "" || app.over !== tip.over) {
+    return
+  }
+  const frame = look.frame
+  const { columns, rows } = frame.rect
+  const keys = place.keys === "" ? 0 : widthOf(place.keys) + 3
+  const label = cut(place.tip, Math.max(8, Math.min(64, columns - 6) - keys))
+  const width = widthOf(label) + keys + 4
+  const x = Math.max(0, Math.min(columns - width, tip.x + 1))
+  // What is chosen stays in sight below its buttons.
+  const above = tip.y >= 3 && (tip.y + 4 > rows || place.group.startsWith("popup:"))
+  const y = above ? tip.y - 3 : tip.y + 1
+  const area = { x, y, columns: width, rows: 3 }
+  fill(frame.cells, area, look.plain)
+  drawBox(frame.cells, area, { border: "rounded", style: look.dim })
+  const next = text(frame, x + 2, y + 1, label, look.plain)
+  text(frame, next + 3, y + 1, place.keys, look.accent)
 }
 
 // How tui keeps a style: traits as bits, a color as its number, and a pair of colors in the id itself.

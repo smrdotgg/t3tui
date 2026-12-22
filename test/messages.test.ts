@@ -3,6 +3,7 @@ import { mkdtempSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
+import { loadConfig } from "../src/config.ts"
 import { seamsOf, wordAt } from "../src/pick.ts"
 import { at, item, mouse, snapshot, start, tick } from "./demo.ts"
 
@@ -240,4 +241,57 @@ test("the agent's text is chosen the same way, also while it is written, and cod
     drag(t, [code[0] - 2, code[1]], [end[0] + 4, end[1]])
     assert.equal(t.app.pickedText(), "if (port) {\n  listen(port)\n}\n\nPORT alone")
   }
+})
+
+test("chosen text has buttons above it, which quote and copy it", () => {
+  const t = open()
+  const choose = () => {
+    const [x, y] = find(t, "reads PORT")
+    mouse(t, 0, x, y)
+    mouse(t, 32, x + 9, y)
+    t.screen.settle()
+    return [x, y] as const
+  }
+  const [x, y] = choose()
+  const above = () => (t.screen.screen()[y - 1] ?? "").slice(x).trimEnd()
+  // Not in the way of the drag.
+  assert.equal(above(), "")
+  mouse(t, 0, x + 9, y, true)
+  t.screen.settle()
+  assert.equal(above(), " quote  copy")
+  click(t, x + 9, y - 1)
+  assert.deepEqual(t.log.copied, ["reads PORT"])
+  assert.equal(above(), "")
+  choose()
+  mouse(t, 0, x + 9, y, true)
+  t.screen.settle()
+  click(t, x + 2, y - 1)
+  assert.match(t.app.text(), /^> reads PORT\n/)
+  assert.equal(t.app.pickedText(), "")
+})
+
+test("the settings turn the buttons above chosen text off, and stay open", () => {
+  const t = open()
+  t.app.pickSettings()
+  t.screen.settle()
+  assert.match(t.text(), /Quote and copy buttons above selected text +On/)
+  t.screen.press("enter")
+  t.screen.settle()
+  assert.match(t.text(), /Quote and copy buttons above selected text +Off/)
+  assert.equal(loadConfig().popup, false)
+  t.screen.press("escape")
+  t.screen.settle()
+  const [x, y] = find(t, "reads PORT")
+  drag(t, [x, y], [x + 9, y])
+  assert.equal(t.app.pickedText(), "reads PORT")
+  assert.equal((t.screen.screen()[y - 1] ?? "").trim(), "")
+})
+
+test("the menu copies what is selected when it is clicked", () => {
+  const t = open()
+  const [x, y] = find(t, "reads PORT")
+  drag(t, [x, y], [x + 9, y])
+  click(t, x + 2, y, 2)
+  press(t, "Copy selection")
+  assert.deepEqual(t.log.copied, ["reads PORT"])
 })

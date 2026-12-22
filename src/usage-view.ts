@@ -785,5 +785,5 @@ export function drawUsageButton(app: App, look: Look, rect: Rect): void {
       text(frame, at, rect.y, "━".repeat(Math.round((glance.used / 100) * bar)), style)
     }
   }
-  hit(app, rect.x, rect.y, rect.columns, 1, () => app.usage.show())
+  hit(app, rect.x, rect.y, rect.columns, 1, () => app.usage.show(), "", { tip: "What it cost, and how much of each limit is left", keys: "alt+s" })
 }

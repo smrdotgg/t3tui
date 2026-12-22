@@ -103,7 +103,7 @@ export function drawTerminal(app: App, look: Look, rect: Rect): void {
   const rows = app.aside.ownTerminals()
   const back = "ctrl+t back"
   const edge = right - widthOf(back) - 2
-  hit(app, edge + 2, rect.y, widthOf(back), 1, () => app.hideTerminal())
+  hit(app, edge + 2, rect.y, widthOf(back), 1, () => app.hideTerminal(), "", { tip: "Back to the thread", keys: "ctrl+t" })
   text(frame, edge + 2, rect.y, back, look.dim)
   let at = x
   const tabs: TerminalRow[] = rows.length > 0 ? rows : [{ threadId: terminal.threadId, id: terminal.id, label: "Terminal", busy: false, ended: false, exitCode: 0 }]
@@ -119,7 +119,7 @@ export function drawTerminal(app: App, look: Look, rect: Rect): void {
     hit(app, at, rect.y, next - at, 1, () => app.openTerminal(row.id))
     if (on) {
       const close = text(frame, next, rect.y, "× ", look.chosenDim)
-      hit(app, next, rect.y, close - next, 1, () => app.closeTerminal(row.id))
+      hit(app, next, rect.y, close - next, 1, () => app.closeTerminal(row.id), "", { tip: "Close this terminal" })
       at = close + 1
     } else {
       at = next + 1
@@ -127,7 +127,7 @@ export function drawTerminal(app: App, look: Look, rect: Rect): void {
   }
   if (at + 3 < edge) {
     text(frame, at, rect.y, " + ", look.accent)
-    hit(app, at, rect.y, 3, 1, () => app.newTerminal())
+    hit(app, at, rect.y, 3, 1, () => app.newTerminal(), "", { tip: "New terminal", keys: "alt+n" })
   }
 
   TerminalField.Root(

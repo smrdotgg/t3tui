@@ -151,6 +151,8 @@ if (scene === "approve") {
     mouse(t, 2, x + 14, y)
     t.screen.press("down")
   }
+} else if (scene === "settings") {
+  t.app.pickSettings()
 } else if (scene === "thread-menu") {
   const lines = t.screen.screen()
   const y = lines.findIndex((line) => line.includes("Why does CI"))
@@ -172,6 +174,8 @@ if (over !== "") {
   const lines = t.screen.screen()
   const y = lines.findIndex((line) => line.includes(over))
   mouse(t, 35, (lines[y] ?? "").indexOf(over), y)
+  // Long enough for it to say what it does.
+  await tick(700)
   t.screen.settle()
 }
 

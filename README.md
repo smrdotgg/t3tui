@@ -93,14 +93,14 @@ Type and press enter. Everything else is in the palette, on `ctrl+k`.
 
 `@` mentions a file, `/` lists commands, and `$` lists skills. `?` in an empty message shows every key. The mouse works too.
 
-**Select and copy.** Drag over any text, in the thread or in the message you are writing. Two clicks take a word, and three a line. `ctrl+c` copies it, without the line breaks that only the window made. Below each message you sent are `copy`, `quote`, and `reuse`, which puts it in the message box to change and send again. The right button has those for everything in the thread, and more: a command's output, a file's diff, a link's address, or a new thread forked from one of the agent's replies. To select the terminal's own way, hold shift, or start with `--no-mouse`.
+**Select and copy.** Drag over any text, in the thread or in the message you are writing. Two clicks take a word, and three a line. Two buttons come up above what you selected: `quote` puts it in your message, and `copy` copies it, as `ctrl+c` does, without the line breaks that only the window made. Below each message you sent are `copy`, `quote`, and `reuse`, which puts it in the message box to change and send again. The right button has those for everything in the thread, and more: a command's output, a file's diff, a link's address, or a new thread forked from one of the agent's replies. To select the terminal's own way, hold shift, or start with `--no-mouse`.
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="docs/menu-light.svg">
   <img alt="Selected text in a sent message, and the menu of the right button beside it" src="docs/menu.svg">
 </picture>
 
-**Tool calls.** What the agent does between two messages folds into one line, such as `Ran 6 commands, changed 3 files`. Click it to see each call, and a call to see its output. While the agent works, the line says what it is doing now. To always see every call, pick `Always show every tool call` from the palette.
+**Tool calls.** What the agent does between two messages folds into one line, such as `Ran 6 commands, changed 3 files`. Click it to see each call, and a call to see its output. While the agent works, the line says what it is doing now. To always see every call, turn folding off in the settings.
 
 **Images.** Paste one with `ctrl+v`. Before its name are five boxes in colors taken from the image, as a small preview. Click the name to open the image, and `×` to take it off the message. Images in messages already sent open on a click too. WebP images show without the boxes.
 
@@ -108,6 +108,10 @@ Type and press enter. Everything else is in the palette, on `ctrl+k`.
   <source media="(prefers-color-scheme: light)" srcset="docs/image-light.svg">
   <img alt="An image in a sent message: five boxes in its colors, and its name" src="docs/image.svg">
 </picture>
+
+**Descriptions.** Rest the mouse on a button for a moment, and a small balloon says what it does and which shortcut does the same.
+
+**Settings.** `/settings`, or Settings in the palette, turns off what you do not want: the buttons above selected text, the balloons, folding, the sidebar, and the panel at the right.
 
 Links open on a click, in messages and in terminals. A web address opens in your browser, one on the server's own `localhost` goes through SSH, and a file opens in your editor at its line.
 

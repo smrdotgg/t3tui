@@ -3,6 +3,7 @@ import { mkdtempSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
+import { TIP_MS } from "../src/app.ts"
 import { loadConfig } from "../src/config.ts"
 import { type Obj, str } from "../src/json.ts"
 import { snoozes, wakesIn } from "../src/snooze.ts"
@@ -246,4 +247,50 @@ test("the panel at the right has a button too, which leaves the keys with the me
   assert.ok(small.app.aside.focus && small.text().includes("New side chat"))
   click(small, 45, 20)
   assert.ok(!small.app.aside.focus && !small.text().includes("New side chat"))
+})
+
+test("a button says what it does and its shortcut once the mouse rests on it", (context) => {
+  context.mock.timers.enable({ apis: ["setTimeout"] })
+  const t = start(110, 32, { threads: threads() })
+  const [x, y] = find(t, "«")
+  const rest = (ms: number) => {
+    context.mock.timers.tick(ms)
+    t.screen.settle()
+  }
+  move(t, x, y)
+  rest(TIP_MS - 1)
+  assert.doesNotMatch(t.text(), /Hide the sidebar/)
+  rest(1)
+  assert.match(t.text(), /│ Hide the sidebar {3}ctrl\+b │/)
+  // It stays while the mouse is on the button, and goes with it.
+  move(t, x + 1, y)
+  assert.match(t.text(), /Hide the sidebar/)
+  move(t, x - 20, y + 9)
+  assert.doesNotMatch(t.text(), /Hide the sidebar/)
+  // A key sends it away, until the mouse comes back.
+  move(t, x, y)
+  rest(TIP_MS)
+  t.screen.type("a")
+  t.screen.settle()
+  assert.doesNotMatch(t.text(), /Hide the sidebar/)
+  move(t, x + 1, y)
+  rest(TIP_MS)
+  assert.doesNotMatch(t.text(), /Hide the sidebar/)
+  // A press before its time is up leaves none behind.
+  move(t, x - 20, y + 9)
+  move(t, x, y)
+  click(t, x, y)
+  rest(TIP_MS)
+  assert.doesNotMatch(t.text(), /the sidebar/)
+  assert.equal(t.app.sidebarShown, false)
+})
+
+test("buttons keep quiet when their descriptions are turned off", (context) => {
+  context.mock.timers.enable({ apis: ["setTimeout"] })
+  const t = start(110, 32, { threads: threads(), config: { tips: false } })
+  const [x, y] = find(t, "«")
+  move(t, x, y)
+  context.mock.timers.tick(TIP_MS)
+  t.screen.settle()
+  assert.doesNotMatch(t.text(), /Hide the sidebar/)
 })

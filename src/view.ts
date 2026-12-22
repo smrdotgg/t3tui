@@ -5,7 +5,7 @@ import { drawAside, drawTerminal } from "./aside-view.ts"
 import type { Browser, Row } from "./browse.ts"
 import { diffMark, diffStyle } from "./diff.ts"
 import { sizeOf } from "./clipboard.ts"
-import { cover, drawOver, hit, overlay, rightText, spinner } from "./draw.ts"
+import { cover, drawOver, drawTip, hit, overlay, rightText, spinner } from "./draw.ts"
 import { EditorField } from "./editor.ts"
 import { editorName } from "./open.ts"
 import { ends, partOf, plainOf } from "./pick.ts"
@@ -68,6 +68,7 @@ export function draw(app: App, frame: Frame): void {
     )
   }
   drawOver(app, frame)
+  drawTip(app, look)
   app.updateTitle()
 }
 
@@ -297,9 +298,9 @@ function drawSidebar(app: App, look: Look, rect: Rect): void {
   text(frame, rect.x + 1, rect.y, cut(name, width - 8), look.bold)
   const mark = online ? "●" : session?.phase === "blocked" ? "×" : spinner(frame)
   text(frame, width - 5, rect.y, mark, online ? look.good : session?.phase === "blocked" ? look.bad : look.warn)
-  hit(app, rect.x, rect.y, width - 3, 1, () => app.pickServer())
+  hit(app, rect.x, rect.y, width - 3, 1, () => app.pickServer(), "", { tip: "Switch server" })
   text(frame, width - 2, rect.y, "«", look.dim)
-  hit(app, width - 3, rect.y, 3, 1, () => app.toggleSidebar())
+  hit(app, width - 3, rect.y, 3, 1, () => app.toggleSidebar(), "", { tip: "Hide the sidebar", keys: "ctrl+b" })
 
   // Not where every row is needed for threads.
   const button = rect.rows >= 16 ? 2 : 0
@@ -420,11 +421,11 @@ function drawSideRow(
   const { mark, style } = attentionMark(look, attention)
   // An inverse row keeps its own colors, or the mark would sit on a hole in it.
   text(frame, x + 1, y, mark, look.raised < 0 && plain === look.chosen ? plain : overlay(look, style, plain))
-  const button = (at: number, label: string, run: () => void) => {
+  const button = (at: number, label: string, tip: string, key: string, run: () => void) => {
     const columns = widthOf(label)
     const on = overY === y && overX >= at && overX < at + columns
     text(frame, at, y, label, on ? overlay(look, look.accent, plain) : dim)
-    hit(app, at, y, columns, 1, run, `${label.trim()}:${row.id}`, { within })
+    hit(app, at, y, columns, 1, run, `${label.trim()}:${row.id}`, { within, tip, keys: `${key} in the sidebar` })
   }
   let end = right
   if (line.kind === "single") {
@@ -432,17 +433,17 @@ function drawSideRow(
     if (overX >= 0) {
       const label = snoozed > now ? " Wake " : row.section(now) === "settled" ? " Unsettle " : " Settle "
       end = right + 1 - label.length
-      button(end, label, () => (snoozed > now ? app.wake(row.id) : app.toggleSettled(row.id)))
+      button(end, label, snoozed > now ? "Bring this thread back now" : row.section(now) === "settled" ? "Bring this thread back" : "Settle this thread", snoozed > now ? "z" : "s", () => (snoozed > now ? app.wake(row.id) : app.toggleSettled(row.id)))
     } else {
       end = rightText(frame, right, y, snoozed > now ? wakesIn(snoozed, now) : ago(row.activity(), now), dim)
     }
   } else if (overX >= 0) {
     end = right - 2
-    button(end, " ✓ ", () => app.toggleSettled(row.id))
+    button(end, " ✓ ", "Settle this thread", "s", () => app.toggleSettled(row.id))
     if (row.canSnooze()) {
       const at = right - 6
       end = at
-      button(at, " zz ", () => app.menuSnooze(row.id, at, y))
+      button(at, " zz ", "Snooze this thread until later", "z", () => app.menuSnooze(row.id, at, y))
     }
   }
   const strong = attention !== "idle" && plain === look.plain ? look.bold : plain
@@ -482,7 +483,7 @@ function drawHeader(app: App, look: Look, x: number, y: number, width: number): 
   let right = x + width
   /** What is on the right gives way to the title before it gets too short to tell threads apart. */
   const least = x + Math.min(24, Math.floor(width / 3))
-  const add = (parts: { text: string; style: number }[], run: () => void) => {
+  const add = (parts: { text: string; style: number }[], tip: string, keys: string, run: () => void) => {
     const columns = parts.reduce((sum, part) => sum + widthOf(part.text) + 1, -1)
     const at = right - columns
     if (at - 3 < least) {
@@ -492,7 +493,7 @@ function drawHeader(app: App, look: Look, x: number, y: number, width: number): 
     for (const part of parts) {
       next = text(frame, next, y, part.text, part.style) + 1
     }
-    hit(app, at, y, columns, 1, run)
+    hit(app, at, y, columns, 1, run, "", { tip, keys })
     right = at - 3
   }
   const parts: string[] = []
@@ -507,10 +508,14 @@ function drawHeader(app: App, look: Look, x: number, y: number, width: number): 
   const where = cut(clean(parts.join(" · ")), Math.max(12, Math.floor(width / 3)))
   // Each side has its button beside its line, and it points where the side goes.
   text(frame, right - 1, y, aside.shown ? "»" : "«", look.dim)
-  hit(app, right - 2, y, 3, 1, () => app.clickAside())
+  hit(app, right - 2, y, 3, 1, () => app.clickAside(), "", {
+    tip: aside.shown ? "Hide the panel" : "Show the panel",
+    // The first press of the key goes to a panel that is open, and does not hide it yet.
+    keys: aside.shown && !aside.focus ? "ctrl+r ctrl+r" : "ctrl+r",
+  })
   right -= 4
   if (where !== "") {
-    add([{ text: where, style: look.dim }], () => (draft ? app.pickProject() : aside.pickGit()))
+    add([{ text: where, style: look.dim }], draft ? "Change the project" : "Commit, push, or switch branch", "", () => (draft ? app.pickProject() : aside.pickGit()))
   }
   if (!aside.shown) {
     const changes = aside.changes()
@@ -520,19 +525,21 @@ function drawHeader(app: App, look: Look, x: number, y: number, width: number): 
           { text: `+${changes.added}`, style: look.good },
           { text: `-${changes.removed}`, style: look.bad },
         ],
+        "See what is not committed yet",
+        "",
         () => app.showDiff("files"),
       )
     }
     const agents = aside.runningAgents()
     if (agents > 0) {
-      add([{ text: spinner(frame), style: look.accent }, { text: plural(agents, "agent"), style: look.plain }], () => app.toggleAside())
+      add([{ text: spinner(frame), style: look.accent }, { text: plural(agents, "agent"), style: look.plain }], "See the agents at work", "ctrl+r", () => app.toggleAside())
     }
     const terminals = draft ? 0 : aside.ownTerminals().length
     if (terminals > 0) {
-      add([{ text: plural(terminals, "terminal"), style: look.dim }], () => app.toggleTerminal())
+      add([{ text: plural(terminals, "terminal"), style: look.dim }], "Go to the terminal", "ctrl+t", () => app.toggleTerminal())
     }
     if (app.folder() !== "") {
-      add([{ text: editorName(aside.editor()), style: look.dim }, { text: "↗", style: look.dim }], () => aside.openEditor())
+      add([{ text: editorName(aside.editor()), style: look.dim }, { text: "↗", style: look.dim }], "Open the folder in your editor", "alt+o", () => aside.openEditor())
     }
   }
   if (!app.sidebarShown && app.session !== null) {
@@ -544,7 +551,7 @@ function drawHeader(app: App, look: Look, x: number, y: number, width: number): 
       }
     }
     if (waiting > 0) {
-      add([{ text: `● ${waiting}`, style: look.good }], () => app.focusSidebar(true))
+      add([{ text: `● ${waiting}`, style: look.good }], "Threads that are done, or need you", "", () => app.focusSidebar(true))
     }
   }
   const title = draft ? "New thread" : app.thread === null ? "" : app.threadTitle()
@@ -552,13 +559,13 @@ function drawHeader(app: App, look: Look, x: number, y: number, width: number): 
   let at = x
   if (!app.sidebarShown && app.session !== null) {
     at = text(frame, x, y, "»", look.dim) + 1
-    hit(app, x, y, 2, 1, () => app.toggleSidebar())
+    hit(app, x, y, 2, 1, () => app.toggleSidebar(), "", { tip: "Show the sidebar", keys: "ctrl+b" })
   }
   if (parent !== "") {
     const above = cut(clean(app.titleOf(parent)) || "Main thread", Math.max(8, Math.floor((right - x) / 2)))
     const from = at
     at = text(frame, from, y, `‹ ${above}`, look.accent)
-    hit(app, from, y, at - from, 1, () => app.openThread(parent))
+    hit(app, from, y, at - from, 1, () => app.openThread(parent), "", { tip: "Back to its thread", keys: "alt+u" })
     at = text(frame, at + 1, y, "/", look.faint) + 1
   }
   text(frame, at, y, cut(clean(title), right - at + 1), look.bold)
@@ -663,6 +670,8 @@ function drawTranscript(app: App, look: Look, rect: Rect): void {
   app.transcriptShown = true
   const pick = app.pick()
   const range = pick === null ? null : ends(app.layout, pick)
+  /** Where chosen text starts on screen. */
+  let chosenAt: { x: number; y: number } | null = null
 
   if (thread.hasMore && top < 2) {
     const label = thread.loadingHistory ? `${spinner(frame)} Loading earlier messages` : "↑ Earlier messages"
@@ -709,14 +718,14 @@ function drawTranscript(app: App, look: Look, rect: Rect): void {
         if (unread) {
           app.wantSwatches(id)
         }
-        hit(app, rect.x + from, y, columns, 1, () => app.openSent(id, name), `image:${id}`, { text: true })
+        hit(app, rect.x + from, y, columns, 1, () => app.openSent(id, name), `image:${id}`, { text: true, tip: "Open the image" })
       }
       if (row.thread !== "") {
         const child = row.thread
         hit(app, rect.x, y, rect.columns, 1, () => app.openThread(child), `child:${child}`, { text: true })
       }
       for (const [from, to, url] of links) {
-        hit(app, from, y, Math.min(to, rect.x + rect.columns) - from, 1, () => app.aside.visit(url), `link:${block.id}:${url}`, { text: true, link: url })
+        hit(app, from, y, Math.min(to, rect.x + rect.columns) - from, 1, () => app.aside.visit(url), `link:${block.id}:${url}`, { text: true, link: url, tip: url })
       }
       const part = range === null ? null : partOf(row, index, at, range.first, range.last)
       if (part !== null) {
@@ -724,6 +733,7 @@ function drawTranscript(app: App, look: Look, rect: Rect): void {
         // A chosen empty line shows as a space.
         const from = rect.x + widthOf(said.slice(0, part.from))
         const to = said.trimEnd().length <= row.lead ? from + 1 : rect.x + widthOf(said.slice(0, part.to))
+        chosenAt ??= { x: from, y }
         for (let column = from; column < Math.min(to, rect.x + rect.columns - 1); column++) {
           frame.cells.styles[y * frame.cells.columns + column] = look.selected
         }
@@ -741,13 +751,37 @@ function drawTranscript(app: App, look: Look, rect: Rect): void {
   if (total > rect.rows) {
     drawScrollbar(look, rect, top, total)
   }
+  if (chosenAt !== null) {
+    drawPopup(app, look, chosenAt, rect)
+  }
   if (app.anchor !== null) {
     const label = " ↓ Latest "
     const at = rect.x + rect.columns - label.length - 2
     text(frame, at, rect.y + rect.rows - 1, label, look.chosen)
-    hit(app, at, rect.y + rect.rows - 1, label.length, 1, () => {
-      app.anchor = null
-    })
+    hit(
+      app,
+      at,
+      rect.y + rect.rows - 1,
+      label.length,
+      1,
+      () => {
+        app.anchor = null
+      },
+      "",
+      { tip: "Go to the newest message", keys: "ctrl+end" },
+    )
+  }
+}
+
+/** Buttons on the row above chosen text. The transcript has an empty row above it, so there is always one. */
+function drawPopup(app: App, look: Look, from: { x: number; y: number }, rect: Rect): void {
+  const actions = app.popup()
+  const width = actions.reduce((sum, action) => sum + action.short.length + 2, 0)
+  let at = Math.max(rect.x, Math.min(from.x, rect.x + rect.columns - 1 - width))
+  for (const action of actions) {
+    const next = text(look.frame, at, from.y - 1, ` ${action.short} `, look.raised < 0 ? look.chosen : look.raisedAccent)
+    hit(app, at, from.y - 1, next - at, 1, action.run, `popup:${action.short}`, { tip: action.label, keys: action.key })
+    at = next
   }
 }
 
@@ -757,7 +791,7 @@ function drawActions(app: App, look: Look, id: string, x: number, y: number): vo
   let at = x
   for (const action of item ? app.actions(item) : []) {
     const next = text(look.frame, at, y, action.short, look.faint)
-    hit(app, at, y, next - at, 1, action.run, `action:${id}:${action.short}`)
+    hit(app, at, y, next - at, 1, action.run, `action:${id}:${action.short}`, { tip: action.label, keys: action.key })
     at = next + 2
   }
 }
@@ -931,10 +965,10 @@ function drawAttached(app: App, look: Look, rect: Rect): void {
     }
     text(frame, next, rect.y, "× ", look.raisedDim, rect)
     if (file.image) {
-      hit(app, x, rect.y, columns, 1, () => app.openImage(file.name, file.bytes))
+      hit(app, x, rect.y, columns, 1, () => app.openImage(file.name, file.bytes), "", { tip: "Open the image" })
     }
     const index = at
-    hit(app, next, rect.y, 1, 1, () => app.detach(index))
+    hit(app, next, rect.y, 1, 1, () => app.detach(index), "", { tip: "Take it off the message" })
     x += wide
   }
   if (app.reading > 0) {
@@ -1124,7 +1158,7 @@ function drawStatus(app: App, look: Look, x: number, y: number, width: number): 
     return
   }
   let at = x
-  const add = (label: string, style: number, run: () => void) => {
+  const add = (label: string, style: number, tip: string, keys: string, run: () => void) => {
     if (label === "") {
       return
     }
@@ -1139,19 +1173,19 @@ function drawStatus(app: App, look: Look, x: number, y: number, width: number): 
     }
     const start = at
     at = text(frame, at, y, shown, style)
-    hit(app, start, y, at - start, 1, run)
+    hit(app, start, y, at - start, 1, run, "", { tip, keys })
   }
-  add(app.modelLabel(), look.dim, () => app.pickModel())
+  add(app.modelLabel(), look.dim, "Change the model", "ctrl+l", () => app.pickModel())
   const effort = app.effort()
   if (effort !== null) {
-    add(app.optionLabel(effort), look.dim, () => app.pickEffort())
+    add(app.optionLabel(effort), look.dim, "Change how hard the model thinks", "alt+e", () => app.pickEffort())
   }
-  add(modeLabel(app.runtimeMode()), look.dim, () => app.pickMode())
+  add(modeLabel(app.runtimeMode()), look.dim, "Change what the agent may do without asking", "alt+p", () => app.pickMode())
   if (app.planning()) {
-    add("Plan mode", look.warn, () => app.setPlanning(false))
+    add("Plan mode", look.warn, "Leave plan mode", "shift+tab", () => app.setPlanning(false))
   }
   if (at + 12 < right) {
-    add("? help", look.faint, () => {
+    add("? help", look.faint, "Every keyboard shortcut", "f1", () => {
       app.help = true
     })
   }

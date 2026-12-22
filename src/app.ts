@@ -35,6 +35,8 @@ export interface Choice {
   current: boolean
   /** Listed last, whatever was typed. */
   stays?: boolean
+  /** The list stays open, to change more than one thing. */
+  keeps?: boolean
   run: () => void
 }
 
@@ -98,6 +100,9 @@ export interface Completion {
   run: (() => void) | null
 }
 
+/** How long the mouse rests on a button before it says what it does. */
+export const TIP_MS = 600
+
 /** A place on the screen that a press acts on. The last one drawn is on top. */
 export interface Hit {
   x: number
@@ -115,6 +120,9 @@ export interface Hit {
   link: string
   /** The group of a larger place it lies on, which stays lit with it. */
   within: string
+  /** What it does, said where the mouse rests on it, and the shortcut that does the same. */
+  tip: string
+  keys: string
 }
 
 /** Something to do with a message: a word for the bar below it, and a line for the menu. */
@@ -1159,6 +1167,7 @@ export class App {
       make("/plan", "Plan before building", () => this.setPlanning(true)),
       make("/build", "Leave plan mode", () => this.setPlanning(false)),
       make("/usage", "Show cost, tokens and limits", () => this.usage.show()),
+      make("/settings", "Change how t3tui looks and works", () => this.pickSettings()),
     ]
     if (this.thread !== null) {
       out.push(
@@ -1177,7 +1186,7 @@ export class App {
   private agentCommands(mark: string, text: string): Completion[] {
     const provider = this.provider(str(this.selection(), "instanceId"))
     const before = text.slice(0, text.lastIndexOf(mark))
-    const local = new Set(["/new", "/model", "/permissions", "/plan", "/build", "/diff", "/rename", "/settle", "/copy", "/editor", "/side", "/terminal", "/git"])
+    const local = new Set(["/new", "/model", "/permissions", "/plan", "/build", "/diff", "/rename", "/settle", "/copy", "/editor", "/side", "/terminal", "/git", "/usage", "/settings"])
     const out: Completion[] = []
     for (const command of provider?.commands ?? []) {
       if (command.name.startsWith(mark) && !local.has(command.name)) {
@@ -1574,13 +1583,40 @@ export class App {
       return
     }
     if (choice) {
-      this.picker = null
+      if (choice.keeps !== true) {
+        this.picker = null
+      }
       choice.run()
     } else if (picker.submit !== null && picker.query.trim() !== "") {
       this.picker = null
       picker.submit(picker.query.trim())
     }
     this.deps.redraw()
+  }
+
+  pickSettings(): void {
+    const setting = (label: string, on: boolean, run: () => void): Choice => ({ label, detail: "", end: on ? "On" : "Off", current: false, keeps: true, run })
+    this.openPicker("Settings", "Search settings", () => [
+      setting("Quote and copy buttons above selected text", this.config.popup, () => {
+        this.config.popup = !this.config.popup
+        saveConfig(this.config)
+      }),
+      setting("Descriptions of buttons the mouse rests on", this.config.tips, () => {
+        this.config.tips = !this.config.tips
+        saveConfig(this.config)
+      }),
+      setting("Fold tool calls into one line", this.config.fold, () => this.toggleFolding()),
+      setting("Sidebar", this.config.sidebar, () => {
+        this.config.sidebar = !this.config.sidebar
+        this.sidebarFocus = false
+        saveConfig(this.config)
+      }),
+      setting("Panel at the right", this.config.aside, () => {
+        this.config.aside = !this.config.aside
+        this.aside.focus = false
+        saveConfig(this.config)
+      }),
+    ])
   }
 
   private command(label: string, end: string, run: () => void): Choice {
@@ -1669,6 +1705,7 @@ export class App {
       this.command("Toggle sidebar", "ctrl+b", () => this.toggleSidebar()),
       this.command("Toggle panel", "ctrl+r", () => this.toggleAside()),
       this.command(this.mouse ? "Select text with the mouse" : "Click and scroll with the mouse", "", () => this.toggleMouse()),
+      this.command("Settings…", "", () => this.pickSettings()),
       this.command("Add project…", "", () => this.addProject()),
       this.command("Switch server…", "", () => this.pickServer()),
       this.command("Keyboard shortcuts", "f1", () => {
@@ -2179,7 +2216,7 @@ export class App {
     const actions: Action[] = []
     const chosen = this.pickedText()
     if (chosen !== "") {
-      actions.push({ short: "", label: "Copy selection", key: "ctrl+c", run: () => this.copyPicked() })
+      actions.push({ short: "", label: "Copy selection", key: "ctrl+c", run: () => this.copyChosen(chosen) })
       if (!this.readOnly()) {
         actions.push({
           short: "",
@@ -2310,11 +2347,31 @@ export class App {
   }
 
   copyPicked(): void {
-    const text = this.pickedText()
+    this.copyChosen(this.pickedText())
+  }
+
+  private copyChosen(text: string): void {
     this.unpick()
     if (text !== "") {
       this.copyText(text, "Copied.")
     }
+  }
+
+  quotePicked(): void {
+    const text = this.pickedText()
+    this.unpick()
+    if (text !== "") {
+      this.quote(text)
+    }
+  }
+
+  /** What the buttons above chosen text do. None while it is still being chosen, or when they are turned off. */
+  popup(): Action[] {
+    if (!this.config.popup || !this.mouse || this.picking !== null || this.menu !== null || this.pick() === null) {
+      return []
+    }
+    const copy: Action = { short: "copy", label: "Copy what is selected", key: "ctrl+c", run: () => this.copyPicked() }
+    return this.readOnly() ? [copy] : [{ short: "quote", label: "Quote it in your message", key: "", run: () => this.quotePicked() }, copy]
   }
 
   private setPick(from: Spot, to: Spot): void {
@@ -2678,6 +2735,7 @@ export class App {
     if (key.name === "focus" || key.name === "blur" || key.name === "reply" || key.name === "mouse") {
       return false
     }
+    this.hideTip()
     if (this.menu !== null) {
       return this.menuKey(this.menu, key)
     }
@@ -3357,11 +3415,47 @@ export class App {
     return hit === null || !hit.shows ? "" : hit.group !== "" ? hit.group : `${hit.x},${hit.y},${hit.columns}`
   }
 
+  /** Where the mouse rests on a button that has something to say, and which one that is. */
+  tip: { x: number; y: number; over: string } | null = null
+  private resting: ReturnType<typeof setTimeout> | null = null
+  private rested = ""
+
+  hideTip(): void {
+    this.tip = null
+    if (this.resting !== null) {
+      clearTimeout(this.resting)
+      this.resting = null
+    }
+  }
+
+  /** The mouse moved to `over`. What it is on says what it does after a while, and once until the mouse leaves. */
+  private rest(x: number, y: number, over: string): void {
+    if (over === this.rested) {
+      if (this.resting === null) {
+        return
+      }
+    } else {
+      this.rested = over
+    }
+    this.hideTip()
+    if (over === "" || !this.config.tips || (this.hitAt(x, y)?.tip ?? "") === "") {
+      return
+    }
+    this.resting = setTimeout(() => {
+      this.resting = null
+      this.tip = { x, y, over }
+      this.deps.redraw()
+    }, TIP_MS)
+  }
+
   /** A press or a turn of the wheel that no field took. */
   pointed(key: Key, frame: Frame): boolean {
     const mouse = key.mouse
     if (!mouse) {
       return false
+    }
+    if (mouse.action !== "move") {
+      this.hideTip()
     }
     if (mouse.action === "press" && mouse.button === "right") {
       const open = this.menu !== null
@@ -3379,7 +3473,10 @@ export class App {
         this.beginPick(frame, mouse, hit)
         return true
       }
-      this.unpick()
+      // The buttons above chosen text still need it.
+      if (hit?.group.startsWith("popup:") !== true) {
+        this.unpick()
+      }
       hit?.run()
       return hit !== null
     }
@@ -3387,7 +3484,9 @@ export class App {
       const over = this.overAt(mouse.x, mouse.y)
       const changed = over !== this.over
       this.over = over
-      return changed
+      const said = this.tip !== null
+      this.rest(mouse.x, mouse.y, over)
+      return changed || (said && this.tip === null)
     }
     const by = mouse.action === "scroll-up" ? -3 : mouse.action === "scroll-down" ? 3 : 0
     if (by === 0) {
