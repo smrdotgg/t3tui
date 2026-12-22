@@ -183,7 +183,7 @@ export function snapshot(id: string, items: Obj[], more: Obj = {}, extra: Obj = 
 }
 
 export function start(columns = 110, rows = 32, options: { threads?: Obj[]; config?: Partial<Config>; colors?: ColorDepth } = {}) {
-  const config: Config = { servers: [server], last: server.id, model: null, sidebar: true, sidebarColumns: 34, aside: true, fold: true, popup: true, tips: true, mouseNotice: true, editor: "", open: [], usage: "", ...options.config }
+  const config: Config = { servers: [server], last: server.id, model: null, sidebar: true, sidebarColumns: 34, aside: true, asideColumns: 38, fold: true, popup: true, tips: true, mouseNotice: true, editor: "", open: [], usage: "", ...options.config }
   const log = { quit: 0, terminal: [] as string[], copied: [] as string[], opened: [] as string[], opens: true, clip: { files: [], text: "", problem: "" } as Clip }
   let session: FakeSession | null = null
   const app: App = new App(config, {

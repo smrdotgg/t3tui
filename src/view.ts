@@ -1,6 +1,6 @@
 import { drawBox, fill, type Frame, Input, type Line, type Rect, text, widthOf, wrap } from "tui"
 import type { App, Choice } from "./app.ts"
-import { modeLabel, NARROWEST } from "./app.ts"
+import { LEAST_ASIDE, modeLabel, NARROWEST } from "./app.ts"
 import { drawAside, drawTerminal } from "./aside-view.ts"
 import type { Browser, Row } from "./browse.ts"
 import { diffMark, diffStyle } from "./diff.ts"
@@ -9,6 +9,7 @@ import { cover, drawOver, drawTip, hit, overlay, rightText, spinner, spinnerDraw
 import { EditorField } from "./editor.ts"
 import { editorName } from "./open.ts"
 import { ends, partOf, passes, plainOf } from "./pick.ts"
+import { ASIDE } from "./config.ts"
 import { ago, baseName, clean, oneLine, plural, shortPath, took } from "./format.ts"
 import { num, str, time } from "./json.ts"
 import { type Look, lookOf, theme } from "./look.ts"
@@ -20,7 +21,6 @@ import { drawUsage, drawUsageButton } from "./usage-view.ts"
 
 const WIDE = 100
 const WIDEST = 116
-const ASIDE = 38
 /** The least a thread is squeezed to by the panel over it. */
 const NARROW = 40
 /** What a dragged sidebar leaves of the window. */
@@ -194,9 +194,12 @@ function drawMain(app: App, look: Look, rect: Rect): void {
   aside.fits = rect.columns - side >= THREAD + ASIDE
   aside.beside = aside.fits && app.config.aside
   aside.shown = aside.beside || aside.focus
+  // As wide as it was dragged, as long as that leaves the thread its room.
+  aside.most = aside.fits ? rect.columns - side - THREAD : Math.max(ASIDE, rect.columns - side - NARROW)
+  const panel = Math.min(Math.max(LEAST_ASIDE, app.config.asideColumns), aside.most, rect.columns)
   // Over a thread it still pushes the text aside where there is room. A terminal keeps its size.
-  const pushes = aside.shown && app.terminal === null && rect.columns - side - ASIDE >= NARROW
-  const edge = aside.beside || pushes ? ASIDE : 0
+  const pushes = aside.shown && app.terminal === null && rect.columns - side - panel >= NARROW
+  const edge = aside.beside || pushes ? panel : 0
   const main = { x: side, y: 0, columns: rect.columns - side - edge, rows: rect.rows }
   aside.follow()
   if (app.viewer !== null) {
@@ -218,7 +221,7 @@ function drawMain(app: App, look: Look, rect: Rect): void {
       frame.cursor = null
     }
     for (let y = 0; y < rect.rows; y++) {
-      text(frame, columns - 1, y, "│", app.resizing ? look.accent : look.faint)
+      text(frame, columns - 1, y, "│", app.resizing === "divider" ? look.accent : look.faint)
     }
     drawSidebar(app, look, { x: 0, y: 0, columns: columns - 1, rows: rect.rows })
     if (beside) {
@@ -226,7 +229,7 @@ function drawMain(app: App, look: Look, rect: Rect): void {
     }
   }
   if (aside.shown) {
-    const columns = Math.min(ASIDE, rect.columns)
+    const columns = panel
     aside.x = rect.columns - columns
     if (!aside.beside) {
       fill(frame.cells, { x: aside.x, y: 0, columns, rows: rect.rows }, look.plain)
@@ -239,9 +242,10 @@ function drawMain(app: App, look: Look, rect: Rect): void {
       frame.cursor = null
     }
     for (let y = 0; y < rect.rows; y++) {
-      text(frame, aside.x, y, "│", look.faint)
+      text(frame, aside.x, y, "│", app.resizing === "aside-divider" ? look.accent : look.faint)
     }
     drawAside(app, look, { x: aside.x + 1, y: 0, columns: columns - 1, rows: rect.rows })
+    hit(app, aside.x, 0, 1, rect.rows, () => {}, "aside-divider")
   }
 }
 
@@ -381,7 +385,7 @@ function drawSidebar(app: App, look: Look, rect: Rect): void {
   const now = Date.now()
   // The thread under the mouse has buttons in place of the end of its title.
   const { x: pointerX, y: pointerY } = frame.pointer
-  const free = app.mouse && app.focused && app.menu === null && app.picker === null && app.browser === null && !app.choosing() && !app.resizing
+  const free = app.mouse && app.focused && app.menu === null && app.picker === null && app.browser === null && !app.choosing() && app.resizing === ""
   const under = free && pointerX >= view.x && pointerX < view.x + width && pointerY >= view.y && pointerY < view.y + view.rows ? (lines[app.sidebarTop + pointerY - view.y]?.id ?? "") : ""
   for (let row = 0; row < view.rows; row++) {
     const line = lines[app.sidebarTop + row]
@@ -1563,7 +1567,7 @@ const KEYS: [string, string][] = [
   ["enter", "Open"],
   ["n  s  z  p  m", "New thread, settle, snooze, pin, move to a project"],
   ["right click", "What else can be done with a thread"],
-  ["drag", "The divider, to make it wider or hide it; two clicks put it back"],
+  ["drag", "Its divider or the panel's, for the width; two clicks put it back"],
   ["", ""],
   ["ctrl+c ctrl+c", "Quit; agents keep working on the server"],
 ]

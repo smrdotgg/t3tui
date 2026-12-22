@@ -40,7 +40,7 @@ const colorOf = (value: number): "default" | number | `#${string}` =>
 export function drawOver(app: App, frame: Frame): void {
   const { x, y } = frame.pointer
   app.over = app.focused ? app.overAt(x, y) : ""
-  app.point(app.over === "divider" || app.resizing ? "ew-resize" : app.over === "" ? "default" : "pointer")
+  app.point(app.over === "divider" || app.over === "aside-divider" || app.resizing !== "" ? "ew-resize" : app.over === "" ? "default" : "pointer")
   if (app.over === "") {
     return
   }

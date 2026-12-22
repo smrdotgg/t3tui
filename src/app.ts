@@ -4,7 +4,7 @@ import { messageOf, pair } from "./api.ts"
 import { Aside, type AsideRow } from "./aside.ts"
 import { above, Browser, inside, rooted, type Row, trimmed } from "./browse.ts"
 import { type Attached, type Clip, pastedImages, readClipboard, shelve } from "./clipboard.ts"
-import { type Config, SIDEBAR, rememberServer, saveConfig, type Server } from "./config.ts"
+import { ASIDE, type Config, SIDEBAR, rememberServer, saveConfig, type Server } from "./config.ts"
 import { type Diff, readDiff } from "./diff.ts"
 import { Editor } from "./editor.ts"
 import { isWork } from "./fold.ts"
@@ -24,9 +24,11 @@ import { Terminal } from "./terminal.ts"
 import { type Block, blockAt, mention, type Shown, Transcript, turnFold } from "./transcript.ts"
 import { PERIODS, Usage } from "./usage.ts"
 
-/** The least columns of the sidebar, and how near the edge its divider hides it. */
+/** The least columns of the sidebar, and how near its edge a divider hides what it is of. */
 export const NARROWEST = 24
 const HIDES = 12
+/** The least columns of the panel. */
+export const LEAST_ASIDE = 26
 /** The empty columns before the transcript. */
 const MARGIN = 2
 
@@ -3466,48 +3468,100 @@ export class App {
     }
   }
 
-  // The divider at the sidebar
+  // The dividers at the sidebar and at the panel
 
-  /** Set while it is dragged. */
-  resizing = false
-  private resized = 0
+  /** The one that is dragged, or "". */
+  resizing: "" | "divider" | "aside-divider" = ""
+  private resized = { at: 0, group: "" }
 
-  /** Moves the divider with the mouse, and hides the sidebar when it is dragged to the edge. */
-  private beginResize(frame: Frame): void {
+  /** Whether a click there was the second of two. */
+  private twice(group: string): boolean {
+    const now = Date.now()
+    const again = this.resized.group === group && now - this.resized.at < 400
+    this.resized = { at: again ? 0 : now, group }
+    return again
+  }
+
+  /** Moves the sidebar's divider with the mouse, and hides the sidebar when it is dragged to the edge. */
+  private resizeSidebar(frame: Frame): void {
     const { config } = this
     const before = config.sidebarColumns
-    const now = Date.now()
-    if (now - this.resized < 400) {
+    if (this.twice("divider")) {
       // Two clicks put it back.
-      this.resized = 0
       config.sidebarColumns = SIDEBAR
       saveConfig(config)
       return
     }
-    this.resized = now
-    this.resizing = true
-    const done = () => {
-      this.resizing = false
-      if (!config.sidebar) {
-        config.sidebarColumns = before
-      }
-      if (!config.sidebar || config.sidebarColumns !== before) {
-        saveConfig(config)
+    this.follow(
+      frame,
+      "divider",
+      (x) => {
+        config.sidebar = x >= HIDES
+        config.sidebarColumns = Math.max(NARROWEST, Math.min(this.sidebarMost, x + 1))
+      },
+      () => {
+        if (!config.sidebar) {
+          config.sidebarColumns = before
+        }
+        return !config.sidebar || config.sidebarColumns !== before
+      },
+    )
+  }
+
+  /** Does the same with the panel's, from the other edge. */
+  private resizeAside(frame: Frame): void {
+    const { aside, config } = this
+    const before = config.asideColumns
+    if (this.twice("aside-divider")) {
+      config.asideColumns = ASIDE
+      saveConfig(config)
+      return
+    }
+    // Over the thread it shows only while it has the keys.
+    const { beside, focus } = aside
+    let hidden = false
+    this.follow(
+      frame,
+      "aside-divider",
+      (x) => {
+        const columns = frame.cells.columns - x
+        hidden = columns <= HIDES
+        aside.focus = focus && !hidden
+        if (beside) {
+          config.aside = !hidden
+        }
+        config.asideColumns = Math.max(LEAST_ASIDE, Math.min(aside.most, columns))
+      },
+      () => {
+        if (hidden) {
+          config.asideColumns = before
+        }
+        return (hidden && beside) || config.asideColumns !== before
+      },
+    )
+  }
+
+  /** Follows a divider until the button is let go. `done` says whether there is something to keep. */
+  private follow(frame: Frame, group: "divider" | "aside-divider", move: (x: number) => void, done: () => boolean): void {
+    this.resizing = group
+    const end = () => {
+      this.resizing = ""
+      if (done()) {
+        saveConfig(this.config)
       }
     }
     capturePointer(
       frame,
       (next) => {
         if (next.mouse?.action === "drag") {
-          this.resized = 0
-          config.sidebar = next.mouse.x >= HIDES
-          config.sidebarColumns = Math.max(NARROWEST, Math.min(this.sidebarMost, next.mouse.x + 1))
+          this.resized.at = 0
+          move(next.mouse.x)
         } else if (next.mouse?.action === "release") {
-          done()
+          end()
         }
         return true
       },
-      { button: "left", onCancel: done },
+      { button: "left", onCancel: end },
     )
   }
 
@@ -3582,7 +3636,11 @@ export class App {
     if (mouse.action === "press" && mouse.button === "left") {
       const hit = this.hitAt(mouse.x, mouse.y)
       if (hit?.group === "divider") {
-        this.beginResize(frame)
+        this.resizeSidebar(frame)
+        return true
+      }
+      if (hit?.group === "aside-divider") {
+        this.resizeAside(frame)
         return true
       }
       const { x, y, columns, rows } = this.layout

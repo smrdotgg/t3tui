@@ -135,6 +135,8 @@ export class Aside {
   /** Set while the wheel, not the selection, decides what shows. */
   held = false
   x = 0
+  /** The most columns there is room for. */
+  most = 0
   terminals = new Map<string, TerminalRow>()
   private git: Git | null = null
   private branchRequest: PullRequest | null = null

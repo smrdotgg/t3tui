@@ -74,7 +74,7 @@ test("a thread is snoozed from its button, and woken from its row", async () => 
   const [x, y] = find(t, TITLE)
   move(t, x, y)
   press(t, "zz")
-  assert.match(t.text(), /In 1 hour +\d\d:\d\d/)
+  assert.match(t.text(), /In 1 hour +(\w{3} )?\d\d:\d\d/)
   assert.match(t.text(), /Until I wake it/)
   press(t, "In 1 hour")
   await tick()

@@ -7,7 +7,8 @@ import { gitProblem } from "../src/aside.ts"
 import type { Obj } from "../src/json.ts"
 import { remoteUrl, routeOf } from "../src/open.ts"
 import { CallError } from "../src/rpc.ts"
-import { at, item, project, server, snapshot, start, threadRow, tick } from "./demo.ts"
+import { loadConfig } from "../src/config.ts"
+import { at, item, mouse, project, server, snapshot, start, threadRow, tick } from "./demo.ts"
 
 process.env.T3TUI_HOME = mkdtempSync(join(tmpdir(), "t3tui-aside-"))
 
@@ -366,4 +367,87 @@ test("what a server names cannot send escapes to the terminal", () => {
   t.watched("git", git({ refName: "a\x1b]52;c;aGk=\x07b" }))
   t.watched("terminals", { type: "snapshot", terminals: [{ threadId: "t1", terminalId: "term-1", label: "x\x1b[2Jy", status: "running" }] })
   assert.ok(!t.app.aside.rows().some((row) => /[\x00-\x1f]/.test(row.label + row.detail + row.end)))
+})
+
+// Its width
+
+const edge = (t: Started) => (t.screen.screen()[20] ?? "").lastIndexOf("│")
+const drag = (t: Started, from: number, ...to: number[]) => {
+  mouse(t, 0, from, 20)
+  for (const x of to) {
+    mouse(t, 32, x, 20)
+  }
+  t.screen.settle()
+}
+const drop = (t: Started, x: number) => {
+  mouse(t, 0, x, 20, true)
+  t.screen.settle()
+}
+
+test("the panel's divider moves with the mouse, and stays there the next time", () => {
+  const t = wide({ config: { sidebarColumns: 30 } })
+  assert.equal(edge(t), 122)
+  mouse(t, 35, 122, 20)
+  assert.ok(t.log.terminal.some((sent) => sent.includes("ew-resize")))
+  drag(t, 122, 118, 110)
+  assert.equal(edge(t), 110)
+  drop(t, 110)
+  assert.equal(loadConfig().asideColumns, 50)
+  assert.equal(loadConfig().sidebarColumns, 30)
+  // The thread keeps its room, and the rows of the panel theirs.
+  drag(t, 110, 40)
+  assert.equal(edge(t), 94)
+  drag(t, 94, 142)
+  assert.equal(edge(t), 134)
+  assert.match(t.text(), /New side chat/)
+  drop(t, 142)
+  // In a smaller window it gives way.
+  const small = start(136, 32, { config: { asideColumns: 60 } })
+  small.stream(snapshot("t1", []))
+  assert.equal(edge(small), 98)
+})
+
+test("dragged to the edge the panel hides, and comes back as wide as it was", () => {
+  const t = wide({ config: { asideColumns: 44 } })
+  assert.equal(edge(t), 116)
+  drag(t, 116, 130, 155)
+  assert.doesNotMatch(t.text(), /Side chats/)
+  // Not yet let go, it can be drawn out again.
+  mouse(t, 32, 120, 20)
+  t.screen.settle()
+  assert.equal(edge(t), 120)
+  mouse(t, 32, 157, 20)
+  drop(t, 157)
+  assert.equal(loadConfig().aside, false)
+  t.screen.press("ctrl+r")
+  assert.equal(edge(t), 116)
+})
+
+test("two clicks on the panel's divider put it back, and one on each does not", () => {
+  const t = wide({ config: { asideColumns: 50, sidebarColumns: 40 } })
+  const click = (x: number) => {
+    mouse(t, 0, x, 20)
+    drop(t, x)
+  }
+  click(39)
+  click(110)
+  assert.equal(edge(t), 110)
+  click(110)
+  assert.equal(edge(t), 122)
+  assert.equal(t.app.config.sidebarColumns, 40)
+})
+
+test("the panel over a thread can be dragged too", () => {
+  const t = start(100, 32, { config: { sidebar: false } })
+  t.stream(snapshot("t1", []))
+  t.screen.press("ctrl+r")
+  assert.equal(edge(t), 62)
+  drag(t, 62, 50)
+  assert.equal(edge(t), 50)
+  drag(t, 50, 97)
+  drop(t, 97)
+  assert.equal(t.app.aside.focus, false)
+  assert.doesNotMatch(t.text(), /Side chats/)
+  // It was only over the thread, so where there is room it still shows beside one.
+  assert.equal(t.app.config.aside, true)
 })

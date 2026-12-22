@@ -17,6 +17,8 @@ export interface Server {
 
 /** The columns of the sidebar until a person drags its divider. */
 export const SIDEBAR = 34
+/** The same for the panel at the right. */
+export const ASIDE = 38
 
 export interface Config {
   servers: Server[]
@@ -29,6 +31,8 @@ export interface Config {
   sidebarColumns: number
   /** Whether the panel at the right shows, where there is room for it. */
   aside: boolean
+  /** How wide it is, with its divider. */
+  asideColumns: number
   /** Whether the agent's steps between two messages are one row. */
   fold: boolean
   /** Whether chosen text has its buttons above it. */
@@ -90,6 +94,7 @@ export function loadConfig(): Config {
     sidebar: get(raw, "sidebar") !== false,
     sidebarColumns: num(raw, "sidebarColumns") || SIDEBAR,
     aside: get(raw, "aside") !== false,
+    asideColumns: num(raw, "asideColumns") || ASIDE,
     fold: get(raw, "fold") !== false,
     popup: get(raw, "popup") !== false,
     tips: get(raw, "tips") !== false,
