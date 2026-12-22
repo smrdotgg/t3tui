@@ -62,6 +62,12 @@ export function drawOver(app: App, frame: Frame): void {
           continue
         }
         // Without a color of its own the mouse can only underline what is there.
+        const line = back === "" && (cells.chars[at] ?? 0) >= 0x2500 && (cells.chars[at] ?? 0) < 0x2580
+        if (line) {
+          // Underlined, the divider would look like a ladder.
+          cells.styles[at] = styles.style({ fg: 5, bold: true })
+          continue
+        }
         const known = lit.get(id)
         if (known !== undefined) {
           cells.styles[at] = known

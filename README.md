@@ -116,6 +116,8 @@ Type and press enter. Everything else is in the palette, on `ctrl+k`.
 - **tmux** keeps it until you put `set -g mouse on` in `~/.tmux.conf`.
 - **Windows 10** does not pass it on to most terminals, Alacritty among them. Windows Terminal and T3TUI's own window bring their own copy of the part that does.
 
+**Colors.** What the mouse is on lights up in a shade of the terminal's own background, which t3tui asks the terminal for. Where Windows keeps that question from the terminal, as with Alacritty, t3tui looks at three lines of pixels across its own window instead, and keeps only their most common color.
+
 **Settings.** `/settings`, or Settings in the palette, turns off what you do not want: the buttons above selected text, the balloons, the notice about the mouse, folding, the sidebar, and the panel at the right.
 
 Links open on a click, in messages and in terminals. A web address opens in your browser, one on the server's own `localhost` goes through SSH, and a file opens in your editor at its line.

@@ -34,8 +34,8 @@ function tmuxKeeps(): boolean {
   return (process.env.TMUX ?? "") !== "" && (spawnSync("tmux", ["show-options", "-Av", "mouse"], { encoding: "utf8", timeout: 2_000 }).stdout ?? "").trim() === "off"
 }
 
-/** Whether this terminal gets the mouse for sure, or shares its window with what is not t3tui. */
-function trusted(): boolean {
+/** Whether this terminal passes on what it is asked for sure, or shares its window with what is not t3tui. */
+export function trusted(): boolean {
   const set = (name: string) => (process.env[name] ?? "") !== ""
   return set("WT_SESSION") || set("T3TUI_WINDOW") || set("TERMINAL_EMULATOR") || ["vscode", "WezTerm", "Tabby", "Hyper", "zed"].includes(process.env.TERM_PROGRAM ?? "")
 }

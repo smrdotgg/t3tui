@@ -5,8 +5,9 @@
     { "name": "consoleRead", "symbol": "t3tui_console_read", "params": ["mutable-bytes"], "returns": "u32" },
     { "name": "consoleResized", "symbol": "t3tui_console_resized", "params": [], "returns": "bool" },
     { "name": "consolePointer", "symbol": "t3tui_console_pointer", "params": [], "returns": "u32" },
+    { "name": "consoleBackground", "symbol": "t3tui_console_background", "params": [], "returns": "u32" },
     { "name": "consoleZone", "symbol": "t3tui_console_zone", "params": ["mutable-bytes"], "returns": "u32" }
   ],
   "libraries": ["../dist/console.o"],
-  "system_libraries": ["kernel32", "user32"]
+  "system_libraries": ["kernel32", "user32", "gdi32"]
 }

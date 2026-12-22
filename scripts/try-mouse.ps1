@@ -9,6 +9,7 @@ using System;
 using System.Runtime.InteropServices;
 public static class Mouse {
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr window);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(string kind, string title);
   [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr window, out Rect rect);
   [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr window, ref Spot at);
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
@@ -22,6 +23,20 @@ function Save-Screen([string]$name) {
   $image = New-Object Drawing.Bitmap $area.Width, $area.Height
   [Drawing.Graphics]::FromImage($image).CopyFromScreen($area.Location, [Drawing.Point]::Empty, $area.Size)
   $image.Save($Picture.Replace(".png", "-$name.png"))
+}
+# What is under the mouse has another background than the empty cells do.
+function Test-Lit([string]$name, $process) {
+  $rect = New-Object Mouse+Rect
+  $corner = New-Object Mouse+Spot
+  [Mouse]::GetClientRect($process.MainWindowHandle, [ref]$rect) | Out-Null
+  [Mouse]::ClientToScreen($process.MainWindowHandle, [ref]$corner) | Out-Null
+  Save-Screen $name
+  $image = [Drawing.Image]::FromFile($Picture.Replace(".png", "-$name.png"))
+  $y = $corner.Y + [int](0.15 * $rect.Bottom / 30)
+  $colors = 31.5, 60.5 | ForEach-Object { $image.GetPixel($corner.X + [int]($_ * $rect.Right / $columns), $y).Name }
+  $image.Dispose()
+  "Under the mouse $($colors[0]), elsewhere $($colors[1])"
+  if ($colors[0] -eq $colors[1]) { throw "Nothing lights up under the mouse." }
 }
 function Get-Config { Get-Content "$env:T3TUI_HOME\config.json" -Raw | ConvertFrom-Json }
 function Wait-Until([string]$what, [scriptblock]$check, [int]$seconds = 15) {
@@ -47,7 +62,7 @@ function Move-Mouse($process, [int]$column, [int]$row) {
   $corner = New-Object Mouse+Spot
   [Mouse]::GetClientRect($process.MainWindowHandle, [ref]$rect) | Out-Null
   [Mouse]::ClientToScreen($process.MainWindowHandle, [ref]$corner) | Out-Null
-  $x = $corner.X + [int](($column + 0.5) * $rect.Right / 104)
+  $x = $corner.X + [int](($column + 0.5) * $rect.Right / $columns)
   $y = $corner.Y + [int](($row + 0.5) * $rect.Bottom / 30)
   foreach ($away in 8, 7, 6, 5, 4, 3, 2, 1, 0) {
     [Mouse]::SetCursorPos($x + 65 * $away, $y + 30 * $away) | Out-Null
@@ -56,8 +71,9 @@ function Move-Mouse($process, [int]$column, [int]$row) {
   }
 }
 # The button that hides the sidebar.
-function Click-Sidebar($process) {
+function Click-Sidebar($process, [string]$name) {
   Move-Mouse $process 31 0
+  if ($name) { Start-Sleep 1; Test-Lit $name $process }
   [Mouse]::mouse_event(2, 0, 0, 0, 0)
   [Mouse]::mouse_event(4, 0, 0, 0, 0)
 }
@@ -66,6 +82,7 @@ function Close-All {
   Start-Sleep 2
 }
 
+$columns = 104
 $env:GALLIUM_DRIVER = "llvmpipe"
 $env:T3TUI_HOME = Join-Path $env:RUNNER_TEMP "mouse-home"
 $folder = Join-Path $env:RUNNER_TEMP "stock"
@@ -83,10 +100,29 @@ if (-not (Get-Config).sidebar) { throw "There is no sidebar to hide." }
 
 "--- A click arrives"
 $process = Open-Alacritty $T3tui
-Click-Sidebar $process
+Click-Sidebar $process "lit"
 Wait-Until "The click" { -not (Get-Config).sidebar }
 Save-Screen "click"
 Close-All
+
+"--- And in the console's own window"
+$config = Get-Config
+$config.sidebar = $true
+# Without the mark at its start that PowerShell would give the file.
+[IO.File]::WriteAllText("$env:T3TUI_HOME\config.json", ($config | ConvertTo-Json -Depth 9))
+Start-Process conhost.exe -ArgumentList $T3tui
+$title = "Smoke signal $([char]0xB7) t3tui"
+Wait-Until "The console's window" { [Mouse]::FindWindow("ConsoleWindowClass", $title) -ne [IntPtr]::Zero }
+# Its process does not say that the window is its own.
+$process = @{ MainWindowHandle = [Mouse]::FindWindow("ConsoleWindowClass", $title) }
+Start-Sleep 3
+[Mouse]::SetForegroundWindow($process.MainWindowHandle) | Out-Null
+$columns = 120
+Save-Screen "console-before"
+Click-Sidebar $process "console"
+Wait-Until "The click" { -not (Get-Config).sidebar }
+Close-All
+$columns = 104
 
 "--- A terminal that keeps the mouse is told"
 $process = Open-Alacritty "node $((Resolve-Path scripts/keep-mouse.mjs).Path) $T3tui"

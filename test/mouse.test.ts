@@ -55,3 +55,16 @@ test("esc hides the notice for good, and leaves what is written", () => {
   assert.match(t.text(), /half a thought/)
   assert.equal(t.app.config.mouseNotice, false)
 })
+
+test("where the background is not known, the divider lights up without lines across it", () => {
+  const t = start()
+  const y = 12
+  const x = t.screen.screen()[y]?.indexOf("│") ?? -1
+  assert.ok(x > 0)
+  mouse(t, 35, x, y)
+  t.screen.settle()
+  const { cells, styles } = t.screen.frame
+  const id = cells.styles[y * cells.columns + x] ?? 0
+  assert.equal(styles.foregrounds[id], 5)
+  assert.equal((styles.attributes[id] ?? 0) & 8, 0)
+})

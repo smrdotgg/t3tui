@@ -1,14 +1,23 @@
 import { own } from "./console.ts"
+import { trusted } from "./mouse.ts"
 
 // native/console.c, bound by native/console.json.
 declare function consoleRaw(on: boolean): number
 declare function consoleRead(to: Uint8Array): number
 declare function consoleResized(): boolean
 declare function consolePointer(): number
+declare function consoleBackground(): number
 declare function consoleZone(to: Uint8Array): number
 
 /** Turns the alternate screen on: the first thing tui writes. */
 const ALTERNATE = "\x1b[?1049h"
+
+/** How tui asks the terminal for its background, which the tints are made from. */
+const ASK = "\x1b]11;?\x1b\\"
+
+/** How often to look for the background when the terminal does not say, and how many times. */
+const LOOK_MS = 250
+const LOOKS = 60
 
 /** Often enough that typing feels immediate. */
 const EVERY_MS = 8
@@ -20,6 +29,8 @@ class Console {
   private data: ((chunk: Uint8Array) => void) | null = null
   private resize: (() => void) | null = null
   private timer: ReturnType<typeof setInterval> | null = null
+  /** Whether the terminal said what its background is. */
+  private answered = false
 
   get columns(): number {
     return process.stdout.columns
@@ -52,9 +63,32 @@ class Console {
     this.resize = listener
   }
 
+  /**
+   * Finds the background where the terminal's answer does not come: the console that Windows has keeps
+   * both the question and the answer to itself, up to at least Windows 11.
+   */
+  look(): void {
+    let last = 0
+    let left = LOOKS
+    const timer = setInterval(() => {
+      const color = this.answered ? 0 : consoleBackground()
+      if (color !== 0 && color === last) {
+        const hex = color.toString(16).slice(1)
+        this.data?.(new TextEncoder().encode(`\x1b]11;rgb:${hex.slice(0, 2)}/${hex.slice(2, 4)}/${hex.slice(4)}\x1b\\`))
+        this.answered = true
+      }
+      // Seen twice, it is not a window that is still opening.
+      last = color
+      if (this.answered || --left === 0) {
+        clearInterval(timer)
+      }
+    }, LOOK_MS)
+  }
+
   private poll(): void {
     const length = consoleRead(this.bytes)
     if (length > 0) {
+      this.answered ||= new TextDecoder().decode(this.bytes.subarray(0, length)).includes("]11;rgb")
       this.data?.(this.bytes.slice(0, length))
     }
     if (consoleResized()) {
@@ -87,6 +121,9 @@ own.output = {
       console.setRawMode(true)
     }
     process.stdout.write(bytes)
+    if (bytes === ASK && !trusted()) {
+      console.look()
+    }
   },
   on: (_event, listener) => console.onResize(listener),
   off: () => console.onResize(null),
