@@ -83,6 +83,11 @@ $rect = New-Object Win+Rect
 "Window: $($rect.Left),$($rect.Top) to $($rect.Right),$($rect.Bottom)"
 Save-Screen ""
 Show-Memory
+$program = Get-Process t3tui
+$before = $program.TotalProcessorTime
+Start-Sleep 10
+$program.Refresh()
+"Left alone for 10 s, t3tui used $([int]($program.TotalProcessorTime - $before).TotalMilliseconds) ms of a processor"
 # Types two lines, pastes a picture, and points at the sidebar's last row.
 $image = New-Object Drawing.Bitmap 20, 20
 [Windows.Forms.Clipboard]::SetImage($image)

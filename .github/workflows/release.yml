@@ -162,6 +162,8 @@ jobs:
           irm http://127.0.0.1:8123/install.ps1 | iex
           # Again, over the copy that is there.
           irm http://127.0.0.1:8123/install.ps1 | iex
+          # Where it is another day than in UTC, which is the runner's own zone.
+          tzutil /s $(if ([DateTime]::UtcNow.Hour -ge 10) { "Line Islands Standard Time" } else { "Hawaiian Standard Time" })
           node scripts/smoke.mjs "$env:RUNNER_TEMP\bin\t3tui.exe"
           $code = $LASTEXITCODE
           Stop-Process $server

@@ -21,7 +21,7 @@ Windows, in PowerShell:
 irm https://github.com/smrdotgg/t3tui/releases/latest/download/install.ps1 | iex; t3tui
 ```
 
-There is nothing else to install. t3tui itself is one file: about 8 MB, or 90 MB on Windows, where it carries Node. `t3tui update` gets the newest version. The scripts check the download against the release's checksums, install to `~/.local/bin` or `%LOCALAPPDATA%\Programs\t3tui`, and add that folder to your PATH. [install.sh](install.sh) and [install.ps1](install.ps1) list the settings that change this.
+There is nothing else to install. t3tui itself is one file: 8 to 13 MB. `t3tui update` gets the newest version. The scripts check the download against the release's checksums, install to `~/.local/bin` or `%LOCALAPPDATA%\Programs\t3tui`, and add that folder to your PATH. [install.sh](install.sh) and [install.ps1](install.ps1) list the settings that change this.
 
 The installer also adds **T3TUI** to the Start menu, or on a desktop system to your applications. It opens t3tui in a window of its own, so there is no terminal to open first.
 
@@ -93,6 +93,8 @@ Type and press enter. Everything else is in the palette, on `ctrl+k`.
 
 `@` mentions a file, `/` lists commands, and `$` lists skills. `?` in an empty message shows every key. The mouse works too: drag in the message to select, or double-click a word. Everywhere else, hold shift to select text the terminal's way, or start with `--no-mouse`.
 
+Links open on a click, in messages and in terminals. A web address opens in your browser, one on the server's own `localhost` goes through SSH, and a file opens in your editor at its line.
+
 Threads the agent is working in fold away under Working at the bottom of the sidebar, as in T3 Code. Click it, or press enter on it, to keep it open. A thread that ended its turn but waits for its agents or a command stays there too, marked `○`. The terminal bell rings when a thread is done, has failed, or needs you, and not while it waits.
 
 To add a project, pick `Add project…` from the palette. It opens the server's folders where your other projects are: type to narrow them, press enter to go into one, and enter again to add it. `←` goes up. A pasted path works, and so does the name of a folder that is still to be made.
@@ -154,7 +156,7 @@ This is an independent project, not made by the T3 Code team.
 
 ## Develop
 
-Built with [tui](https://tui-sdk.dev), and compiled to native code with [scriptc](https://github.com/vercel-labs/scriptc). On Windows it is packed with Node instead, by [scripts/sea.mjs](scripts/sea.mjs), which says why. [scripts/window.mjs](scripts/window.mjs) gathers what draws the app's window, and [its licenses](scripts/window-licenses.txt) come with it. Node 24 runs the source as it is.
+Built with [tui](https://tui-sdk.dev), and compiled to native code with [scriptc](https://github.com/vercel-labs/scriptc). On Windows it reads the console with [a little C](native/console.c), which says why. [scripts/window.mjs](scripts/window.mjs) gathers what draws the app's window, and [its licenses](scripts/window-licenses.txt) come with it. Node 24 runs the source as it is.
 
 ```sh
 npm install

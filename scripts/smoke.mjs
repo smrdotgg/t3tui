@@ -19,6 +19,8 @@ const thread = {
 }
 const sent = []
 const uploads = []
+/** What the usage view asked for. */
+let usage = null
 /** What was typed in the terminal, and how its shell answers. */
 let typed = ""
 let shell = () => {}
@@ -46,6 +48,8 @@ function answer(message, say) {
   } else if (message.tag === "subscribeVcsStatus") {
     const local = { isRepo: true, refName: "side-road", hasPrimaryRemote: false, hasWorkingTreeChanges: true, workingTree: { files: [{}], insertions: 21, deletions: 0 } }
     chunk({ _tag: "snapshot", local, remote: null })
+  } else if (message.tag === "server.getUsageSummary") {
+    usage = message.payload
   } else if (message.tag === "terminal.attach") {
     shell = (data) => chunk({ type: "output", data })
     chunk({ type: "snapshot", snapshot: { status: "running", history: "old line\r\n$ ", cols: message.payload.cols, rows: message.payload.rows } })
@@ -309,6 +313,14 @@ if (pty === null) {
   await type("\r")
   await until("adds the folder", () => sent.some((command) => command.type === "project.create" && command.workspaceRoot === "/srv/next"))
   console.log("ok  finds a folder and adds it as a project")
+  terminal.write("\x1bs")
+  await until("asks for the usage", () => usage !== null)
+  const zoneName = (timeZone) => new Intl.DateTimeFormat("sv", { timeZone }).resolvedOptions().timeZone
+  assert.equal(zoneName(usage.timeZone), zoneName())
+  assert.equal(usage.untilDay, new Intl.DateTimeFormat("sv").format(new Date()))
+  console.log(`ok  asks for usage by the days of ${usage.timeZone}, up to ${usage.untilDay}`)
+  await type("\x1b")
+  await new Promise((done) => setTimeout(done, 300))
   await type("\x03")
   await type("\x03")
   await until("quits", () => exit !== null)

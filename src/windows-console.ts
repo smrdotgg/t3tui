@@ -4,6 +4,7 @@ import { own } from "./console.ts"
 declare function consoleRaw(on: boolean): number
 declare function consoleRead(to: Uint8Array): number
 declare function consoleResized(): boolean
+declare function consoleZone(to: Uint8Array): number
 
 /** Often enough that typing feels immediate. */
 const EVERY_MS = 8
@@ -78,4 +79,8 @@ own.output = {
   write: (bytes) => process.stdout.write(bytes),
   on: (_event, listener) => console.onResize(listener),
   off: () => console.onResize(null),
+}
+own.zone = () => {
+  const name = new Uint8Array(128)
+  return new TextDecoder().decode(name.slice(0, consoleZone(name)))
 }

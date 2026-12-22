@@ -1,4 +1,5 @@
 import { readFileSync, readlinkSync } from "node:fs"
+import { own } from "./console.ts"
 
 const NAME = /^[A-Za-z][\w+-]*(?:\/[\w+-]+)*$/
 
@@ -25,7 +26,7 @@ function read(from: () => string): string {
 
 /**
  * This machine's time zone. `Intl` would say, but the native builds have none, so there it is read
- * from where the system keeps it. The Windows build sets `T3TUI_ZONE` from `Intl`.
+ * from where the system keeps it. `T3TUI_ZONE` goes before all of that.
  */
 export function timeZone(): string {
   const told = process.env.T3TUI_ZONE ?? ""
@@ -33,6 +34,7 @@ export function timeZone(): string {
   return (
     zoneOf(told) ||
     (set.includes("/") || set === "UTC" ? zoneOf(set) : "") ||
+    (own.zone === null ? "" : zoneOf(own.zone())) ||
     read(() => readlinkSync("/etc/localtime")) ||
     read(() => readFileSync("/etc/timezone", "utf8")) ||
     fixedZone(new Date().getTimezoneOffset())
