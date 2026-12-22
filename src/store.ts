@@ -208,6 +208,12 @@ export class ThreadRow {
     return this.lingers(now) ? "working" : "active"
   }
 
+  /** Not a side chat, which stays with its thread, nor one on its way to another machine. */
+  canMove(): boolean {
+    const handoff = str(get(this.raw, "handoff"), "state")
+    return this.listed && (handoff === "" || handoff === "failed")
+  }
+
   /** Not while someone is needed: it would come back at once. */
   canSnooze(): boolean {
     return this.attention() !== "approval"

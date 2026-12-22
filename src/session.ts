@@ -51,6 +51,10 @@ export class Session {
   shell = new Shell()
   providers: Provider[] = []
   settings: Obj = {}
+  /** The folder of T3 Code's "No project", or "" from a server that does not say. */
+  scratch = ""
+  /** Whether the server can move a thread to another project. */
+  moves = false
   /** The colors of images that were sent, by their ids: none while they are read, or cannot be. */
   swatches = new Map<string, number[]>()
   /** The thread on screen, or null. */
@@ -329,6 +333,8 @@ export class Session {
     if (type === "snapshot") {
       this.providers = readProviders(list(config, "providers"))
       this.settings = obj(config, "settings")
+      this.scratch = str(config, "scratchWorkspaceRoot")
+      this.moves = bool(get(get(config, "environment"), "capabilities"), "threadWorkspaceMoves")
       this.takeEditors(config)
     } else if (type === "providerStatuses") {
       this.providers = readProviders(list(get(item, "payload"), "providers"))
@@ -591,6 +597,12 @@ export class Session {
           : messageOf(error)
       return { state: missing ? "missing" : "failed", path: "", folders: [], problem }
     }
+  }
+
+  /** Moves a thread to another project, or to none. Its agent works in the folder this returns from then on. */
+  async move(threadId: string, projectId: string): Promise<string> {
+    const target = projectId === "" ? { type: "scratch" } : { type: "project", projectId }
+    return str(await this.call("threads.moveWorkspace", { threadId, target }), "cwd")
   }
 
   /** Which of these folders hold a Git repository, or a worktree of one. */

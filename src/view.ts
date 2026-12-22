@@ -1511,7 +1511,7 @@ const KEYS: [string, string][] = [
   ["←", "Up a folder; backspace too"],
   ["", "In the sidebar"],
   ["enter", "Open"],
-  ["n  s  z  p", "New thread, settle, snooze, pin"],
+  ["n  s  z  p  m", "New thread, settle, snooze, pin, move to a project"],
   ["right click", "What else can be done with a thread"],
   ["drag", "The divider, to make it wider or hide it; two clicks put it back"],
   ["", ""],

@@ -1167,6 +1167,7 @@ export class App {
         make("/terminal", "Open a terminal", () => this.toggleTerminal()),
         make("/git", "Commit, push, or switch branch", () => this.aside.pickGit()),
         make("/rename", "Rename this thread", () => this.rename()),
+        make("/move", "Move this thread to another project", () => this.pickMove(this.thread?.id ?? "")),
         make("/settle", "Settle this thread", () => this.toggleSettled(this.thread?.id ?? "")),
         make("/copy", "Copy the last reply", () => this.copyReply()),
       )
@@ -1177,7 +1178,7 @@ export class App {
   private agentCommands(mark: string, text: string): Completion[] {
     const provider = this.provider(str(this.selection(), "instanceId"))
     const before = text.slice(0, text.lastIndexOf(mark))
-    const local = new Set(["/new", "/model", "/permissions", "/plan", "/build", "/diff", "/rename", "/settle", "/copy", "/editor", "/side", "/terminal", "/git", "/usage", "/settings"])
+    const local = new Set(["/new", "/model", "/permissions", "/plan", "/build", "/diff", "/rename", "/settle", "/copy", "/editor", "/side", "/terminal", "/git", "/usage", "/settings", "/move"])
     const out: Completion[] = []
     for (const command of provider?.commands ?? []) {
       if (command.name.startsWith(mark) && !local.has(command.name)) {
@@ -1680,6 +1681,7 @@ export class App {
         this.command(row?.section(Date.now()) === "settled" ? "Unsettle thread" : "Settle thread", "ctrl+s", () => this.toggleSettled(thread.id)),
         this.command(row?.section(Date.now()) === "snoozed" ? "Wake thread" : "Snooze thread…", "", () => this.pickSnooze(thread.id)),
         this.command(str(row?.raw, "pinnedAt") === "" ? "Pin thread" : "Unpin thread", "", () => this.togglePinned(thread.id)),
+        ...(this.canMove(thread.id) ? [this.command("Move to project…", "", () => this.pickMove(thread.id))] : []),
         this.command("Archive thread", "", () => this.archive(thread.id)),
       )
     }
@@ -2045,6 +2047,61 @@ export class App {
     }
   }
 
+  // Another project for a thread
+
+  /** Whether a thread can go to another project: T3 Code's own rules, and a server that knows how. */
+  private canMove(id: string): boolean {
+    return this.session?.moves === true && this.session.shell.threads.get(id)?.canMove() === true
+  }
+
+  /** Asks which project a thread goes to. */
+  pickMove(id: string): void {
+    const session = this.session
+    const row = session?.shell.threads.get(id)
+    if (session === null || !row) {
+      return
+    }
+    if (!this.canMove(id)) {
+      this.say(session.moves ? "This thread cannot go to another project." : "Update T3 Code on the server to move threads between projects.")
+      return
+    }
+    this.openPicker("Move to project · its files stay where they are", "Search projects", () => {
+      const out: Choice[] = []
+      for (const project of session.shell.projects.values()) {
+        if (project.id !== row.projectId && project.root !== session.scratch) {
+          out.push({
+            label: project.title,
+            detail: shortPath(project.root, "", this.remoteHome()),
+            end: "",
+            current: false,
+            run: () => this.move(row, project.id, project.title),
+          })
+        }
+      }
+      out.sort((left, right) => (left.label.toLowerCase() < right.label.toLowerCase() ? -1 : 1))
+      if (session.scratch !== "" && session.shell.projects.get(row.projectId)?.root !== session.scratch) {
+        out.push({ label: "No project", detail: "An empty folder of its own", end: "", current: false, run: () => this.move(row, "", "No project") })
+      }
+      return out
+    })
+  }
+
+  private move(row: ThreadRow, projectId: string, name: string): void {
+    const session = this.session
+    if (session === null) {
+      return
+    }
+    const home = this.remoteHome()
+    const own = str(row.raw, "worktreePath")
+    this.say(`Moving to ${name}.`)
+    this.report(
+      session.move(row.id, projectId).then((folder) => {
+        this.say(own === "" ? `Moved to ${name}. The agent works in ${shortPath(folder, "", home)} from now on.` : `Moved to ${name}. Its files are still in ${shortPath(own, "", home)}.`)
+        this.deps.redraw()
+      }),
+    )
+  }
+
   // The menu of a thread in the sidebar
 
   menuSnooze(id: string, x: number, y: number): void {
@@ -2079,6 +2136,9 @@ export class App {
       })
     }
     add("Rename…", () => this.rename(id))
+    if (this.canMove(id)) {
+      add("Move to project…", () => this.pickMove(id))
+    }
     add(`New thread in ${this.projectName(row.projectId)}`, () => this.newThread(row.projectId))
     add("Archive", () => this.archive(id))
     this.menu = { x, y, at: -1, actions }
@@ -3162,6 +3222,8 @@ export class App {
       this.togglePinned(this.sidebarAt)
     } else if (matchesShortcut(key, "z")) {
       this.pickSnooze(this.sidebarAt)
+    } else if (matchesShortcut(key, "m")) {
+      this.pickMove(this.sidebarAt)
     }
     return true
   }

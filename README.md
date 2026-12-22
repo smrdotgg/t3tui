@@ -117,9 +117,11 @@ Links open on a click, in messages and in terminals. A web address opens in your
 
 ### The sidebar
 
-Point at a thread for its two buttons: `✓` settles it, and `zz` snoozes it until a time you choose. The right button has the rest: pin, mark unread, rename, archive, and a new thread in the same project. Drag the line beside the sidebar to change its width, which t3tui remembers. `«` at its top hides it, as `ctrl+b` does, and `»` brings it back.
+Point at a thread for its two buttons: `✓` settles it, and `zz` snoozes it until a time you choose. The right button has the rest: pin, mark unread, rename, move to another project, archive, and a new thread in the same project. Drag the line beside the sidebar to change its width, which t3tui remembers. `«` at its top hides it, as `ctrl+b` does, and `»` brings it back.
 
 At the bottom is how much is used of the limits of the current thread's provider. It takes turns between the 5-hour and the weekly limit, or shows the weekly one alone where there is no other.
+
+**Move a thread to another project** with the right button, or with `/move` in the thread. A thread that was started without a project can go to one this way, and back. The conversation comes along, and the agent works in the new project's folder from then on. Files it made before stay in the old folder. It has to be done with its work first.
 
 Threads the agent is working in fold away under Working at the bottom of the sidebar, as in T3 Code. Click it, or press enter on it, to keep it open. A thread that ended its turn but waits for its agents or a command stays there too, marked `○`. The terminal bell rings when a thread is done, has failed, or needs you, and not while it waits.
 
