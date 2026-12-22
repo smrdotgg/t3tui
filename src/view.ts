@@ -8,6 +8,7 @@ import { sizeOf } from "./clipboard.ts"
 import { cover, drawOver, hit, overlay, rightText, spinner } from "./draw.ts"
 import { EditorField } from "./editor.ts"
 import { editorName } from "./open.ts"
+import { ends, partOf, plainOf } from "./pick.ts"
 import { ago, baseName, clean, oneLine, plural, shortPath, took } from "./format.ts"
 import { num, str, time } from "./json.ts"
 import { type Look, lookOf, theme } from "./look.ts"
@@ -28,13 +29,14 @@ const THREAD = 64
 export function draw(app: App, frame: Frame): void {
   const look = lookOf(frame)
   app.hits = []
+  app.transcriptShown = false
   frame.mouse = app.mouse
   if (app.toast !== null && app.toast.until < Date.now()) {
     app.toast = null
   }
   Stage.Root(
     frame,
-    { id: "app", first: (key) => app.key(key), pointed: (key) => app.pointed(key) },
+    { id: "app", first: (key) => app.key(key), pointed: (key, from) => app.pointed(key, from) },
     (stage) =>
       Stage.Layer(stage, frame.rect, () => {
         if (app.connect !== null) {
@@ -44,12 +46,12 @@ export function draw(app: App, frame: Frame): void {
         }
       }),
   )
-  if (app.picker !== null || app.browser !== null) {
+  if (app.picker !== null || app.browser !== null || app.menu !== null) {
     app.hits = []
     const cursor = frame.cursor
     Stage.Root(
       frame,
-      { id: "over", first: (key) => app.key(key), pointed: (key) => app.pointed(key) },
+      { id: "over", first: (key) => app.key(key), pointed: (key, from) => app.pointed(key, from) },
       (stage) =>
         Stage.Layer(stage, frame.rect, () => {
           // The field under this one no longer has the focus, nor the cursor.
@@ -58,6 +60,7 @@ export function draw(app: App, frame: Frame): void {
           }
           drawPicker(app, look, frame.rect)
           drawBrowser(app, look, frame.rect)
+          drawMenu(app, look, frame.rect)
         }),
     )
   }
@@ -570,7 +573,7 @@ function drawTranscript(app: App, look: Look, rect: Rect): void {
     return
   }
   const frame = look.frame
-  const blocks = app.transcript.blocks(thread, look, rect.columns - 1, app.folder(), app.remoteHome(), app.details, app.toggled)
+  const blocks = app.transcript.blocks(thread, look, rect.columns - 1, app.folder(), app.remoteHome(), app.details, app.toggled, app.mouse)
   drawTail(app, look, blocks, rect.columns - 1)
 
   const starts: number[] = []
@@ -594,15 +597,18 @@ function drawTranscript(app: App, look: Look, rect: Rect): void {
       top = Math.min(end, (starts[at] ?? 0) + Math.min(anchor.row, blocks[at]?.rows.length ?? 0))
     }
   }
-  app.layout = { blocks, starts, total, rows: rect.rows, top }
+  // A short thread sits on the composer, where the next message will be written.
+  const shift = Math.max(0, rect.rows - total)
+  app.layout = { x: rect.x, y: rect.y, columns: rect.columns - 1, shift, blocks, starts, total, rows: rect.rows, top }
+  app.transcriptShown = true
+  const pick = app.pick()
+  const range = pick === null ? null : ends(app.layout, pick)
 
   if (thread.hasMore && top < 2) {
     const label = thread.loadingHistory ? `${spinner(frame)} Loading earlier messages` : "↑ Earlier messages"
     text(frame, rect.x, rect.y - top, label, look.dim, rect)
     hit(app, rect.x, rect.y - top, rect.columns, 1, () => app.scrollTo(0))
   }
-  // A short thread sits on the composer, where the next message will be written.
-  const shift = Math.max(0, rect.rows - total)
   for (let index = 0; index < blocks.length; index++) {
     const block = blocks[index]
     const start = (starts[index] ?? 0) - top + shift
@@ -636,14 +642,27 @@ function drawTranscript(app: App, look: Look, rect: Rect): void {
       }
       if (row.item !== "") {
         const item = row.item
-        hit(app, rect.x, y, rect.columns, 1, () => app.toggleItem(item), `item:${item}`)
+        hit(app, rect.x, y, rect.columns, 1, () => app.toggleItem(item), `item:${item}`, { text: true })
       }
       if (row.thread !== "") {
         const child = row.thread
-        hit(app, rect.x, y, rect.columns, 1, () => app.openThread(child), `child:${child}`)
+        hit(app, rect.x, y, rect.columns, 1, () => app.openThread(child), `child:${child}`, { text: true })
       }
       for (const [from, to, url] of links) {
-        hit(app, from, y, Math.min(to, rect.x + rect.columns) - from, 1, () => app.aside.visit(url), `link:${block.id}:${url}`)
+        hit(app, from, y, Math.min(to, rect.x + rect.columns) - from, 1, () => app.aside.visit(url), `link:${block.id}:${url}`, { text: true, link: url })
+      }
+      const part = range === null ? null : partOf(row, index, at, range.first, range.last)
+      if (part !== null) {
+        const said = plainOf(row)
+        // A chosen empty line shows as a space.
+        const from = rect.x + widthOf(said.slice(0, part.from))
+        const to = said.trimEnd().length <= row.lead ? from + 1 : rect.x + widthOf(said.slice(0, part.to))
+        for (let column = from; column < Math.min(to, rect.x + rect.columns - 1); column++) {
+          frame.cells.styles[y * frame.cells.columns + column] = look.selected
+        }
+      }
+      if (block.bar && at === block.rows.length - 1) {
+        drawActions(app, look, block.id, rect.x + 2, y)
       }
     }
   }
@@ -665,6 +684,51 @@ function drawTranscript(app: App, look: Look, rect: Rect): void {
   }
 }
 
+/** What can be done with a message, below it. */
+function drawActions(app: App, look: Look, id: string, x: number, y: number): void {
+  const item = app.thread?.items.find((entry) => entry.id === id)
+  let at = x
+  for (const action of item ? app.actions(item) : []) {
+    const next = text(look.frame, at, y, action.short, look.faint)
+    hit(app, at, y, next - at, 1, action.run, `action:${id}:${action.short}`)
+    at = next + 2
+  }
+}
+
+/** The menu of the right button, by the mouse and inside the window. */
+function drawMenu(app: App, look: Look, rect: Rect): void {
+  const menu = app.menu
+  if (menu === null) {
+    return
+  }
+  const frame = look.frame
+  let widest = 0
+  for (const action of menu.actions) {
+    widest = Math.max(widest, widthOf(action.label) + (action.key === "" ? 0 : widthOf(action.key) + 3))
+  }
+  const width = Math.min(rect.columns, widest + 6)
+  const height = menu.actions.length + 2
+  const x = Math.max(0, Math.min(rect.columns - width, menu.x + 1))
+  const y = menu.y + 1 + height <= rect.rows ? menu.y + 1 : Math.max(0, menu.y - height)
+  const area = { x, y, columns: width, rows: height }
+  cover(app, 0, 0, rect.columns, rect.rows, () => {
+    app.menu = null
+  })
+  cover(app, x, y, width, height, () => {})
+  fill(frame.cells, area, look.plain)
+  drawBox(frame.cells, area, { border: "rounded", style: look.accent })
+  menu.actions.forEach((action, index) => {
+    const row = y + 1 + index
+    const on = index === menu.at
+    if (on) {
+      fill(frame.cells, { x: x + 1, y: row, columns: width - 2, rows: 1 }, look.chosen)
+    }
+    text(frame, x + 3, row, action.label, on ? look.chosen : look.plain)
+    rightText(frame, x + width - 3, row, action.key, on ? look.chosenDim : look.dim)
+    hit(app, x + 1, row, width - 2, 1, () => app.chooseAction(index))
+  })
+}
+
 function drawScrollbar(look: Look, rect: Rect, top: number, total: number): void {
   const size = Math.max(1, Math.round((rect.rows * rect.rows) / total))
   const at = Math.round((top / Math.max(1, total - rect.rows)) * (rect.rows - size))
@@ -683,7 +747,7 @@ function drawTail(app: App, look: Look, blocks: Block[], width: number): void {
     blocks.push({
       id,
       tight: false,
-      rows: [{ line: [{ text: spins ? `  ${value}` : value, style }], raised: false, spins, item: "", thread: "" }],
+      rows: [{ line: [{ text: spins ? `  ${value}` : value, style }], raised: false, spins, item: "", thread: "", lead: -1 }],
     })
   }
   const run = thread.activeRun()
@@ -1317,6 +1381,9 @@ const KEYS: [string, string][] = [
   ["alt+q", "Queued messages"],
   ["alt+w", "New worktree or current checkout, for a new thread"],
   ["", "Reading"],
+  ["drag", "Select in a message; two clicks take a word, three a line"],
+  ["ctrl+c", "Copy what is selected"],
+  ["right click", "Copy, quote, and what else a message or a link offers"],
   ["pgup pgdn", "Scroll; shift+↑ and shift+↓ by a row, from an empty composer"],
   ["ctrl+end", "Back to the latest"],
   ["ctrl+o", "Show or hide the details of work"],

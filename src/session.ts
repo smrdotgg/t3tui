@@ -501,6 +501,22 @@ export class Session {
     return targetThreadId
   }
 
+  /** Starts a thread of its own with what this one held up to the end of a turn. */
+  async fork(sourceThreadId: string, runId: string, title: string): Promise<string> {
+    const targetThreadId = randomUUID()
+    await this.call("orchestration.dispatchCommand", {
+      type: "thread.fork",
+      commandId: randomUUID(),
+      createdBy: "user",
+      creationSource: "web",
+      sourceThreadId,
+      targetThreadId,
+      sourcePoint: { type: "run", runId },
+      title,
+    })
+    return targetThreadId
+  }
+
   /** Stops the agent. Queued messages wait instead of starting the next turn. */
   interrupt(model: ThreadModel): Promise<unknown> {
     const run = model.activeRun()

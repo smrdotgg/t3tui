@@ -17,6 +17,8 @@ export interface Row {
   item: string
   /** The thread a click on it goes to, or "". */
   thread: string
+  /** The columns before its text, which are not part of what it says, or -1 where nothing is. */
+  lead: number
 }
 
 export interface Block {
@@ -24,13 +26,18 @@ export interface Block {
   rows: Row[]
   /** One row of work: such blocks sit together without a blank row between. */
   tight: boolean
+  /** Whether its last row is for what can be done with it. */
+  bar?: boolean
 }
 
 const LONGEST = 400
 const OUTPUT_ROWS = 40
 
-function row(line: Line, item = ""): Row {
-  return { line, raised: false, spins: false, item, thread: "" }
+/** Wide enough that a line is whole. */
+const WHOLE = 4000
+
+function row(line: Line, item = "", lead = 0): Row {
+  return { line, raised: false, spins: false, item, thread: "", lead }
 }
 
 /** Lays a thread out as rows, keeping each item's until what it draws from changes. */
@@ -43,6 +50,7 @@ export class Transcript {
   private width = 80
   private root = ""
   private home = ""
+  private bars = false
 
   blocks(
     model: ThreadModel,
@@ -52,6 +60,7 @@ export class Transcript {
     home: string,
     details: boolean,
     toggled: Set<string>,
+    bars = false,
   ): Block[] {
     const generation = look.frame.styles.generation()
     if (generation !== this.generation || model.id !== this.threadId || root !== this.root) {
@@ -66,6 +75,7 @@ export class Transcript {
     this.width = width
     this.root = root
     this.home = home
+    this.bars = bars
     const out: Block[] = []
     for (const item of model.items) {
       if (!model.shows(item)) {
@@ -74,7 +84,7 @@ export class Transcript {
       const open = details !== toggled.has(item.id)
       const request = model.requests.get(str(item.raw, "requestId"))
       const answered = request ? `${str(request, "status")}${str(request, "decision")}` : ""
-      const key = `${item.rev}|${width}|${open}|${answered}|${look.raised}`
+      const key = `${item.rev}|${width}|${open}|${answered}|${look.raised}|${bars}`
       let entry = this.cache.get(item.id)
       if (!entry || entry.key !== key) {
         const block = this.block(item, open, request)
@@ -89,6 +99,16 @@ export class Transcript {
       }
     }
     return out
+  }
+
+  /** What an item says, in whole lines as they are drawn. */
+  whole(item: Item): string[] {
+    const raw = item.raw
+    if (item.type === "assistant_message" || item.type === "proposed_plan") {
+      const source = clean(str(raw, item.type === "proposed_plan" ? "markdown" : "text"))
+      return (this.markdown?.lines(source, WHOLE) ?? []).map((line) => line.map((span) => span.text).join(""))
+    }
+    return clean(["text", "input", "output", "message", "summary", "result", "progress", "prompt"].map((name) => str(raw, name)).join("\n")).replaceAll("**", item.type === "reasoning" ? "" : "**").split("\n")
   }
 
   /** Makes the web addresses in what an item says into links. */
@@ -128,6 +148,7 @@ export class Transcript {
       const rows = [row([{ text: "Plan", style: look.accentBold }]), row([])]
       for (const line of this.prose(str(raw, "markdown"), 2)) {
         line.line.unshift({ text: "│ ", style: look.accent })
+        line.lead = 2
         rows.push(line)
       }
       return { id: item.id, rows, tight: false }
@@ -267,14 +288,15 @@ export class Transcript {
     const base = look.raised < 0 ? look.plain : look.raised
     const rows: Row[] = []
     const add = (line: Line) => {
-      const next = row(line)
+      const next = row(line, "", 2)
       next.raised = true
       rows.push(next)
+      return next
     }
     const from = str(raw, "createdBy")
     if (from === "agent" || from === "system") {
       const who = str(raw, "scheduledTaskId") !== "" ? "Scheduled task" : from === "agent" ? "Another thread" : "T3 Code"
-      add([{ text: "┃ ", style: look.raisedDim }, { text: who, style: look.raisedDim }])
+      add([{ text: "┃ ", style: look.raisedDim }, { text: who, style: look.raisedDim }]).lead = -1
     }
     const bar = from === "user" || from === "" ? look.raisedAccent : look.raisedDim
     const lines = this.wrapped(clean(str(raw, "text")).trimEnd(), this.width - 3)
@@ -283,11 +305,15 @@ export class Transcript {
       add([{ text: "┃ ", style: bar }, { text: line, style: base }])
     }
     if (shown.length < lines.length) {
-      add([{ text: "┃ ", style: bar }, { text: `${lines.length - shown.length} more lines`, style: look.raisedDim }])
+      add([{ text: "┃ ", style: bar }, { text: `${lines.length - shown.length} more lines`, style: look.raisedDim }]).lead = -1
     }
     for (const attachment of list(raw, "attachments")) {
       const name = str(attachment, "name") || str(attachment, "type") || "file"
       add([{ text: "┃ ", style: bar }, { text: `+ ${name}`, style: look.raisedDim }])
+    }
+    if (this.bars && (from === "user" || from === "")) {
+      rows.push(row([], "", -1))
+      return { id: item.id, rows, tight: false, bar: true }
     }
     return { id: item.id, rows, tight: false }
   }
@@ -305,7 +331,7 @@ export class Transcript {
           row([
             { text: index === 0 ? `  ${mark} ` : "    ", style: done ? look.good : now ? look.accent : look.dim },
             { text: line, style: done ? look.dim : now ? look.bold : look.plain },
-          ]),
+          ], "", 4),
         )
       })
     }
@@ -339,12 +365,12 @@ export class Transcript {
     if (end !== "") {
       line.push({ text: `  ${end}`, style: bad ? look.bad : look.dim })
     }
-    const first = row(line, item.id)
+    const first = row(line, item.id, 2)
     first.spins = running
     const rows = [first]
     if (open) {
       for (const detail of this.tail(details)) {
-        rows.push(row([{ text: "  │ ", style: look.faint }, { text: detail, style: look.dim }], item.id))
+        rows.push(row([{ text: "  │ ", style: look.faint }, { text: detail, style: look.dim }], item.id, 4))
       }
     }
     return { id: item.id, rows, tight: true }
@@ -416,7 +442,7 @@ export class Transcript {
     }
     for (const change of changes.length > 1 ? changes : []) {
       const what = `${str(change, "operation")} ${this.path(str(change, "path"))}`
-      block.rows.push(row([{ text: "  │ ", style: look.faint }, { text: what, style: look.dim }], item.id))
+      block.rows.push(row([{ text: "  │ ", style: look.faint }, { text: what, style: look.dim }], item.id, 4))
     }
     const source = str(raw, "diffStr")
     let lines: DiffLine[] = []
@@ -433,12 +459,13 @@ export class Transcript {
         row(
           [{ text: "  │ ", style: look.faint }, { text: cut(text, this.width - 4), style: diffStyle(look, entry.kind) }],
           item.id,
+          4,
         ),
       )
     }
     if (kept.length < lines.length) {
       const more = `… ${lines.length - kept.length} more lines`
-      block.rows.push(row([{ text: "  │ ", style: look.faint }, { text: more, style: look.dim }], item.id))
+      block.rows.push(row([{ text: "  │ ", style: look.faint }, { text: more, style: look.dim }], item.id, 4))
     }
     return block
   }
@@ -511,7 +538,7 @@ export class Transcript {
     }
     if (open) {
       for (const part of this.wrapped(plain, this.width - 4)) {
-        block.rows.push(row([{ text: "  │ ", style: look.faint }, { text: part, style: look.italic }], item.id))
+        block.rows.push(row([{ text: "  │ ", style: look.faint }, { text: part, style: look.italic }], item.id, 4))
       }
     }
     return block
@@ -566,10 +593,10 @@ export class Transcript {
       const said = Array.isArray(answer) ? (answer as unknown[]).map((part) => String(part)).join(", ") : typeof answer === "string" ? answer : ""
       const asked = this.wrapped(oneLine(str(question, "question")), this.width - 2)
       asked.forEach((line, index) => {
-        rows.push(row([{ text: index === 0 ? "? " : "  ", style: look.dim }, { text: line, style: look.dim }]))
+        rows.push(row([{ text: index === 0 ? "? " : "  ", style: look.dim }, { text: line, style: look.dim }], "", 2))
       })
       for (const line of this.wrapped(said === "" ? "No answer" : clean(said), this.width - 2)) {
-        rows.push(row([{ text: "  ", style: look.plain }, { text: line, style: said === "" ? look.dim : look.plain }]))
+        rows.push(row([{ text: "  ", style: look.plain }, { text: line, style: said === "" ? look.dim : look.plain }], "", 2))
       }
     }
     return rows.length === 0 ? null : { id: item.id, rows, tight: false }
@@ -600,6 +627,7 @@ export class Transcript {
           { text: "  ctrl+g", style: look.dim },
         ],
         item.id,
+        2,
       ),
     ]
     for (const file of open ? files : []) {
@@ -612,6 +640,7 @@ export class Transcript {
             { text: ` -${num(file, "deletions")}`, style: look.bad },
           ],
           item.id,
+          4,
         ),
       )
     }
@@ -621,7 +650,7 @@ export class Transcript {
   private note(look: Look, item: Item, mark: string, style: number, text: string): Block {
     const rows: Row[] = []
     this.wrapped(clean(text), this.width - 2).forEach((line, index) => {
-      rows.push(row([{ text: index === 0 ? `${mark} ` : "  ", style }, { text: line, style }]))
+      rows.push(row([{ text: index === 0 ? `${mark} ` : "  ", style }, { text: line, style }], "", 2))
     })
     return { id: item.id, rows, tight: false }
   }
@@ -634,7 +663,7 @@ export class Transcript {
       { text, style: look.dim },
       { text: "─".repeat(after), style: look.faint },
     ]
-    return { id: item.id, rows: [row(line)], tight: false }
+    return { id: item.id, rows: [row(line, "", 4)], tight: false }
   }
 
   /** A card only T3 Code's own apps can answer. */

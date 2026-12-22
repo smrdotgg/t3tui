@@ -1,5 +1,5 @@
 import { homedir } from "node:os"
-import { type Key, matchesShortcut } from "tui"
+import { capturePointer, type Frame, type Key, matchesShortcut, type Mouse, widthOf } from "tui"
 import { messageOf, pair } from "./api.ts"
 import { Aside, type AsideRow } from "./aside.ts"
 import { above, Browser, inside, rooted, type Row, trimmed } from "./browse.ts"
@@ -12,6 +12,7 @@ import { bool, get, isObj, list, type Obj, obj, str } from "./json.ts"
 import { parsePairing } from "./link.ts"
 import { Notices } from "./notice.ts"
 import { editorName, openUrl } from "./open.ts"
+import { ends, partOf, type Pick, plainOf, seamsOf, type Spot, spotAt, wordAt } from "./pick.ts"
 import { isLoopback, pairOverSsh, pairThroughTunnel } from "./remote.ts"
 import { Session, type SessionEvents } from "./session.ts"
 import type { Item, Model, Provider, Queued, ThreadModel, ThreadRow } from "./store.ts"
@@ -96,9 +97,35 @@ export interface Hit {
   group: string
   /** Whether it shows that it can be pressed. What only closes something behind it does not. */
   shows: boolean
+  /** Whether it is on text that a drag chooses, so that it waits for the button to go up. */
+  text: boolean
+  /** The address it opens, or "". */
+  link: string
 }
 
+/** Something to do with a message: a word for the bar below it, and a line for the menu. */
+export interface Action {
+  short: string
+  label: string
+  key: string
+  run: () => void
+}
+
+/** What a press of the right button opens, where it was pressed. */
+export interface Menu {
+  x: number
+  y: number
+  at: number
+  actions: Action[]
+}
+
+/** Where the transcript was last drawn, and what is in it. */
 export interface Layout {
+  x: number
+  y: number
+  columns: number
+  /** Empty rows above a thread too short to fill the view. */
+  shift: number
   blocks: Block[]
   /** The row each block starts on, from the top of the transcript. */
   starts: number[]
@@ -152,6 +179,8 @@ const PLAN_PREFIX = "PLEASE IMPLEMENT THIS PLAN:\n"
 const TOAST_MS = 5000
 const AGAIN_MS = 1500
 const ARM_MS = 500
+/** Clicks closer than this are one double click. */
+const CLICK_MS = 400
 
 export interface AppDeps {
   redraw: () => void
@@ -182,7 +211,17 @@ export class App {
   hits: Hit[] = []
   /** What the mouse was over when the screen was last drawn, as `overAt` names it. */
   over = ""
-  layout: Layout = { blocks: [], starts: [], total: 0, rows: 0, top: 0 }
+  layout: Layout = { x: 0, y: 0, columns: 0, shift: 0, blocks: [], starts: [], total: 0, rows: 0, top: 0 }
+  /** Whether the transcript is on screen, and not something in its place. */
+  transcriptShown = false
+  menu: Menu | null = null
+  /** The text chosen in the transcript, and the thread and width it was chosen at. */
+  private choice: { pick: Pick; threadId: string; columns: number } | null = null
+  /** Set while the button is down over the transcript. */
+  private picking: ReturnType<typeof setInterval> | null = null
+  private pressed = { x: -1, y: -1, at: 0, clicks: 0 }
+  /** Holds the view still under a choice made while the agent writes. */
+  private held: { id: string; row: number } | null = null
   transcript = new Transcript()
 
   /** What is written but not sent, for each thread, and under "" for a new one. */
@@ -583,6 +622,8 @@ export class App {
     }
     this.thread = session.open(id)
     this.draft = null
+    this.menu = null
+    this.unpick()
     this.anchor = null
     this.sidebarAt = this.listedId()
     this.toggled.clear()
@@ -963,6 +1004,7 @@ export class App {
 
   /** The composer changed by typing. */
   typed(text: string): void {
+    this.unpick()
     this.drafts.set(this.draftKey(), text)
     this.recall = -1
     this.complete(text)
@@ -1571,6 +1613,7 @@ export class App {
         this.command("Terminal", "ctrl+t", () => this.toggleTerminal()),
         this.command("New terminal", "", () => this.newTerminal()),
         this.command("Copy the last reply", "", () => this.copyReply()),
+        this.command("Copy your last message", "", () => this.copyPrompt()),
         this.command("Rename thread", "", () => this.rename()),
         this.command(row?.section(Date.now()) === "settled" ? "Unsettle thread" : "Settle thread", "ctrl+s", () => this.toggleSettled(thread.id)),
         this.command(str(row?.raw, "pinnedAt") === "" ? "Pin thread" : "Unpin thread", "", () => this.togglePinned(thread.id)),
@@ -1937,6 +1980,346 @@ export class App {
     this.say("There is no reply to copy.")
   }
 
+  // What a message offers
+
+  private put(text: string, said: string): void {
+    const before = this.text()
+    this.setText(before.trim() === "" ? text : `${before.trimEnd()}\n\n${text}`)
+    this.sidebarFocus = false
+    this.aside.focus = false
+    this.say(said)
+  }
+
+  private quote(text: string): void {
+    const lines = text.trim().split("\n").map((line) => (line === "" ? ">" : `> ${line}`))
+    this.put(`${lines.join("\n")}\n\n`, "Quoted in your message.")
+  }
+
+  private fork(item: Item): void {
+    const session = this.session
+    const thread = this.thread
+    if (session === null || thread === null) {
+      return
+    }
+    this.say("Forking the thread.")
+    this.report(
+      session.fork(thread.id, item.runId, `${this.threadTitle()} fork`).then((id) => {
+        this.toast = null
+        if (this.thread === thread) {
+          this.openThread(id)
+        }
+        this.deps.redraw()
+      }),
+    )
+  }
+
+  /** What can be done with a row of the thread, the likeliest first. */
+  actions(item: Item): Action[] {
+    const raw = item.raw
+    const out: Action[] = []
+    const copy = (label: string, value: string, said: string) => {
+      const text = clean(value).trimEnd()
+      if (text.trim() !== "") {
+        out.push({ short: "copy", label, key: "", run: () => this.copyText(text, said) })
+      }
+      return text
+    }
+    const writes = !this.readOnly()
+    if (item.type === "user_message" || item.type === "assistant_message" || item.type === "proposed_plan") {
+      const plan = item.type === "proposed_plan"
+      const text = copy(plan ? "Copy plan" : "Copy message", str(raw, plan ? "markdown" : "text"), plan ? "Copied the plan." : "Copied the message.")
+      if (writes && text !== "") {
+        out.push({ short: "quote", label: "Quote in your message", key: "", run: () => this.quote(text) })
+      }
+      if (writes && text !== "" && item.type === "user_message") {
+        out.push({ short: "reuse", label: "Use again in your message", key: "", run: () => this.put(text, "It is in your message, to change and send again.") })
+      }
+      const status = str(this.thread?.runs.get(item.runId), "status")
+      if (item.type === "assistant_message" && item.local && this.parent() === "" && ["completed", "failed", "interrupted", "cancelled"].includes(status)) {
+        out.push({ short: "fork", label: "Fork the thread from here", key: "", run: () => this.fork(item) })
+      }
+    } else if (item.type === "command_execution") {
+      copy("Copy command", str(raw, "input"), "Copied the command.")
+      copy("Copy output", str(raw, "output"), "Copied the output.")
+    } else if (item.type === "file_change") {
+      copy("Copy path", str(raw, "fileName"), "Copied the path.")
+      copy("Copy diff", str(raw, "diffStr"), "Copied the diff.")
+    } else {
+      const block = this.layout.blocks.find((entry) => entry.id === item.id)
+      copy("Copy", (block?.rows ?? []).filter((row) => row.lead >= 0).map((row) => plainOf(row).slice(row.lead).trimEnd()).join("\n"), "Copied.")
+    }
+    return out
+  }
+
+  /** Opens the menu for what is at a cell of the transcript. */
+  private openMenu(x: number, y: number): boolean {
+    this.menu = null
+    const layout = this.layout
+    if (!this.transcriptShown || x < layout.x || x >= layout.x + layout.columns || y < layout.y || y >= layout.y + layout.rows) {
+      return false
+    }
+    const actions: Action[] = []
+    const chosen = this.pickedText()
+    if (chosen !== "") {
+      actions.push({ short: "", label: "Copy selection", key: "ctrl+c", run: () => this.copyPicked() })
+      if (!this.readOnly()) {
+        actions.push({
+          short: "",
+          label: "Quote selection",
+          key: "",
+          run: () => {
+            this.unpick()
+            this.quote(chosen)
+          },
+        })
+      }
+    }
+    const link = this.hitAt(x, y)?.link ?? ""
+    if (link !== "") {
+      actions.push(
+        { short: "", label: "Open link", key: "", run: () => this.aside.visit(link) },
+        { short: "", label: "Copy link", key: "", run: () => this.copyText(link, "Copied the link.") },
+      )
+    }
+    const at = y - layout.y + layout.top - layout.shift
+    const index = layout.blocks.findIndex((block, order) => at >= (layout.starts[order] ?? 0) && at < (layout.starts[order] ?? 0) + block.rows.length)
+    const block = layout.blocks[index]
+    const item = this.thread?.items.find((entry) => entry.id === block?.id)
+    if (item) {
+      actions.push(...this.actions(item))
+      if (block?.rows[0]?.item) {
+        const open = this.details !== this.toggled.has(item.id)
+        actions.push({ short: "", label: open ? "Hide details" : "Show details", key: "", run: () => this.toggleItem(item.id) })
+      }
+    }
+    if (actions.length > 0) {
+      this.menu = { x, y, at: -1, actions }
+    }
+    return true
+  }
+
+  chooseAction(at: number): void {
+    const action = this.menu?.actions[at]
+    this.menu = null
+    action?.run()
+  }
+
+  private menuKey(menu: Menu, key: Key): boolean {
+    const count = menu.actions.length
+    if (key.name === "up" || matchesShortcut(key, "shift+tab")) {
+      menu.at = menu.at <= 0 ? count - 1 : menu.at - 1
+    } else if (key.name === "down" || key.name === "tab") {
+      menu.at = (menu.at + 1) % count
+    } else if (key.name === "enter" || matchesShortcut(key, "space")) {
+      this.chooseAction(menu.at)
+    } else {
+      this.menu = null
+      if (matchesShortcut(key, "ctrl+c") && this.pickedText() !== "") {
+        this.copyPicked()
+      }
+    }
+    return true
+  }
+
+  // Choosing text in the transcript
+
+  /** What is chosen there, while the text it was chosen in is laid out as it was. */
+  pick(): Pick | null {
+    const choice = this.choice
+    return choice !== null && choice.threadId === this.thread?.id && choice.columns === this.layout.columns ? choice.pick : null
+  }
+
+  /** Forgets the choice. False when there was none. */
+  unpick(): boolean {
+    const had = this.pick() !== null
+    this.choice = null
+    if (this.held !== null && this.anchor === this.held) {
+      this.anchor = null
+    }
+    this.held = null
+    return had
+  }
+
+  pickedText(): string {
+    const pick = this.pick()
+    const layout = this.layout
+    const range = pick === null ? null : ends(layout, pick)
+    if (range === null) {
+      return ""
+    }
+    const { first, last } = range
+    let out = ""
+    let before: Block | null = null
+    for (let index = first.block; index <= last.block; index++) {
+      const block = layout.blocks[index]
+      if (!block) {
+        continue
+      }
+      const item = this.thread?.items.find((entry) => entry.id === block.id)
+      const texts = block.rows.map((row) => plainOf(row).slice(Math.max(0, row.lead)))
+      const seams = item ? seamsOf(texts, this.transcript.whole(item)) : []
+      let seam: string | null = null
+      let started = false
+      block.rows.forEach((row, at) => {
+        const part = partOf(row, index, at, first, last)
+        if (part === null) {
+          return
+        }
+        const text = plainOf(row).slice(part.from, part.to)
+        if (!started) {
+          out += before === null ? "" : before.tight && block.tight ? "\n" : "\n\n"
+          out += text
+        } else {
+          out += seam === null ? `\n${text}` : `${seam}${text.replace(/^[\s│┃]+/, "")}`
+        }
+        started = true
+        seam = seams[at] ?? null
+      })
+      before = started ? block : before
+    }
+    return out.replace(/[ \t]+$/gm, "").replace(/^\n+|\n+$/g, "")
+  }
+
+  copyPicked(): void {
+    const text = this.pickedText()
+    this.unpick()
+    if (text !== "") {
+      this.copyText(text, "Copied.")
+    }
+  }
+
+  private setPick(from: Spot, to: Spot): void {
+    this.choice = { pick: { from, to }, threadId: this.thread?.id ?? "", columns: this.layout.columns }
+    this.editor.selectNone()
+  }
+
+  /** Two clicks choose a word, and three the line it is in, however many rows that takes. */
+  private chooseAround(spot: Spot, line: boolean): void {
+    const block = this.layout.blocks.find((entry) => entry.id === spot.block)
+    const row = block?.rows[spot.row]
+    if (!block || !row || row.lead < 0) {
+      return
+    }
+    const text = plainOf(row)
+    if (!line) {
+      const at = this.layout.blocks.indexOf(block)
+      const place = { block: at, row: spot.row, column: spot.column }
+      const part = partOf(row, at, spot.row, place, place)
+      const word = part === null || part.to <= part.from ? null : wordAt(text, part.from)
+      if (word !== null && word.to > word.from) {
+        this.setPick({ ...spot, column: widthOf(text.slice(0, word.from)) }, { ...spot, column: widthOf(text.slice(0, word.to)) - 1 })
+      }
+      return
+    }
+    const item = this.thread?.items.find((entry) => entry.id === block.id)
+    const seams = item ? seamsOf(block.rows.map((entry) => plainOf(entry).slice(Math.max(0, entry.lead))), this.transcript.whole(item)) : []
+    let from = spot.row
+    let to = spot.row
+    while (from > 0 && (seams[from - 1] ?? null) !== null) {
+      from--
+    }
+    while (to < block.rows.length - 1 && (seams[to] ?? null) !== null) {
+      to++
+    }
+    this.setPick({ block: block.id, row: from, column: 0 }, { block: block.id, row: to, column: this.layout.columns })
+  }
+
+  /** The button went down on the transcript: a drag chooses text, and a click is one once it is up. */
+  private beginPick(frame: Frame, mouse: Mouse, hit: Hit | null): void {
+    const layout = this.layout
+    const start = spotAt(layout, mouse.x, mouse.y)
+    this.unpick()
+    const now = Date.now()
+    const same = this.pressed.x === mouse.x && this.pressed.y === mouse.y && now - this.pressed.at < CLICK_MS
+    this.pressed = { x: mouse.x, y: mouse.y, at: now, clicks: same ? (this.pressed.clicks % 3) + 1 : 1 }
+    if (start === null) {
+      hit?.run()
+      return
+    }
+    const clicks = hit === null ? this.pressed.clicks : 1
+    if (clicks > 1) {
+      this.chooseAround(start, clicks === 3)
+    }
+    let last = { x: mouse.x, y: mouse.y }
+    let dragged = false
+    const reach = () => {
+      const end = spotAt(this.layout, last.x, Math.max(this.layout.y, Math.min(this.layout.y + this.layout.rows - 1, last.y)))
+      if (end !== null) {
+        this.setPick(start, end)
+      }
+    }
+    const stop = () => {
+      if (this.picking !== null) {
+        clearInterval(this.picking)
+        this.picking = null
+      }
+    }
+    stop()
+    // Past an edge the transcript moves on, for as long as the mouse is held there.
+    this.picking = setInterval(() => {
+      const above = this.layout.y - last.y
+      const below = last.y - (this.layout.y + this.layout.rows - 1)
+      if (dragged && (above > 0 || below > 0)) {
+        this.scroll(above > 0 ? -Math.min(3, above) : Math.min(3, below))
+        reach()
+      }
+    }, 50)
+    capturePointer(
+      frame,
+      (next) => {
+        const point = next.mouse
+        if (!point) {
+          return true
+        }
+        if (point.action === "drag") {
+          if (!dragged && this.anchor === null && this.busy()) {
+            // What the agent writes would move the text from under the mouse.
+            this.hold()
+          }
+          dragged = dragged || point.x !== mouse.x || point.y !== mouse.y
+          last = { x: point.x, y: point.y }
+          if (dragged) {
+            reach()
+          }
+        } else if (point.action === "release") {
+          stop()
+          if (!dragged) {
+            hit?.run()
+          }
+          if (this.pickedText() === "") {
+            this.unpick()
+          } else {
+            this.say("ctrl+c copies what is selected. The right button has more.")
+          }
+        }
+        return true
+      },
+      { button: "left", onCancel: stop },
+    )
+  }
+
+  private hold(): void {
+    const layout = this.layout
+    for (let index = layout.blocks.length - 1; index >= 0; index--) {
+      const start = layout.starts[index] ?? 0
+      const block = layout.blocks[index]
+      if (block && start <= layout.top) {
+        this.held = { id: block.id, row: layout.top - start }
+        this.anchor = this.held
+        return
+      }
+    }
+  }
+
+  copyPrompt(): void {
+    const last = this.thread?.prompts().at(-1) ?? ""
+    if (last === "") {
+      this.say("There is no message to copy.")
+    } else {
+      this.copyText(last, "Copied your last message.")
+    }
+  }
+
   toggleDetails(): void {
     this.details = !this.details
     this.toggled.clear()
@@ -2075,6 +2458,9 @@ export class App {
     if (key.name === "focus" || key.name === "blur" || key.name === "reply" || key.name === "mouse") {
       return false
     }
+    if (this.menu !== null) {
+      return this.menuKey(this.menu, key)
+    }
     // An open terminal has every key but those that lead away from it.
     const terminal = this.typing() ? this.terminal : null
     if (matchesShortcut(key, "ctrl+c") && (terminal === null || terminal.ended)) {
@@ -2101,6 +2487,9 @@ export class App {
     }
     if (terminal !== null) {
       return this.terminalKey(terminal, key)
+    }
+    if (key.name === "escape" && this.unpick()) {
+      return true
     }
     if (this.globalKey(key)) {
       return true
@@ -2210,6 +2599,10 @@ export class App {
     if (this.viewer !== null || this.help) {
       this.viewer = null
       this.help = false
+      return
+    }
+    if (this.connect === null && this.terminal === null && this.pick() !== null) {
+      this.copyPicked()
       return
     }
     if (this.connect === null && this.panel === null && !this.sidebarFocus && !this.aside.focus && this.terminal === null) {
@@ -2693,18 +3086,29 @@ export class App {
 
   /** A name for what can be pressed at a cell, or "". */
   overAt(x: number, y: number): string {
-    const hit = this.mouse ? this.hitAt(x, y) : null
+    const hit = this.mouse && this.picking === null ? this.hitAt(x, y) : null
     return hit === null || !hit.shows ? "" : hit.group !== "" ? hit.group : `${hit.x},${hit.y},${hit.columns}`
   }
 
   /** A press or a turn of the wheel that no field took. */
-  pointed(key: Key): boolean {
+  pointed(key: Key, frame: Frame): boolean {
     const mouse = key.mouse
     if (!mouse) {
       return false
     }
+    if (mouse.action === "press" && mouse.button === "right") {
+      const open = this.menu !== null
+      return (this.picker === null && this.browser === null && this.openMenu(mouse.x, mouse.y)) || open
+    }
     if (mouse.action === "press" && mouse.button === "left") {
       const hit = this.hitAt(mouse.x, mouse.y)
+      const { x, y, columns, rows } = this.layout
+      const inside = this.transcriptShown && mouse.x >= x && mouse.x < x + columns && mouse.y >= y && mouse.y < y + rows
+      if (inside && (hit === null || hit.text)) {
+        this.beginPick(frame, mouse, hit)
+        return true
+      }
+      this.unpick()
       hit?.run()
       return hit !== null
     }
@@ -2717,6 +3121,9 @@ export class App {
     const by = mouse.action === "scroll-up" ? -3 : mouse.action === "scroll-down" ? 3 : 0
     if (by === 0) {
       return false
+    }
+    if (this.menu !== null) {
+      this.menu = null
     }
     if (this.picker !== null) {
       const count = this.picked().length

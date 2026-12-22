@@ -1,10 +1,10 @@
-import { definePrimitive, type Key, type PrimitiveContext, type RootProps } from "tui"
+import { definePrimitive, type Frame, type Key, type PrimitiveContext, type RootProps } from "tui"
 
 interface StageProps extends RootProps {
   /** Every key, before the field with the focus. True when it handled one. */
   first: (key: Key) => boolean
   /** Presses and the wheel no field under them took. */
-  pointed: (key: Key) => boolean
+  pointed: (key: Key, frame: Frame) => boolean
 }
 
 function createStage() {
@@ -16,7 +16,7 @@ function createStage() {
       const Layer = slot("layer", {
         trap: true,
         keysFirst: (key, layer) => layer.props.first(key),
-        mouse: (key, layer) => layer.props.pointed(key),
+        mouse: (key, layer) => layer.props.pointed(key, layer.frame),
         draw: () => {},
       })
       return { Root, Layer }

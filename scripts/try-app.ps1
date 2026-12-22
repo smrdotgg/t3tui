@@ -100,6 +100,13 @@ Start-Sleep 4
 [Win]::mouse_event(1, 2, 0, 0, 0)
 Start-Sleep 1
 Save-Screen "-typed"
+# The right button, on the agent's message above the three rows that were typed.
+[Win]::SetCursorPos($rect.Left + 380, $rect.Bottom - 143) | Out-Null
+[Win]::mouse_event(8, 0, 0, 0, 0)
+[Win]::mouse_event(16, 0, 0, 0, 0)
+Start-Sleep 1
+Save-Screen "-menu"
+[Windows.Forms.SendKeys]::SendWait("{ESC}")
 [Windows.Forms.SendKeys]::SendWait("%s")
 Start-Sleep 2
 Save-Screen "-usage"

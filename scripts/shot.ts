@@ -134,6 +134,23 @@ if (scene === "approve") {
       await tick()
     }
   }
+} else if (scene === "select" || scene === "menu") {
+  t.stream(snapshot("t1", items.slice(0, -1), { ...more, runs: [runs[0], { id: "r2", status: "completed", startedAt: at(0.3), completedAt: at(0.1) }] }))
+  t.app.pressSidebar("section:working")
+  t.screen.settle()
+  const lines = t.screen.screen()
+  const cell = (value: string): [number, number] => {
+    const y = lines.findIndex((line) => line.includes(value))
+    return [(lines[y] ?? "").indexOf(value), y]
+  }
+  const [x, y] = cell("Read the port from the environment, and")
+  mouse(t, 0, x, y)
+  mouse(t, 32, x + 33, y)
+  mouse(t, 0, x + 33, y, true)
+  if (scene === "menu") {
+    mouse(t, 2, x + 14, y)
+    t.screen.press("down")
+  }
 } else if (scene === "connect") {
   t.app.askServer("")
 }

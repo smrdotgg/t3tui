@@ -3,15 +3,15 @@ import type { App, Hit } from "./app.ts"
 import type { Tone } from "./aside.ts"
 import { type Look, SPIN_MS, SPINNER } from "./look.ts"
 
-/** Makes a place press something. Places of one `group` light up together under the mouse. */
-export function hit(app: App, x: number, y: number, columns: number, rows: number, run: () => void, group = ""): void {
-  const place: Hit = { x, y, columns, rows, run, group, shows: true }
+/** Makes a place press something. Places of one `group` light up together under the mouse. `text` is on what a drag chooses. */
+export function hit(app: App, x: number, y: number, columns: number, rows: number, run: () => void, group = "", on: { text?: boolean; link?: string } = {}): void {
+  const place: Hit = { x, y, columns, rows, run, group, shows: true, text: on.text === true, link: on.link ?? "" }
   app.hits.push(place)
 }
 
 /** Takes the presses on what is not a button: the inside of a box, or what is behind one. */
 export function cover(app: App, x: number, y: number, columns: number, rows: number, run: () => void): void {
-  const place: Hit = { x, y, columns, rows, run, group: "", shows: false }
+  const place: Hit = { x, y, columns, rows, run, group: "", shows: false, text: false, link: "" }
   app.hits.push(place)
 }
 

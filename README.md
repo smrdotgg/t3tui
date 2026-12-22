@@ -78,7 +78,7 @@ Type and press enter. Everything else is in the palette, on `ctrl+k`.
 | `tab` | Queue the message while the agent works |
 | `esc` `esc` | Stop the agent |
 | `ctrl+v` | Paste an image or a file. `alt+v` where the terminal keeps `ctrl+v` |
-| `shift` and arrows | Select in the message. `ctrl+c` copies, `ctrl+x` cuts |
+| `shift` and arrows | Select in the message you write. `ctrl+c` copies, `ctrl+x` cuts |
 | `shift+tab` | Plan mode |
 | `ctrl+l` `alt+e` `alt+p` | Model, reasoning, permissions |
 | `ctrl+r` | The panel at the right, and again to hide it |
@@ -91,7 +91,14 @@ Type and press enter. Everything else is in the palette, on `ctrl+k`.
 | `ctrl+b` | Sidebar |
 | `ctrl+c` `ctrl+c` | Quit |
 
-`@` mentions a file, `/` lists commands, and `$` lists skills. `?` in an empty message shows every key. The mouse works too: drag in the message to select, or double-click a word. Everywhere else, hold shift to select text the terminal's way, or start with `--no-mouse`.
+`@` mentions a file, `/` lists commands, and `$` lists skills. `?` in an empty message shows every key. The mouse works too.
+
+**Select and copy.** Drag over any text, in the thread or in the message you are writing. Two clicks take a word, and three a line. `ctrl+c` copies it, without the line breaks that only the window made. Below each message you sent are `copy`, `quote`, and `reuse`, which puts it in the message box to change and send again. The right button has those for everything in the thread, and more: a command's output, a file's diff, a link's address, or a new thread forked from one of the agent's replies. To select the terminal's own way, hold shift, or start with `--no-mouse`.
+
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="docs/menu-light.svg">
+  <img alt="Selected text in a sent message, and the menu of the right button beside it" src="docs/menu.svg">
+</picture>
 
 Links open on a click, in messages and in terminals. A web address opens in your browser, one on the server's own `localhost` goes through SSH, and a file opens in your editor at its line.
 

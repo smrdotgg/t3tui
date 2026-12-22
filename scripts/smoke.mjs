@@ -255,6 +255,26 @@ if (pty === null) {
     // Without this mode a terminal keeps drags to itself. Windows' console hides it from here.
     assert.ok(output.includes("\x1b[?1003h"), "asks the terminal for drags")
   }
+  const point = async (code, x, y, end) => {
+    terminal.write(`\x1b[<${code};${x};${y}${end}`)
+    await new Promise((done) => setTimeout(done, 60))
+  }
+  // The agent's message is on the row above the composer's, after an empty one.
+  output = ""
+  await point(0, 37, 25, "M")
+  await point(32, 41, 25, "M")
+  await point(0, 41, 25, "m")
+  await until("selects in the thread", () => output.includes("what is selected"))
+  output = ""
+  await point(2, 45, 25, "M")
+  await point(2, 45, 25, "m")
+  await until("opens the menu", () => output.includes("Copy selection") && output.includes("Copy message"))
+  terminal.write("\x1b")
+  await new Promise((done) => setTimeout(done, 300))
+  terminal.write("\x1b")
+  await new Promise((done) => setTimeout(done, 300))
+  console.log("ok  selects in the thread, and opens the menu of the right button")
+
   // Drags over "old", in the composer's own cells, and types over it.
   await type("an old bug")
   const mouse = async (code, column, end) => {
