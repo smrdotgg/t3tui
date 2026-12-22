@@ -83,7 +83,7 @@ test("lines the window broke are whole again, and what is drawn around them stay
   const code = find(t, "const port")
   const list = find(t, "one thing")
   drag(t, [code[0] - 2, code[1]], [list[0] + 8, list[1]])
-  assert.equal(t.app.pickedText(), "  const port = 1\n    listen(port)\n\n• one thing")
+  assert.equal(t.app.pickedText(), "const port = 1\n  listen(port)\n\n• one thing")
 })
 
 test("a choice goes over messages, takes wide characters whole, and stays with its text", () => {
@@ -226,4 +226,18 @@ test("while the agent writes, a choice holds the view until it is let go", () =>
   assert.deepEqual(t.log.copied, ["line 38"])
   assert.ok(find(t, "line 40")[1] < 14)
   assert.equal(t.app.anchor, null)
+})
+
+test("the agent's text is chosen the same way, also while it is written, and code keeps only its own spaces", () => {
+  for (const streaming of [false, true]) {
+    const t = start(90, 32, { config: { sidebar: false, aside: false } })
+    t.stream(snapshot("t1", [item("assistant_message", { streaming, text: "It reads **PORT** now:\n\n```ts\nif (port) {\n  listen(port)\n}\n```\n\n`PORT` alone" })]))
+    const [x, y] = find(t, "reads")
+    drag(t, [x, y], [x + 9, y])
+    assert.equal(t.app.pickedText(), "reads PORT")
+    const code = find(t, "if (port)")
+    const end = find(t, "alone")
+    drag(t, [code[0] - 2, code[1]], [end[0] + 4, end[1]])
+    assert.equal(t.app.pickedText(), "if (port) {\n  listen(port)\n}\n\nPORT alone")
+  }
 })

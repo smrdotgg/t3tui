@@ -307,7 +307,7 @@ export class Transcript {
       const rows = [row([{ text: "Plan", style: look.accentBold }]), row([])]
       for (const line of this.prose(str(raw, "markdown"), 2)) {
         line.line.unshift({ text: "│ ", style: look.accent })
-        line.lead = 2
+        line.lead += 2
         rows.push(line)
       }
       return { id: item.id, rows, tight: false }
@@ -419,9 +419,16 @@ export class Transcript {
     const rows: Row[] = []
     // Drawn from the cache, so its spans are copied before any row is changed.
     for (const line of this.markdown?.lines(clean(source), Math.max(10, this.width - less)) ?? []) {
-      rows.push(row([...line]))
+      rows.push(row([...line], "", this.codeAt(line)))
     }
     return rows
+  }
+
+  /** How far in a line of a code block is drawn, which is not part of the code. */
+  private codeAt(line: Line): number {
+    const code = line.at(-1)
+    const before = line.slice(0, -1).map((span) => span.text).join("")
+    return code !== undefined && code.style === this.look?.code && before.trim() === "" ? before.length : 0
   }
 
   private path(path: string): string {
