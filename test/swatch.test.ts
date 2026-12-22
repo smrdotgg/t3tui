@@ -100,21 +100,21 @@ test("an image has its colors before its name, in the composer and once it is se
   t.screen.press("ctrl+v")
   await tick(50)
   t.screen.settle()
-  assert.match(t.text(), /■■■■■ image\.png \d+ KB × +notes\.txt/)
+  assert.match(t.text(), /■■■■■ image\.png \d+ KB {2}× +notes\.txt/)
   const seen = colorsAt("image.png")
-  // One pill, and a × that lights up by itself.
+  // One pill, and a × that lights up by itself, with the space on both its sides.
   const pill = t.screen.find("image.png") ?? { x: 0, y: 0 }
   const cross = t.screen.find("×") ?? { x: 0, y: 0 }
-  const backs = () => [pill.x - 7, pill.x - 3, pill.x, cross.x - 1, cross.x].map((x) => t.screen.cell(x, pill.y).bg)
+  const backs = () => [pill.x - 7, pill.x - 3, pill.x, cross.x - 2, cross.x - 1, cross.x, cross.x + 1].map((x) => t.screen.cell(x, pill.y).bg)
   const [rest] = backs()
   assert.notEqual(rest, undefined)
   assert.equal(new Set(backs()).size, 1)
   mouse(t, 35, cross.x, cross.y)
   t.screen.settle()
-  assert.deepEqual(backs().map((back) => back === rest), [true, true, true, true, false])
+  assert.deepEqual(backs().map((back) => back === rest), [true, true, true, true, false, false, false])
   mouse(t, 35, pill.x, pill.y)
   t.screen.settle()
-  assert.deepEqual(backs().map((back) => back === rest), [false, false, false, false, true])
+  assert.deepEqual(backs().map((back) => back === rest), [false, false, false, false, true, true, true])
   assert.equal(new Set(seen).size, 5)
   assert.match(seen.join(), /#f07178/)
   t.session.answers.set("attachments.createUploadUrl", { attachmentId: "a-1", relativeUrl: "/up" })

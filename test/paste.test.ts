@@ -25,7 +25,7 @@ test("an empty paste, as Windows Terminal sends for an image, attaches the clipb
   t.screen.press("ctrl+v")
   await tick()
   t.screen.settle()
-  assert.match(t.text(), / image\.png 1 KB × +(■■■■■ )?image-2\.png 1 KB ×/)
+  assert.match(t.text(), / image\.png 1 KB {2}× +(■■■■■ )?image-2\.png 1 KB {2}×/)
   t.screen.press("enter")
   await tick()
   await tick()
@@ -222,4 +222,23 @@ test("working threads fold away at the bottom, and come back when they are done"
   assert.equal(row?.section(now), "working")
   assert.equal(row?.section(now + 3000), "active")
   t.stream(snapshot("b", []))
+})
+
+test("the button that removes an image takes in the space on both its sides, and nothing of the image", async () => {
+  for (const [from, removed] of [[-2, false], [-1, true], [0, true], [1, true], [2, false]] as const) {
+    const t = start()
+    t.log.clip = { files: [{ name: "image.png", mime: "image/png", image: true, bytes: PNG }], text: "", problem: "" }
+    t.screen.press("ctrl+v")
+    await tick()
+    t.screen.settle()
+    const cross = t.screen.find("×")
+    assert.ok(cross)
+    // All three light up together.
+    mouse(t, 35, cross.x + from, cross.y)
+    t.screen.settle()
+    const lit = t.app.hitAt(cross.x + from, cross.y)
+    assert.equal(lit?.tip === "Take it off the message" && lit.columns === 3 && lit.x === cross.x - 1, removed)
+    t.screen.click(cross.x + from, cross.y)
+    assert.equal(t.app.files().length, removed ? 0 : 1)
+  }
 })

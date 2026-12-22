@@ -955,7 +955,8 @@ function drawAttached(app: App, look: Look, rect: Rect): void {
     }
     row.push({ text: `${swatches.length > 0 ? " " : ""}${name} `, style: raised }, { text: `${sizeOf(file.bytes.length)} `, style: look.raisedDim })
     const columns = row.reduce((total, span) => total + widthOf(span.text), 0)
-    const wide = columns + 3
+    // Its button and the space around that, and one cell before the next.
+    const wide = columns + 4
     if (x + wide + (left > 1 ? 8 : 0) > rect.x + rect.columns && at > 0) {
       text(frame, x, rect.y, `${left} more`, look.dim, rect)
       return
@@ -964,12 +965,12 @@ function drawAttached(app: App, look: Look, rect: Rect): void {
     for (const span of row) {
       next = text(frame, next, rect.y, span.text, span.style, rect)
     }
-    text(frame, next, rect.y, "× ", look.raisedDim, rect)
+    text(frame, next, rect.y, " × ", look.raisedDim, rect)
     if (file.image) {
       hit(app, x, rect.y, columns, 1, () => app.openImage(file.name, file.bytes), "", { tip: "Open the image" })
     }
     const index = at
-    hit(app, next, rect.y, 1, 1, () => app.detach(index), "", { tip: "Take it off the message" })
+    hit(app, next, rect.y, 3, 1, () => app.detach(index), "", { tip: "Take it off the message" })
     x += wide
   }
   if (app.reading > 0) {
