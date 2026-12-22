@@ -4,14 +4,18 @@
 set -eu
 node "$(dirname "$0")/serve.mjs" "$1" 8125 &
 server=$!
-home="$(mktemp -d)"
-trap 'kill $server; rm -rf "$home"' EXIT
+work="$(mktemp -d)"
+trap 'kill $server; rm -rf "$work"' EXIT
+# Reached through a link, as some homes are.
+mkdir "$work/real"
+ln -s real "$work/home"
+home="$work/home"
 installer="$(cd "$(dirname "$0")/.." && pwd)/install.sh"
 bin="$home/.local/bin"
 
 fail() {
   echo "$1" >&2
-  find "$home" >&2
+  find "$home/" >&2
   exit 1
 }
 # With nothing of the machine's own, so it adds the app and changes the PATH as for a person.

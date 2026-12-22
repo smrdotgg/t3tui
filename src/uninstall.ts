@@ -1,22 +1,19 @@
 import { spawnSync } from "node:child_process"
-import { existsSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, readdirSync, readFileSync, realpathSync, renameSync, rmdirSync, rmSync, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { dirname, join } from "node:path"
 import { configDir } from "./config.ts"
 import { forgetApp, windowFiles } from "./shortcut.ts"
 
-/** A startup file without the lines that install.sh put in it for `dir`. */
-export function withoutPath(text: string, dir: string): string {
-  for (const line of [`export PATH="${dir}:$PATH"`, `set -gx PATH "${dir}" $PATH`]) {
-    const added = `# t3tui\n${line}\n`
-    const at = text.indexOf(added)
-    // A line of its own, and not the end of another one.
-    if (at === 0 || (at > 0 && text[at - 1] === "\n")) {
-      const blank = at === 1 || text.slice(at - 2, at) === "\n\n" ? 1 : 0
-      return text.slice(0, at - blank) + text.slice(at + added.length)
-    }
-  }
-  return text
+/** A startup file without the lines that install.sh put in it for a folder that `is` the one. */
+export function withoutPath(text: string, is: (dir: string) => boolean): string {
+  return text.replace(/(^|\n)(\n?)# t3tui\n(?:export PATH="([^"\n]*):\$PATH"|set -gx PATH "([^"\n]*)" \$PATH)\n/g, (all: string, before: string, _blank: string, posix: string | undefined, fish: string | undefined) =>
+    is(posix ?? fish ?? "") ? before : all,
+  )
+}
+
+function real(path: string): string {
+  return existsSync(path) ? realpathSync(path) : path
 }
 
 /** The startup files install.sh picks from. */
@@ -31,13 +28,14 @@ function profiles(): string[] {
   ]
 }
 
+/** `dir` is where t3tui really is, and the lines may name a link to it. */
 function leavePath(dir: string): void {
   for (const file of profiles()) {
     if (!existsSync(file)) {
       continue
     }
     const before = readFileSync(file, "utf8")
-    const after = withoutPath(before, dir)
+    const after = withoutPath(before, (found) => real(found) === real(dir))
     if (after === before) {
       continue
     }
