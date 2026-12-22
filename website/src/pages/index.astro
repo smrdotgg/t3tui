@@ -1,0 +1,250 @@
+---
+import icon from "../../../docs/icon.svg?url"
+import av1 from "../video/demo.av1.mp4?url"
+import h264 from "../video/demo.h264.mp4?url"
+import poster from "../video/poster.webp?url"
+
+const commands = [
+  { id: "windows", name: "Windows", text: "irm https://t3tui.smr.gg/install.ps1 | iex" },
+  { id: "unix", name: "Mac / Linux", text: "curl -fsSL https://t3tui.smr.gg/install.sh | sh" },
+]
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <title>t3tui</title>
+    <meta name="description" content="A native TUI client for your T3 Code server" />
+    <link rel="icon" type="image/svg+xml" href={icon} />
+    <link rel="preload" as="image" href={poster} />
+  </head>
+  <body>
+    <nav>
+      <a href="https://github.com/smrdotgg/t3tui">GitHub</a>
+      <a href="https://x.com/smrdotgg">Twitter</a>
+    </nav>
+    <main>
+      <header>
+        <div>
+          <h1>t3tui</h1>
+          <p>A native TUI client for your T3 Code server</p>
+        </div>
+        <form class="install" aria-label="Install">
+          <fieldset>
+            {
+              commands.map(({ id, name }) => (
+                <label>
+                  <input type="radio" name="system" value={id} checked={id === "unix"} />
+                  {name}
+                </label>
+              ))
+            }
+          </fieldset>
+          {
+            commands.map(({ id, text }) => (
+              <button type="button" class="command" data-system={id}>
+                <code>{text}</code>
+                <span aria-live="polite">Copy</span>
+              </button>
+            ))
+          }
+        </form>
+        <script is:inline>
+          // Before anything shows, so that the right tab is the first one seen.
+          if (/Windows/.test(navigator.userAgent)) {
+            document.querySelector("input[value=windows]").checked = true
+          }
+        </script>
+      </header>
+      <video poster={poster} width="2576" height="1360" muted loop playsinline data-av1={av1} data-h264={h264} aria-label="t3tui at work: a new thread finds out why checkout is slow and fixes it, while another asks to run a command"></video>
+    </main>
+    <script>
+      for (const button of document.querySelectorAll<HTMLButtonElement>(".command")) {
+        const says = button.querySelector("span")
+        const text = button.querySelector("code")?.textContent ?? ""
+        let back = 0
+        button.addEventListener("click", async () => {
+          await navigator.clipboard.writeText(text)
+          if (says) {
+            says.textContent = "Copied"
+            clearTimeout(back)
+            back = window.setTimeout(() => (says.textContent = "Copy"), 1500)
+          }
+        })
+      }
+
+      // Safari plays a video only from a server that sends parts of a file, and Cloudflare's static
+      // files come whole. So the page gets the file itself, and plays it from memory.
+      const video = document.querySelector("video")
+      if (video) {
+        const plays = video.canPlayType('video/mp4; codecs="av01.0.12M.08"') === "probably"
+        const file = await fetch((plays ? video.dataset.av1 : video.dataset.h264) ?? "")
+        if (file.ok) {
+          video.src = URL.createObjectURL(await file.blob())
+          if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
+            video.controls = true
+          } else {
+            video.play().catch(() => (video.controls = true))
+            video.addEventListener("click", () => (video.paused ? video.play() : video.pause()))
+          }
+        }
+      }
+    </script>
+  </body>
+</html>
+
+<style is:global>
+  @font-face {
+    font-family: "Geist Mono";
+    font-weight: 100 900;
+    font-display: swap;
+    src: url("geist/fonts/geist-mono/GeistMono-Variable.woff2") format("woff2");
+  }
+  * {
+    box-sizing: border-box;
+    margin: 0;
+  }
+  body {
+    /* The video is drawn at twice this width, so it is sharpest here. */
+    --wide: 1288px;
+    --line: #2b2c31;
+    --dim: #92959f;
+    background: #000;
+    color: #e6e7eb;
+    font: 15px/1.5 "Geist Mono", ui-monospace, monospace;
+    width: min(100% - 48px, var(--wide));
+    margin: 0 auto;
+    padding-bottom: 48px;
+  }
+  a,
+  button {
+    color: inherit;
+    font: inherit;
+  }
+  :focus-visible,
+  label:has(:focus-visible) {
+    outline: 2px solid #d58be0;
+    outline-offset: 2px;
+  }
+  nav {
+    display: flex;
+    justify-content: flex-end;
+    gap: 24px;
+    padding: 24px 0;
+  }
+  nav a {
+    color: var(--dim);
+    text-decoration: none;
+  }
+  nav a:hover {
+    color: inherit;
+  }
+  header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 40px 48px;
+    padding: 16px 0 36px;
+  }
+  h1 {
+    font-size: 40px;
+    font-weight: 600;
+    letter-spacing: -0.04em;
+    line-height: 1.2;
+  }
+  header p {
+    margin-top: 8px;
+    color: var(--dim);
+  }
+  .install {
+    min-width: 0;
+    max-width: 100%;
+  }
+  fieldset {
+    display: flex;
+    justify-content: flex-end;
+    border: 0;
+    padding: 0;
+  }
+  label {
+    padding: 6px 14px;
+    border: 1px solid var(--line);
+    border-bottom: 0;
+    color: var(--dim);
+    font-size: 13px;
+    cursor: pointer;
+  }
+  label + label {
+    border-left: 0;
+  }
+  label:hover {
+    color: #e6e7eb;
+  }
+  label:has(:checked) {
+    background: #17181b;
+    color: #e6e7eb;
+  }
+  label input {
+    position: absolute;
+    opacity: 0;
+    pointer-events: none;
+  }
+  .command {
+    display: none;
+    align-items: center;
+    justify-content: space-between;
+    gap: 28px;
+    width: 100%;
+    padding: 18px 20px;
+    border: 1px solid var(--line);
+    background: #0b0b0d;
+    text-align: left;
+    cursor: pointer;
+  }
+  .command:hover {
+    background: #17181b;
+  }
+  .install:has([value="windows"]:checked) [data-system="windows"],
+  .install:has([value="unix"]:checked) [data-system="unix"] {
+    display: flex;
+  }
+  code {
+    font: inherit;
+    overflow-wrap: anywhere;
+  }
+  .command span {
+    flex: none;
+    width: 6ch;
+    color: var(--dim);
+    text-align: right;
+  }
+  video {
+    display: block;
+    width: 100%;
+    height: auto;
+    outline: 1px solid var(--line);
+  }
+  @media (max-width: 700px) {
+    header {
+      padding: 16px 0 32px;
+    }
+    .install {
+      width: 100%;
+    }
+    .command {
+      gap: 16px;
+      padding: 16px;
+      font-size: 13px;
+    }
+    /* Only the thread in the middle, large enough to read. */
+    video {
+      aspect-ratio: 1243 / 1360;
+      object-fit: cover;
+      object-position: 47.4% 0;
+    }
+  }
+</style>

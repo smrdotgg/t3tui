@@ -1,0 +1,19 @@
+{
+  "name": "t3tui-website",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro build",
+    "video": "node video/render.ts",
+    "secrets": "node scripts/secrets.mjs"
+  },
+  "dependencies": {
+    "astro": "^7.5.3",
+    "geist": "^1.10.0"
+  },
+  "devDependencies": {
+    "playwright-core": "^1.66.1",
+    "sst": "^4.17.2"
+  }
+}

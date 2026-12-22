@@ -3,3 +3,8 @@ dist
 *.log
 .scriptc*
 .probe/
+.env
+.env.*
+.sst
+.astro
+.video
