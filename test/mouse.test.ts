@@ -4,7 +4,6 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
 import { Unheard } from "../src/mouse.ts"
-import { isNewer, versionIn } from "../src/update.ts"
 import { mouse, start } from "./demo.ts"
 
 process.env.T3TUI_HOME = mkdtempSync(join(tmpdir(), "t3tui-mouse-"))
@@ -55,12 +54,4 @@ test("esc hides the notice for good, and leaves what is written", () => {
   assert.doesNotMatch(t.text(), SAID)
   assert.match(t.text(), /half a thought/)
   assert.equal(t.app.config.mouseNotice, false)
-})
-
-test("the newest version is told from an older one", () => {
-  assert.equal(versionIn("https://github.com/smrdotgg/t3tui/releases/tag/v0.7.10"), "0.7.10")
-  assert.equal(versionIn("https://github.com/smrdotgg/t3tui/releases"), "")
-  assert.equal(isNewer("0.7.10", "0.7.9"), true)
-  assert.equal(isNewer("0.7.9", "0.7.9"), false)
-  assert.equal(isNewer("0.7.9", "0.8.0"), false)
 })

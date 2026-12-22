@@ -21,7 +21,7 @@ Windows, in PowerShell:
 irm https://github.com/smrdotgg/t3tui/releases/latest/download/install.ps1 | iex; t3tui
 ```
 
-There is nothing else to install. t3tui itself is one file: 8 to 13 MB. `t3tui update` gets the newest version. The scripts check the download against the release's checksums, install to `~/.local/bin` or `%LOCALAPPDATA%\Programs\t3tui`, and add that folder to your PATH. [install.sh](install.sh) and [install.ps1](install.ps1) list the settings that change this.
+There is nothing else to install. t3tui itself is one file: 8 to 13 MB. `t3tui update` gets the newest version, if you do not have it yet. The scripts check the download against the release's checksums, install to `~/.local/bin` or `%LOCALAPPDATA%\Programs\t3tui`, and add that folder to your PATH. [install.sh](install.sh) and [install.ps1](install.ps1) list the settings that change this.
 
 The installer also adds **T3TUI** to the Start menu, or on a desktop system to your applications. It opens t3tui in a window of its own, so there is no terminal to open first.
 
@@ -111,7 +111,12 @@ Type and press enter. Everything else is in the palette, on `ctrl+k`.
 
 **Descriptions.** Rest the mouse on a button for a moment, and a small balloon says what it does and which shortcut does the same.
 
-**Settings.** `/settings`, or Settings in the palette, turns off what you do not want: the buttons above selected text, the balloons, folding, the sidebar, and the panel at the right.
+**When the mouse does not work.** Some terminals keep it to themselves, and t3tui then says so in the corner. The usual reasons:
+
+- **tmux** keeps it until you put `set -g mouse on` in `~/.tmux.conf`.
+- **Windows 10** does not pass it on to most terminals, Alacritty among them. Windows Terminal and T3TUI's own window bring their own copy of the part that does.
+
+**Settings.** `/settings`, or Settings in the palette, turns off what you do not want: the buttons above selected text, the balloons, the notice about the mouse, folding, the sidebar, and the panel at the right.
 
 Links open on a click, in messages and in terminals. A web address opens in your browser, one on the server's own `localhost` goes through SSH, and a file opens in your editor at its line.
 
