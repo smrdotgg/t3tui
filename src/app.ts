@@ -489,27 +489,18 @@ export class App {
     }
   }
 
+  /** Whether the last frame had a spinner in it. */
+  spins = false
+
   /** Whether anything on screen is moving, so the app draws again without an event. */
   animated(): boolean {
-    if (this.connect?.busy === true || this.toast !== null || this.sending.length > 0 || this.reading > 0) {
+    if (this.spins || this.toast !== null) {
       return true
     }
-    const session = this.session
-    if (session === null) {
-      return false
-    }
-    if (session.phase !== "online" || !session.shell.ready) {
-      return session.phase !== "blocked"
-    }
-    if (this.thread !== null && (!this.thread.loaded || this.busy())) {
-      return true
-    }
-    if (this.aside.doing() !== "" || (this.aside.shown && this.aside.runningAgents() > 0)) {
-      return true
-    }
+    // One that just stopped moves out of its section a little later.
     const now = Date.now()
-    for (const row of this.sidebarShown ? session.shell.threads.values() : []) {
-      if (row.listed && (row.working || row.lingers(now))) {
+    for (const row of this.sidebarShown ? (this.session?.shell.threads.values() ?? []) : []) {
+      if (row.listed && row.lingers(now)) {
         return true
       }
     }

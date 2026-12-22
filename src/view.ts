@@ -5,7 +5,7 @@ import { drawAside, drawTerminal } from "./aside-view.ts"
 import type { Browser, Row } from "./browse.ts"
 import { diffMark, diffStyle } from "./diff.ts"
 import { sizeOf } from "./clipboard.ts"
-import { cover, drawOver, drawTip, hit, overlay, rightText, spinner } from "./draw.ts"
+import { cover, drawOver, drawTip, hit, overlay, rightText, spinner, spinnerDrawn } from "./draw.ts"
 import { EditorField } from "./editor.ts"
 import { editorName } from "./open.ts"
 import { ends, partOf, plainOf } from "./pick.ts"
@@ -69,6 +69,7 @@ export function draw(app: App, frame: Frame): void {
   }
   drawOver(app, frame)
   drawTip(app, look)
+  app.spins = spinnerDrawn()
   app.updateTitle()
 }
 

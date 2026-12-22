@@ -5,7 +5,7 @@ import { join } from "node:path"
 import { mock, test } from "node:test"
 import type { Obj } from "../src/json.ts"
 import { ThreadRow } from "../src/store.ts"
-import { at, start, threadRow } from "./demo.ts"
+import { at, item, snapshot, start, threadRow } from "./demo.ts"
 
 process.env.T3TUI_HOME = mkdtempSync(join(tmpdir(), "t3tui-waiting-"))
 
@@ -160,4 +160,21 @@ test("a sign-in sounds each time one is needed, and a monitor's thread once the 
   mock.timers.tick(10_000)
   assert.equal(bells(t), 3)
   mock.timers.reset()
+})
+
+test("the spinner of the Working section moves whatever its threads are doing, and an idle screen stays still", () => {
+  const open = (doing: Obj) => {
+    const t = start(110, 32, { threads: [threadRow("a", "First", { latestUserMessageAt: at(1) }), threadRow("b", "Second", doing)] })
+    // The thread on screen has nothing going on itself.
+    t.stream(snapshot("a", [item("assistant_message", { text: "Done." })]))
+    assert.equal(t.app.thread?.id, "a")
+    assert.match(t.text(), /Done\./)
+    return t
+  }
+  assert.equal(open({ status: "completed" }).app.animated(), false)
+  for (const doing of [{ status: "running" }, { status: "completed", pendingBackgroundTasks: [agent] }]) {
+    const t = open(doing)
+    assert.match(t.text(), /Working 1/)
+    assert.equal(t.app.animated(), true)
+  }
 })

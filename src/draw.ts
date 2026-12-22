@@ -118,7 +118,17 @@ const STRIKETHROUGH = 32
 const RGB = 0x1000000
 const PACKED = 0x80000000
 
+let spun = false
+
+/** Whether a spinner was drawn since this was last asked. */
+export function spinnerDrawn(): boolean {
+  const was = spun
+  spun = false
+  return was
+}
+
 export function spinner(frame: Frame): string {
+  spun = true
   return SPINNER[Math.floor(frame.time / SPIN_MS) % SPINNER.length] ?? "·"
 }
 
