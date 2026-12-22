@@ -1,3 +1,3 @@
 /** Kept the same as package.json. The release checks it. */
-export const VERSION = "0.5.1"
+export const VERSION = "0.6.0"
 export const REPO = "smrdotgg/t3tui"

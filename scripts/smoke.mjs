@@ -225,8 +225,8 @@ if (pty === null) {
   })
   let exit = null
   terminal.onExit((event) => (exit = event.exitCode))
-  const until = async (what, check) => {
-    const end = Date.now() + 15_000
+  const until = async (what, check, seconds = 15) => {
+    const end = Date.now() + seconds * 1000
     while (!check()) {
       assert.ok(Date.now() < end, `${what}\n${JSON.stringify(output.slice(-3000))}`)
       await new Promise((done) => setTimeout(done, 50))
@@ -268,7 +268,10 @@ if (pty === null) {
   await type("new")
   output = ""
   terminal.write(paste)
-  await until("reads the clipboard", () => output.includes("image.png"))
+  // A busy Windows machine can take long to start PowerShell. t3tui gives it 20 seconds.
+  const pasted = Date.now()
+  await until("reads the clipboard", () => output.includes("image.png"), 25)
+  console.log(`    the clipboard took ${Date.now() - pasted} ms`)
   await type("\r")
   await until("sends the image", () => sent.some((command) => command.attachments?.length === 1))
   const last = sent.find((command) => command.attachments?.length === 1)

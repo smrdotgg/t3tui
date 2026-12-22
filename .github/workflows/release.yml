@@ -162,8 +162,6 @@ jobs:
           irm http://127.0.0.1:8123/install.ps1 | iex
           # Again, over the copy that is there.
           irm http://127.0.0.1:8123/install.ps1 | iex
-          # Where it is another day than in UTC, which is the runner's own zone.
-          tzutil /s $(if ([DateTime]::UtcNow.Hour -ge 10) { "Line Islands Standard Time" } else { "Hawaiian Standard Time" })
           node scripts/smoke.mjs "$env:RUNNER_TEMP\bin\t3tui.exe"
           $code = $LASTEXITCODE
           Stop-Process $server
@@ -185,6 +183,15 @@ jobs:
           $server = Start-Process node -ArgumentList "scripts/smoke.mjs", "--serve", "8124" -PassThru -NoNewWindow
           scripts/try-app.ps1 "$env:RUNNER_TEMP\bin\t3tui.exe" "$env:RUNNER_TEMP\app.png" mesa\x64
           Stop-Process $server
+      # Where it is another day than in UTC, which is the runner's own zone. This comes last: once the
+      # zone has changed, PowerShell takes many seconds to load what reads the clipboard.
+      - name: Run it in another time zone
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          tzutil /s $(if ([DateTime]::UtcNow.Hour -ge 10) { "Line Islands Standard Time" } else { "Hawaiian Standard Time" })
+          node scripts/smoke.mjs "$env:RUNNER_TEMP\bin\t3tui.exe"
+          exit $LASTEXITCODE
       - uses: actions/upload-artifact@v7
         if: always()
         with:
