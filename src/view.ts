@@ -8,7 +8,7 @@ import { sizeOf } from "./clipboard.ts"
 import { cover, drawOver, drawTip, hit, overlay, rightText, spinner, spinnerDrawn } from "./draw.ts"
 import { EditorField } from "./editor.ts"
 import { editorName } from "./open.ts"
-import { ends, partOf, plainOf } from "./pick.ts"
+import { ends, partOf, passes, plainOf } from "./pick.ts"
 import { ago, baseName, clean, oneLine, plural, shortPath, took } from "./format.ts"
 import { num, str, time } from "./json.ts"
 import { type Look, lookOf, theme } from "./look.ts"
@@ -771,7 +771,7 @@ function drawTranscript(app: App, look: Look, rect: Rect): void {
       for (const [from, to, url] of links) {
         hit(app, from, y, Math.min(to, rect.x + rect.columns) - from, 1, () => app.aside.visit(url), `link:${block.id}:${url}`, { text: true, link: url, tip: url })
       }
-      const part = range === null ? null : partOf(row, index, at, range.first, range.last)
+      const part = pick === null || range === null || passes(pick, block) ? null : partOf(row, index, at, range.first, range.last)
       if (part !== null) {
         const said = plainOf(row)
         // A chosen empty line shows as a space.

@@ -27,6 +27,8 @@ export interface Row {
 export interface Block {
   id: string
   rows: Row[]
+  /** Whether it is a message, or a plan. */
+  said?: boolean
   /** One row of work: such blocks sit together without a blank row between. */
   tight: boolean
   /** Whether its last row is for what can be done with it. */
@@ -81,6 +83,7 @@ export function blockAt(blocks: Block[], id: string): number {
   return own >= 0 ? own : blocks.findIndex((block) => block.steps?.includes(step) === true)
 }
 
+const SAID = new Set(["user_message", "assistant_message", "sent_message", "proposed_plan"])
 const LONGEST = 400
 const OUTPUT_ROWS = 40
 
@@ -174,6 +177,7 @@ export class Transcript {
     this.width = width - inset
     const block = this.block(item, open, request)
     if (block !== null) {
+      block.said = SAID.has(item.type)
       this.link(look, block, item)
       for (const line of inset > 0 ? block.rows : []) {
         line.line.unshift({ text: " ".repeat(inset), style: look.plain })

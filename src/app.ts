@@ -7,13 +7,14 @@ import { type Attached, type Clip, pastedImages, readClipboard, shelve } from ".
 import { type Config, SIDEBAR, rememberServer, saveConfig, type Server } from "./config.ts"
 import { type Diff, readDiff } from "./diff.ts"
 import { Editor } from "./editor.ts"
+import { isWork } from "./fold.ts"
 import { baseName, clean, plural, score, shortPath } from "./format.ts"
 import { bool, get, isObj, list, type Obj, obj, str } from "./json.ts"
 import { parsePairing } from "./link.ts"
 import type { NoMouse } from "./mouse.ts"
 import { Notices } from "./notice.ts"
 import { editorName, openable, openUrl } from "./open.ts"
-import { ends, partOf, type Pick, plainOf, seamsOf, type Spot, spotAt, wordAt } from "./pick.ts"
+import { ends, partOf, passes, type Pick, plainOf, seamsOf, type Spot, spotAt, wordAt } from "./pick.ts"
 import { isLoopback, pairOverSsh, pairThroughTunnel } from "./remote.ts"
 import { Session, type SessionEvents } from "./session.ts"
 import type { Item, Model, Provider, Queued, ThreadModel, ThreadRow } from "./store.ts"
@@ -26,6 +27,8 @@ import { PERIODS, Usage } from "./usage.ts"
 /** The least columns of the sidebar, and how near the edge its divider hides it. */
 export const NARROWEST = 24
 const HIDES = 12
+/** The empty columns before the transcript. */
+const MARGIN = 2
 
 export interface Choice {
   label: string
@@ -2372,7 +2375,7 @@ export class App {
     const pick = this.pick()
     const layout = this.layout
     const range = pick === null ? null : ends(layout, pick)
-    if (range === null) {
+    if (pick === null || range === null) {
       return ""
     }
     const { first, last } = range
@@ -2380,7 +2383,7 @@ export class App {
     let before: Block | null = null
     for (let index = first.block; index <= last.block; index++) {
       const block = layout.blocks[index]
-      if (!block) {
+      if (!block || passes(pick, block)) {
         continue
       }
       const item = this.thread?.items.find((entry) => entry.id === block.id)
@@ -2436,8 +2439,23 @@ export class App {
     return this.readOnly() ? [copy] : [{ short: "quote", label: "Quote it in your message", key: "", run: () => this.quotePicked() }, copy]
   }
 
-  private setPick(from: Spot, to: Spot): void {
-    this.choice = { pick: { from, to }, threadId: this.thread?.id ?? "", columns: this.layout.columns }
+  /** Whether a choice that begins here is of messages only: in one, or on work that is not open. */
+  private startsSaid(spot: Spot, y: number): boolean {
+    const { blocks, starts, top, shift } = this.layout
+    const at = blocks.findIndex((entry) => entry.id === spot.block)
+    const block = blocks[at]
+    // Between two blocks it is on neither.
+    const below = y - this.layout.y + top - shift >= (starts[at] ?? 0) + (block?.rows.length ?? 0)
+    if (!block || below || block.said || block.steps) {
+      return true
+    }
+    const item = this.thread?.items.find((entry) => entry.id === block.id)
+    const listed = blocks.slice(0, at).some((entry) => entry.steps?.includes(block.id) === true)
+    return item !== undefined && isWork(item) && block.rows.length === 1 && !listed
+  }
+
+  private setPick(from: Spot, to: Spot, said = false): void {
+    this.choice = { pick: { from, to, said }, threadId: this.thread?.id ?? "", columns: this.layout.columns }
     this.editor.selectNone()
   }
 
@@ -2488,12 +2506,13 @@ export class App {
     if (clicks > 1) {
       this.chooseAround(start, clicks === 3)
     }
+    const said = this.startsSaid(start, mouse.y)
     let last = { x: mouse.x, y: mouse.y }
     let dragged = false
     const reach = () => {
       const end = spotAt(this.layout, last.x, Math.max(this.layout.y, Math.min(this.layout.y + this.layout.rows - 1, last.y)))
       if (end !== null) {
-        this.setPick(start, end)
+        this.setPick(start, end, said)
       }
     }
     const stop = () => {
@@ -3562,7 +3581,8 @@ export class App {
         return true
       }
       const { x, y, columns, rows } = this.layout
-      const inside = this.transcriptShown && mouse.x >= x && mouse.x < x + columns && mouse.y >= y && mouse.y < y + rows
+      // The margin before the text counts, where a drag of whole lines begins.
+      const inside = this.transcriptShown && mouse.x >= (hit === null ? x - MARGIN : x) && mouse.x < x + columns && mouse.y >= y && mouse.y < y + rows
       if (inside && (hit === null || hit.text)) {
         this.beginPick(frame, mouse, hit)
         return true

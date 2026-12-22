@@ -94,9 +94,9 @@ test("a choice goes over messages, takes wide characters whole, and stays with i
   drag(t, [x, wide[1]], [x + 2, wide[1]])
   assert.equal(t.app.pickedText(), "漢字")
   drag(t, find(t, "not set one"), [find(t, "reads")[0] + 4, find(t, "reads")[1]])
-  assert.equal(t.app.pickedText(), "not set one.\n\n$ npm test\n\nIt reads")
+  assert.equal(t.app.pickedText(), "not set one.\n\nIt reads")
   t.event("turn-item.updated", item("assistant_message", { text: "And one more.\n\nWith a line." }))
-  assert.equal(t.app.pickedText(), "not set one.\n\n$ npm test\n\nIt reads")
+  assert.equal(t.app.pickedText(), "not set one.\n\nIt reads")
 })
 
 test("two clicks choose a word, and three the whole line", () => {
@@ -191,6 +191,65 @@ test("the menu closes on a key, a click beside it, and stays inside the window",
   click(t, 2, 1)
   assert.equal(t.app.menu, null)
   assert.equal(t.log.copied.length, before)
+})
+
+/** Messages with work between them: one step, and a batch of two. */
+function worked(): T {
+  const t = start(90, 40, { config: { sidebar: false, aside: false } })
+  t.stream(
+    snapshot("t1", [
+      item("assistant_message", { text: "First I look." }),
+      item("command_execution", { input: "npm test", output: "12 passed", exitCode: 0 }),
+      item("sent_message", { text: "Halfway there." }),
+      item("command_execution", { input: "git status", output: "clean tree", exitCode: 0 }),
+      item("command_execution", { input: "git log", output: "one commit", exitCode: 0 }),
+      item("assistant_message", { text: "All done." }),
+    ]),
+  )
+  return t
+}
+const ALL = "First I look.\n\nHalfway there.\n\nAll done."
+const end = (t: T, value: string): [number, number] => {
+  const [x, y] = find(t, value)
+  return [x + value.length - 1, y]
+}
+
+test("a drag that begins in a message passes over the work, either way, and lights up what it takes", () => {
+  const t = worked()
+  drag(t, find(t, "First"), end(t, "All done."))
+  assert.equal(t.app.pickedText(), ALL)
+  assert.ok(inverse(t, ...find(t, "Halfway")))
+  assert.ok(!inverse(t, ...find(t, "npm test")) && !inverse(t, ...find(t, "Ran 2 commands")))
+  drag(t, end(t, "All done."), find(t, "First"))
+  assert.equal(t.app.pickedText(), ALL)
+  // Also over work that is open, and to an end that is in it.
+  press(t, "npm test")
+  press(t, "Ran 2 commands")
+  assert.match(t.text(), /12 passed/)
+  drag(t, find(t, "First"), end(t, "All done."))
+  assert.equal(t.app.pickedText(), ALL)
+  drag(t, find(t, "First"), end(t, "12 passed"))
+  assert.equal(t.app.pickedText(), "First I look.")
+  // From the margin before the text.
+  const [x, y] = find(t, "First")
+  drag(t, [x - 2, y], end(t, "All done."))
+  assert.equal(t.app.pickedText(), ALL)
+})
+
+test("a drag that begins in work takes it where that is open, and leaves it out where it is not", () => {
+  const t = worked()
+  drag(t, find(t, "npm test"), end(t, "All done."))
+  assert.equal(t.app.pickedText(), "Halfway there.\n\nAll done.")
+  drag(t, find(t, "Ran 2 commands"), end(t, "All done."))
+  assert.equal(t.app.pickedText(), "All done.")
+  press(t, "npm test")
+  drag(t, find(t, "12 passed"), end(t, "12 passed"))
+  assert.equal(t.app.pickedText(), "12 passed")
+  drag(t, find(t, "12 passed"), end(t, "Halfway there."))
+  assert.equal(t.app.pickedText(), "12 passed\n\nHalfway there.")
+  press(t, "Ran 2 commands")
+  drag(t, find(t, "git status"), end(t, "git log"))
+  assert.match(t.app.pickedText(), /git status\n.*git log/)
 })
 
 test("held past an edge, the view moves and the choice with it", async () => {
