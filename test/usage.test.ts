@@ -297,3 +297,13 @@ test("the sidebar shows the limits of the thread's provider, in turns", (context
   t.app.usage.keepFresh(Date.now())
   assert.equal(refreshes(), 1)
 })
+
+test("limits the server never read are asked for once", async () => {
+  const t = start()
+  await tick()
+  const refreshes = () => t.session.calls.filter((call) => call.tag === "server.refreshProviders").length
+  t.app.usage.keepFresh(Date.now())
+  await tick()
+  t.app.usage.keepFresh(Date.now() + 3_600_000)
+  assert.equal(refreshes(), 1)
+})

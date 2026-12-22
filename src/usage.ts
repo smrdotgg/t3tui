@@ -649,7 +649,9 @@ export class Usage {
     }
     const limits = glanced(provider)
     const over = limits.some((limit) => limit.resetsAt > provider.limitsAt && limit.resetsAt <= now)
-    if (limits.length > 0 && (over || now - provider.limitsAt > OLD_MS) && now - this.probed > PROBE_MS) {
+    const old = limits.length > 0 && (over || now - provider.limitsAt > OLD_MS) && now - this.probed > PROBE_MS
+    // A server that never read them is asked once, as not every provider has limits.
+    if (old || (provider.limitsAt === 0 && this.probed === 0)) {
       void this.probe(false)
     }
   }

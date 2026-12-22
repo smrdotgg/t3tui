@@ -86,9 +86,9 @@ Type and press enter. Everything else is in the palette, on `ctrl+k`.
 | `alt+o` | Open the folder in VS Code or another editor |
 | `alt+s` | Usage: what it cost, and how much of each limit is left |
 | `ctrl+g` | What changed, as a diff. `t` switches between the thread, the last turn, and uncommitted changes |
-| `ctrl+o` | Show the details of tool calls |
+| `ctrl+o` | Show every tool call with its details, and fold them again |
 | `ctrl+s` | Settle the thread |
-| `ctrl+b` | Sidebar |
+| `ctrl+b` | Hide the sidebar, and show it |
 | `ctrl+c` `ctrl+c` | Quit |
 
 `@` mentions a file, `/` lists commands, and `$` lists skills. `?` in an empty message shows every key. The mouse works too.
@@ -100,7 +100,22 @@ Type and press enter. Everything else is in the palette, on `ctrl+k`.
   <img alt="Selected text in a sent message, and the menu of the right button beside it" src="docs/menu.svg">
 </picture>
 
+**Tool calls.** What the agent does between two messages folds into one line, such as `Ran 6 commands, changed 3 files`. Click it to see each call, and a call to see its output. While the agent works, the line says what it is doing now. To always see every call, pick `Always show every tool call` from the palette.
+
+**Images.** Paste one with `ctrl+v`. Before its name are five boxes in colors taken from the image, as a small preview. Click the name to open the image, and `×` to take it off the message. Images in messages already sent open on a click too. WebP images show without the boxes.
+
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="docs/image-light.svg">
+  <img alt="An image in a sent message: five boxes in its colors, and its name" src="docs/image.svg">
+</picture>
+
 Links open on a click, in messages and in terminals. A web address opens in your browser, one on the server's own `localhost` goes through SSH, and a file opens in your editor at its line.
+
+### The sidebar
+
+Point at a thread for its two buttons: `✓` settles it, and `zz` snoozes it until a time you choose. The right button has the rest: pin, mark unread, rename, archive, and a new thread in the same project. Drag the line beside the sidebar to change its width, which t3tui remembers. `«` or `ctrl+b` hides it.
+
+At the bottom is how much is used of the limits of the current thread's provider. It takes turns between the 5-hour and the weekly limit, or shows the weekly one alone where there is no other.
 
 Threads the agent is working in fold away under Working at the bottom of the sidebar, as in T3 Code. Click it, or press enter on it, to keep it open. A thread that ended its turn but waits for its agents or a command stays there too, marked `○`. The terminal bell rings when a thread is done, has failed, or needs you, and not while it waits.
 

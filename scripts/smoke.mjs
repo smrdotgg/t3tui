@@ -292,6 +292,8 @@ if (pty === null) {
   const pasted = Date.now()
   await until("reads the clipboard", () => output.includes("image.png"), 45)
   console.log(`    the clipboard took ${Date.now() - pasted} ms`)
+  // Its colors come from its own pixels, so this also takes the image apart.
+  await until("shows the image's colors", () => output.split("■").length > 5)
   await type("\r")
   await until("sends the image", () => sent.some((command) => command.attachments?.length === 1))
   const last = sent.find((command) => command.attachments?.length === 1)

@@ -51,6 +51,8 @@ const more = {
 t.stream(snapshot("t1", items, more))
 const hex = back.slice(1)
 t.screen.input(`\x1b]11;rgb:${hex.slice(0, 2)}/${hex.slice(2, 4)}/${hex.slice(4, 6)}\x1b\\`)
+t.session["config"]({ type: "providerStatuses", payload: { providers: limited() } })
+t.session["events"].changed()
 if (scene === "approve") {
   const ask = item("approval_request", { requestId: "q", requestKind: "command", prompt: "psql $DATABASE_URL -f migrations/0042_index_orders.sql", reason: "It adds the index the query needs.", options: [{ decision: "accept", label: "Allow once" }, { decision: "acceptForSession", label: "Allow for this session" }, { decision: "decline", label: "Decline" }] })
   t.stream(snapshot("t1", [...items, ask], { ...more, runtimeRequests: [{ id: "q", status: "pending" }] }))
@@ -122,8 +124,6 @@ if (scene === "approve") {
   }
   await tick()
 } else if (scene.startsWith("usage")) {
-  t.session["config"]({ type: "providerStatuses", payload: { providers: limited() } })
-  t.session["events"].changed()
   t.session.answer = (tag, payload) => (tag === "server.getUsageSummary" ? usageOf(payload) : {})
   if (scene !== "usage-button") {
     t.screen.press("alt+s")
@@ -151,6 +151,17 @@ if (scene === "approve") {
     mouse(t, 2, x + 14, y)
     t.screen.press("down")
   }
+} else if (scene === "thread-menu") {
+  const lines = t.screen.screen()
+  const y = lines.findIndex((line) => line.includes("Why does CI"))
+  mouse(t, 2, 12, y)
+  t.screen.press("down")
+} else if (scene === "sent-image") {
+  const path = process.env["IMAGES"] ?? ""
+  t.session.images = readFileSync(path)
+  t.session.answers.set("assets.createUrl", { relativeUrl: "/x" })
+  t.stream(snapshot("t1", [item("user_message", { text: "Make the header look like this.", createdBy: "user", attachments: [{ type: "image", id: "a", name: "sunset.png" }] }), ...items.slice(1, -2)], more))
+  await tick(200)
 } else if (scene === "connect") {
   t.app.askServer("")
 }
