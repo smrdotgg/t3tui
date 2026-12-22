@@ -621,9 +621,15 @@ function drawTranscript(app: App, look: Look, rect: Rect): void {
       if (row.raised && look.raised >= 0) {
         fill(frame.cells, { x: rect.x, y, columns: rect.columns - 1, rows: 1 }, look.raised)
       }
+      const links: [number, number, string][] = []
       let x = rect.x
       for (const span of row.line) {
-        x = text(frame, x, y, span.text, span.style, rect)
+        const next = text(frame, x, y, span.text, span.style, rect)
+        const url = frame.styles.links[span.style] ?? ""
+        if (url !== "" && next > x) {
+          links.push([x, next, url])
+        }
+        x = next
       }
       if (row.spins) {
         text(frame, rect.x, y, spinner(frame), look.accent)
@@ -635,6 +641,9 @@ function drawTranscript(app: App, look: Look, rect: Rect): void {
       if (row.thread !== "") {
         const child = row.thread
         hit(app, rect.x, y, rect.columns, 1, () => app.openThread(child), `child:${child}`)
+      }
+      for (const [from, to, url] of links) {
+        hit(app, from, y, Math.min(to, rect.x + rect.columns) - from, 1, () => app.aside.visit(url), `link:${block.id}:${url}`)
       }
     }
   }

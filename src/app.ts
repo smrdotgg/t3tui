@@ -2670,7 +2670,16 @@ export class App {
     return false
   }
 
-  /** A press or a turn of the wheel that no field took. */
+  private pointing = false
+
+  /** Has the mouse look like a hand, in the terminals that can. The rest ignore it. */
+  point(on: boolean): void {
+    if (on !== this.pointing && process.env.TERM !== "linux") {
+      this.pointing = on
+      this.deps.terminal(`\x1b]22;${on ? "pointer" : "default"}\x1b\\`)
+    }
+  }
+
   /** The place on top at a cell. */
   hitAt(x: number, y: number): Hit | null {
     for (let index = this.hits.length - 1; index >= 0; index--) {
@@ -2688,6 +2697,7 @@ export class App {
     return hit === null || !hit.shows ? "" : hit.group !== "" ? hit.group : `${hit.x},${hit.y},${hit.columns}`
   }
 
+  /** A press or a turn of the wheel that no field took. */
   pointed(key: Key): boolean {
     const mouse = key.mouse
     if (!mouse) {

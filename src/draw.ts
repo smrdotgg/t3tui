@@ -39,6 +39,7 @@ const colorOf = (value: number): "default" | number | `#${string}` =>
 export function drawOver(app: App, frame: Frame): void {
   const { x, y } = frame.pointer
   app.over = app.focused ? app.overAt(x, y) : ""
+  app.point(app.over !== "")
   if (app.over === "") {
     return
   }
@@ -72,8 +73,10 @@ export function drawOver(app: App, frame: Frame): void {
           bold: (traits & BOLD) !== 0,
           italic: (traits & ITALIC) !== 0,
           underline: back === "" || (traits & UNDERLINE) !== 0,
-          inverse: (traits & INVERSE) !== 0,
+          // What is underlined already, as a link is, turns around instead.
+          inverse: (back === "" && (traits & UNDERLINE) !== 0) !== ((traits & INVERSE) !== 0),
           strikethrough: (traits & STRIKETHROUGH) !== 0,
+          link: styles.links[id] ?? "",
         })
         lit.set(id, next)
         cells.styles[at] = next

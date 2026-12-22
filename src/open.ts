@@ -66,8 +66,8 @@ export function routeOf(target: string): Route {
   return at < 0 ? { host: target, user: "" } : { host: target.slice(at + 1), user: target.slice(0, at) }
 }
 
-/** A link that opens a folder on another machine in an editor on this one, over SSH. */
-export function remoteUrl(id: string, route: Route, path: string): string {
+/** A link that opens a folder on another machine in an editor on this one, over SSH. With a `place`, as ":3:1", it opens a file. */
+export function remoteUrl(id: string, route: Route, path: string, place = ""): string {
   const product = JETBRAINS[id]
   if (product !== undefined) {
     const parts: string[][] = [["h", route.host], ["launchIde", "true"], ["ideHint", product], ["projectHint", path.replaceAll("\\", "/")]]
@@ -89,7 +89,7 @@ export function remoteUrl(id: string, route: Route, path: string): string {
   const target = plain.includes("+")
     ? Buffer.from(JSON.stringify({ hostName: route.host, ...(route.user === "" ? {} : { user: route.user }) })).toString("hex")
     : plain
-  return `${editor.scheme}://vscode-remote/ssh-remote+${encodeURIComponent(target)}${encoded(rooted)}?windowId=_blank`
+  return `${editor.scheme}://vscode-remote/ssh-remote+${encodeURIComponent(target)}${encoded(rooted)}${place === "" ? "?windowId=_blank" : place}`
 }
 
 /** Whether links opened here would open on the person's own screen. */

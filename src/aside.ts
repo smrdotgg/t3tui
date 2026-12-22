@@ -5,6 +5,7 @@ import type { App, Choice } from "./app.ts"
 import { saveConfig } from "./config.ts"
 import { ago, baseName, clean, oneLine, plural, took } from "./format.ts"
 import { bool, get, isObj, list, num, type Obj, obj, str, time } from "./json.ts"
+import { fileOf } from "./links.ts"
 import { editorName, isJetBrains, remoteEditors, remoteUrl, routeOf } from "./open.ts"
 import { isLoopback } from "./remote.ts"
 import { CallError } from "./rpc.ts"
@@ -696,7 +697,7 @@ export class Aside {
     }
     const route = this.route()
     if (route === null) {
-      this.askRoute(id)
+      this.askRoute(() => this.openEditor(id))
       return
     }
     const url = remoteUrl(id, route, folder)
@@ -716,7 +717,7 @@ export class Aside {
     )
   }
 
-  private askRoute(id: string): void {
+  private askRoute(then: () => void): void {
     this.app.openPicker("SSH host of this server", "you@server", () => [], (target) => {
       const server = this.app.session?.server
       if (!validTarget(target)) {
@@ -724,9 +725,55 @@ export class Aside {
       } else if (server) {
         server.route = target
         saveConfig(this.app.config)
-        this.openEditor(id)
+        then()
       }
     })
+  }
+
+  /** Opens what a link in a thread or a terminal leads to: a page, or a file of the project. */
+  visit(link: string): void {
+    const page = /^https?:\/\/(\[[^\]]+\]|[^/:?#]+)(?::(\d+))?/i.exec(link)
+    if (page) {
+      const secure = /^https/i.test(link)
+      if (isLoopback(link) && !secure) {
+        // The server's machine means itself by that, and not this one.
+        this.openServer({ port: Number(page[2] ?? 80), url: link })
+      } else {
+        this.openLink(link)
+      }
+      return
+    }
+    const file = fileOf(link)
+    if (file === null) {
+      this.app.copyText(link, "Copied the link.")
+      return
+    }
+    const folder = this.app.folder()
+    const absolute = /^(?:[/\\~]|[A-Za-z]:[\\/])/.test(file.path)
+    this.openFile(absolute || folder === "" ? file.path : `${folder.replace(/[/\\]$/, "")}/${file.path.replace(/^\.\//, "")}`, file.line, file.column)
+  }
+
+  private openFile(path: string, line: number, column: number): void {
+    const session = this.app.session
+    if (session === null) {
+      return
+    }
+    const id = this.editor()
+    const name = editorName(id)
+    if (this.here() && session.editors.includes(id)) {
+      this.app.report(session.call("shell.openInEditor", { cwd: path, editor: id, position: { line, column } }).then(() => this.app.say(`Opening ${baseName(path)} in ${name}.`)))
+      return
+    }
+    if (isJetBrains(id) || path.startsWith("~")) {
+      this.app.copyText(path, "Copied the file's path.")
+      return
+    }
+    const route = this.route()
+    if (route === null) {
+      this.askRoute(() => this.openFile(path, line, column))
+      return
+    }
+    this.launch(remoteUrl(id, route, path, `:${line}:${column}`), `Opening ${baseName(path)} in ${name}, over SSH to ${route.host}.`, `Copied a link that opens this file in ${name}. Open it on your own computer.`)
   }
 
   pickEditor(): void {
@@ -746,7 +793,7 @@ export class Aside {
       const plain = (label: string, detail: string, run: () => void): Choice => ({ label, detail, end: "", current: false, stays: true, run })
       if (!this.here()) {
         const route = this.route()
-        out.push(plain("Change the SSH host…", route === null ? "" : `${route.user === "" ? "" : `${route.user}@`}${route.host}`, () => this.askRoute(this.editor())))
+        out.push(plain("Change the SSH host…", route === null ? "" : `${route.user === "" ? "" : `${route.user}@`}${route.host}`, () => this.askRoute(() => this.openEditor())))
       }
       out.push(plain("Copy the folder's path", this.app.folder(), () => this.copyFolder()))
       return out
@@ -759,7 +806,7 @@ export class Aside {
     }
   }
 
-  private openServer(server: LocalServer): void {
+  private openServer(server: { port: number; url: string }): void {
     const session = this.app.session
     if (session === null) {
       return

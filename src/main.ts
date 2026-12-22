@@ -140,6 +140,7 @@ function open(config: Config, server: Server | null, mouse: boolean): void {
           stopping = true
           app.session?.stop()
           app.aside.stop()
+          app.point(false)
           process.stdout.write("\x1b]0;\x07")
           running.exit(0)
         }

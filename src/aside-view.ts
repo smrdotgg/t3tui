@@ -143,9 +143,16 @@ export function drawTerminal(app: App, look: Look, rect: Rect): void {
           app.copyText(value, "Copied")
         }
       },
+      onLink: (url) => app.aside.visit(url),
     },
     (root) => TerminalField.Screen(root, screen),
   )
+  if (terminal.vt.mouse === 0) {
+    // The field takes the press. These light up under the mouse.
+    for (const link of terminal.links(screen.rows)) {
+      hit(app, screen.x + link.x, screen.y + link.y, Math.min(link.columns, screen.columns - link.x), 1, () => app.aside.visit(link.url), `link:${link.url}`)
+    }
+  }
   if (!app.typing()) {
     frame.cursor = null
   }

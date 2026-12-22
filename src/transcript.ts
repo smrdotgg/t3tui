@@ -2,6 +2,7 @@ import { createMarkdown, type Line, widthOf, wrap } from "tui"
 import { diffMark, diffStyle, type DiffLine, readDiff, replaceDiff } from "./diff.ts"
 import { baseName, clean, oneLine, plural, shortPath, took } from "./format.ts"
 import { bool, get, isObj, list, num, obj, str, time } from "./json.ts"
+import { linkParts, withLinks } from "./links.ts"
 import { type Look, theme } from "./look.ts"
 import type { Item, ThreadModel } from "./store.ts"
 
@@ -76,7 +77,11 @@ export class Transcript {
       const key = `${item.rev}|${width}|${open}|${answered}|${look.raised}`
       let entry = this.cache.get(item.id)
       if (!entry || entry.key !== key) {
-        entry = { key, block: this.block(item, open, request) }
+        const block = this.block(item, open, request)
+        if (block !== null) {
+          this.link(look, block, item)
+        }
+        entry = { key, block }
         this.cache.set(item.id, entry)
       }
       if (entry.block !== null) {
@@ -84,6 +89,25 @@ export class Transcript {
       }
     }
     return out
+  }
+
+  /** Makes the web addresses in what an item says into links. */
+  private link(look: Look, block: Block, item: Item): void {
+    const raw = item.raw
+    // A row that opens and closes its item does only that; what it shows below may have links.
+    const rows = block.rows.filter((line, index) => index > 0 || line.item === "")
+    const source = ["text", "markdown", "output", "input", "message", "summary"].map((name) => str(raw, name)).join("\n") + list(raw, "results").map((result) => ` ${str(result, "url")}`).join("")
+    if (!source.includes("://")) {
+      return
+    }
+    const parts = linkParts(rows.map((line) => line.line.map((span) => span.text).join("")), clean(source))
+    for (const [index, line] of rows.entries()) {
+      const own = parts.filter((part) => part.row === index)
+      if (own.length > 0) {
+        const style = (url: string) => look.frame.styles.style({ ...(line.raised ? (look.frame.tint ?? {}) : {}), ...theme.link, link: url })
+        line.line = withLinks(line.line, own, look.frame.styles, style)
+      }
+    }
   }
 
   private block(item: Item, open: boolean, request: unknown): Block | null {

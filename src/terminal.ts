@@ -1,6 +1,7 @@
 import { capturePointer, definePrimitive, type Key, type Mouse, type PrimitiveContext, type RootProps, text } from "tui"
 import { clean } from "./format.ts"
 import { bool, get, num, type Obj, str } from "./json.ts"
+import { linkParts } from "./links.ts"
 import type { Session } from "./session.ts"
 import { Vt } from "./vt.ts"
 
@@ -313,6 +314,50 @@ export class Terminal {
     }
   }
 
+  /** The web addresses in view, as the cells of each row they are in. */
+  links(rows: number): { x: number; y: number; columns: number; url: string }[] {
+    const out: { x: number; y: number; columns: number; url: string }[] = []
+    let y = 0
+    // A line that started above the view is still one line.
+    while (y > -WRAPPED && this.vt.line(this.top + y - 1)?.wraps) {
+      y--
+    }
+    while (y < rows) {
+      let text = ""
+      // The cell each character of the line is in.
+      const cells: [number, number][] = []
+      let row = this.vt.line(this.top + y)
+      if (row === null) {
+        break
+      }
+      for (let more = true; more && row !== null; y++) {
+        for (const [column, value] of row.text.entries()) {
+          for (let at = 0; at < value.length; at++) {
+            cells.push([column, y])
+          }
+          text += value
+        }
+        more = row.wraps && y < rows + WRAPPED
+        row = more ? this.vt.line(this.top + y + 1) : row
+      }
+      for (const part of linkParts([text], text)) {
+        for (let at = part.from; at < part.to; at++) {
+          const [column, line] = cells[at] ?? [0, 0]
+          const last = out.at(-1)
+          if (line < 0 || line >= rows) {
+            continue
+          }
+          if (at > part.from && last && last.y === line) {
+            last.columns = column + 1 - last.x
+          } else {
+            out.push({ x: column, y: line, columns: 1, url: part.url })
+          }
+        }
+      }
+    }
+    return out
+  }
+
   begin(x: number, y: number): void {
     this.from = { row: this.top + y, column: x }
     this.to = null
@@ -339,11 +384,16 @@ export class Terminal {
   }
 }
 
+/** How many rows past the view a line is followed. */
+const WRAPPED = 20
+
 interface TerminalProps extends RootProps {
   terminal: Terminal
   /** The style of selected text. */
   chosen: number
   onSelect: (text: string) => void
+  /** A press that chose nothing, on a web address. */
+  onLink: (url: string) => void
 }
 
 function createTerminalField() {
@@ -364,7 +414,7 @@ function createTerminalField() {
           if (!mouse) {
             return false
           }
-          const { terminal, onSelect } = field.props
+          const { terminal, onSelect, onLink } = field.props
           const { x, y, columns, rows } = field.rect
           const at = (point: Mouse) => ({ x: Math.max(0, Math.min(columns - 1, point.x - x)), y: Math.max(0, Math.min(rows - 1, point.y - y)) })
           const here = at(mouse)
@@ -403,7 +453,13 @@ function createTerminalField() {
               } else if (next.mouse.action === "drag") {
                 terminal.extend(point.x, point.y)
               } else if (next.mouse.action === "release") {
-                onSelect(terminal.selected())
+                const chosen = terminal.selected()
+                const link = chosen !== "" || point.x !== here.x || point.y !== here.y ? undefined : terminal.links(rows).find((item) => item.y === here.y && here.x >= item.x && here.x < item.x + item.columns)
+                if (link) {
+                  onLink(link.url)
+                } else {
+                  onSelect(chosen)
+                }
               }
               return true
             },
