@@ -182,6 +182,7 @@ jobs:
           7z x mesa.7z -omesa x64\*.dll | Out-Null
           $server = Start-Process node -ArgumentList "scripts/smoke.mjs", "--serve", "8124" -PassThru -NoNewWindow
           scripts/try-app.ps1 "$env:RUNNER_TEMP\bin\t3tui.exe" "$env:RUNNER_TEMP\app.png" mesa\x64
+          scripts/try-mouse.ps1 "$env:RUNNER_TEMP\bin\t3tui.exe" "$env:RUNNER_TEMP\app-mouse.png" mesa\x64
           Stop-Process $server
       # Where it is another day than in UTC, which is the runner's own zone. This comes last: once the
       # zone has changed, PowerShell takes many seconds to load what reads the clipboard.

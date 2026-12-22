@@ -67,10 +67,53 @@ export function draw(app: App, frame: Frame): void {
         }),
     )
   }
+  drawNoMouse(app, look)
   drawOver(app, frame)
   drawTip(app, look)
   app.spins = spinnerDrawn()
   app.updateTitle()
+}
+
+/** Says that the mouse does not get here, and where it would. In colors that nobody misses: it looks broken otherwise. */
+function drawNoMouse(app: App, look: Look): void {
+  if (!app.warns()) {
+    return
+  }
+  const frame = look.frame
+  const { columns, rows } = frame.rect
+  const lines: [string, string][] =
+    app.noMouse === "tmux"
+      ? [
+          ["", "tmux keeps clicks, the wheel and drags to itself."],
+          ["", "To let them through, run:"],
+          ["tmux set -g mouse on", ""],
+          ["", "The same line in ~/.tmux.conf, without the first"],
+          ["", "word, keeps it on."],
+        ]
+      : [
+          ["", "This terminal keeps clicks, the wheel and drags to"],
+          ["", "itself. They work in Windows Terminal, which is free"],
+          ["", `in the Microsoft Store${app.hasWindow ? ", and in T3TUI's window." : "."}`],
+        ]
+  lines.push(["", ""])
+  if (app.noMouse === "terminal" && app.hasWindow) {
+    lines.push(["alt+m", "Open T3TUI in its own window"])
+  }
+  lines.push(["f1", "Every action has a key"], ["esc", "Hide this"])
+  const style = (bold: boolean) => frame.styles.style({ fg: 0, bg: 11, bold })
+  const width = Math.min(56, columns)
+  const height = lines.length + 4
+  const keys = Math.max(...lines.map(([key, said]) => (said === "" ? 0 : widthOf(key))))
+  const area = { x: Math.max(0, columns - width - 1), y: Math.max(0, rows - height - 6), columns: width, rows: height }
+  fill(frame.cells, area, style(false))
+  drawBox(frame.cells, area, { border: "rounded", style: style(false) })
+  text(frame, area.x + 2, area.y + 1, cut("The mouse does not work in this terminal", width - 4), style(true))
+  for (const [index, [key, said]] of lines.entries()) {
+    const y = area.y + 3 + index
+    text(frame, area.x + 2, y, key, style(true))
+    const from = area.x + 2 + (key === "" ? 0 : keys + 2)
+    text(frame, from, y, cut(said, area.x + width - 2 - from), style(false))
+  }
 }
 
 // Connecting

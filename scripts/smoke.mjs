@@ -195,6 +195,8 @@ function run(...args) {
 const version = await run("--version")
 assert.match(version.out, /^\d+\.\d+\.\d+\s*$/)
 assert.equal(version.code, 0)
+// Nothing is newer than the version under test, so this leaves it alone.
+assert.match((await run("update")).out, /is the newest version/)
 const bad = await run(`${base}/pair#token=BAD`)
 assert.equal(bad.code, 1)
 assert.match(bad.err, /not accepted/)

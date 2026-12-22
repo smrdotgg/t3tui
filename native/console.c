@@ -3,6 +3,8 @@
 // not say when the window changed size: https://github.com/vercel-labs/scriptc/issues/5026
 #include <stdint.h>
 #include <windows.h>
+#include <tlhelp32.h>
+#include <wchar.h>
 
 static DWORD before_in, before_out;
 static int raw;
@@ -84,6 +86,51 @@ uint32_t t3tui_console_read(uint8_t *to, size_t size) {
     for (; times > 0 && used + 4 <= size; times--) used += put(to + used, code);
   }
   return used;
+}
+
+/** Whether the process `owner` is one that t3tui was started from, up to the desktop itself. */
+static int started_by(DWORD owner) {
+  DWORD at = GetCurrentProcessId();
+  HANDLE all = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+  if (all == INVALID_HANDLE_VALUE) return 0;
+  int found = 0;
+  for (int depth = 0; depth < 32 && at != 0 && !found; depth++) {
+    PROCESSENTRY32W one = { .dwSize = sizeof one };
+    DWORD parent = 0;
+    for (BOOL more = Process32FirstW(all, &one); more; more = Process32NextW(all, &one)) {
+      if (one.th32ProcessID != at) continue;
+      // The desktop starts terminals, and has windows of its own.
+      if (_wcsicmp(one.szExeFile, L"explorer.exe") != 0) {
+        found = at == owner;
+        parent = one.th32ParentProcessID;
+      }
+      break;
+    }
+    at = parent;
+  }
+  CloseHandle(all);
+  return found;
+}
+
+/**
+ * Where the mouse is in the window t3tui runs in, while that is in front: its x, and its y above 16
+ * bits, both from 1. 0 when it is anywhere else.
+ */
+uint32_t t3tui_console_pointer(void) {
+  static HWND known;
+  static int ours;
+  HWND front = GetForegroundWindow();
+  POINT at;
+  RECT inside;
+  if (front == NULL || !GetCursorPos(&at) || GetAncestor(WindowFromPoint(at), GA_ROOT) != front) return 0;
+  if (front != known) {
+    DWORD owner = 0;
+    GetWindowThreadProcessId(front, &owner);
+    known = front;
+    ours = front == GetConsoleWindow() || started_by(owner);
+  }
+  if (!ours || !ScreenToClient(front, &at) || !GetClientRect(front, &inside) || !PtInRect(&inside, at)) return 0;
+  return (uint32_t)(at.x + 1) | (uint32_t)(at.y + 1) << 16;
 }
 
 /**

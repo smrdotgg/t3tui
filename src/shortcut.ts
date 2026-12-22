@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process"
+import { spawn, spawnSync } from "node:child_process"
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { basename, dirname, join } from "node:path"
@@ -318,6 +318,18 @@ function windowsWindow(program: string): string {
   ])
   const tried = spawnSync(window, ["--config-file", launch, "-o", "window.position={x=-32000,y=-32000}", "-e", program, "--version"], { timeout: 20_000, stdio: "ignore", windowsHide: true })
   return tried.status === 0 ? window : ""
+}
+
+/** Opens another t3tui in its own window, on Windows. False where that does not work. */
+export function openWindow(program: string): boolean {
+  const window = windowsWindow(program)
+  if (window === "") {
+    return false
+  }
+  const child = spawn(window, ["--config-file", windowsLaunch(program)], { stdio: "ignore", cwd: homedir() })
+  child.on("error", () => {})
+  child.unref()
+  return true
 }
 
 /** Adds the app, and returns what it opens in when that is not its own window. */

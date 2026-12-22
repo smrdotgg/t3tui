@@ -4,7 +4,11 @@ import { own } from "./console.ts"
 declare function consoleRaw(on: boolean): number
 declare function consoleRead(to: Uint8Array): number
 declare function consoleResized(): boolean
+declare function consolePointer(): number
 declare function consoleZone(to: Uint8Array): number
+
+/** Turns the alternate screen on: the first thing tui writes. */
+const ALTERNATE = "\x1b[?1049h"
 
 /** Often enough that typing feels immediate. */
 const EVERY_MS = 8
@@ -76,10 +80,18 @@ own.output = {
   get rows() {
     return console.rows
   },
-  write: (bytes) => process.stdout.write(bytes),
+  write: (bytes) => {
+    // Windows passes a request for the mouse on to the terminal only from a program that reads its
+    // keys as a terminal sends them, and tui asks for the mouse before it asks for the keys.
+    if (typeof bytes === "string" && bytes.includes(ALTERNATE)) {
+      console.setRawMode(true)
+    }
+    process.stdout.write(bytes)
+  },
   on: (_event, listener) => console.onResize(listener),
   off: () => console.onResize(null),
 }
+own.pointer = () => consolePointer()
 own.zone = () => {
   const name = new Uint8Array(128)
   return new TextDecoder().decode(name.slice(0, consoleZone(name)))

@@ -10,8 +10,8 @@ const [columns, rows] = sized.length === 2 ? [sized[0] ?? 0, sized[1] ?? 0] : sc
 const back = light ? "#fbfbfa" : "#16171b"
 const fore = light ? "#2a2b30" : "#d9dbe1"
 const palette = light
-  ? ["#2a2b30", "#c0362c", "#3c7d2f", "#9a6700", "#2f62c4", "#a13d9b", "#1b7c83", "#d0d0ce", "#9a9ba1"]
-  : ["#1d1f24", "#f07178", "#a5d06a", "#ecbe6a", "#7aa7f7", "#d58be0", "#6fd0d6", "#d9dbe1", "#5d616c"]
+  ? ["#2a2b30", "#c0362c", "#3c7d2f", "#9a6700", "#2f62c4", "#a13d9b", "#1b7c83", "#d0d0ce", "#9a9ba1", "#d8564b", "#58993f", "#f2c14b"]
+  : ["#1d1f24", "#f07178", "#a5d06a", "#ecbe6a", "#7aa7f7", "#d58be0", "#6fd0d6", "#d9dbe1", "#5d616c", "#ff8b92", "#b9e07f", "#ffd37f"]
 
 const threads = [
   threadRow("t1", "Read the port from the environment", { pinnedAt: at(50), status: "running", latestUserMessageAt: at(1), branch: "port-env" }),
@@ -151,6 +151,8 @@ if (scene === "approve") {
     mouse(t, 2, x + 14, y)
     t.screen.press("down")
   }
+} else if (scene === "no-mouse") {
+  t.app.noMouse = "terminal"
 } else if (scene === "settings") {
   t.app.pickSettings()
 } else if (scene === "thread-menu") {

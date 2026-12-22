@@ -10,6 +10,7 @@ import { Editor } from "./editor.ts"
 import { baseName, clean, plural, score, shortPath } from "./format.ts"
 import { bool, get, isObj, list, type Obj, obj, str } from "./json.ts"
 import { parsePairing } from "./link.ts"
+import type { NoMouse } from "./mouse.ts"
 import { Notices } from "./notice.ts"
 import { editorName, openable, openUrl } from "./open.ts"
 import { ends, partOf, type Pick, plainOf, seamsOf, type Spot, spotAt, wordAt } from "./pick.ts"
@@ -214,6 +215,8 @@ export interface AppDeps {
   clipboard?: () => Promise<Clip>
   /** Opens a link on this machine. False when it cannot. */
   open?: (url: string) => Promise<boolean>
+  /** Opens t3tui in its own window. False when it cannot. Not there where t3tui has none. */
+  window?: () => boolean
 }
 
 /** Everything on screen as plain state, and what each key and click does to it. */
@@ -292,6 +295,10 @@ export class App {
 
   toast: { text: string; bad: boolean; until: number } | null = null
   mouse: boolean
+  /** Whether the terminal has said anything of the mouse. */
+  heard = false
+  /** Why it will not. */
+  noMouse: NoMouse = ""
   focused = true
   private escapeAt = 0
   private quitAt = 0
@@ -1597,6 +1604,10 @@ export class App {
         this.config.tips = !this.config.tips
         saveConfig(this.config)
       }),
+      setting("Notice when the mouse does not work", this.config.mouseNotice, () => {
+        this.config.mouseNotice = !this.config.mouseNotice
+        saveConfig(this.config)
+      }),
       setting("Fold tool calls into one line", this.config.fold, () => this.toggleFolding()),
       setting("Sidebar", this.config.sidebar, () => {
         this.config.sidebar = !this.config.sidebar
@@ -2787,8 +2798,18 @@ export class App {
       return false
     }
     this.hideTip()
+    if (this.warns() && this.noMouse === "terminal" && this.hasWindow && matchesShortcut(key, "alt+m")) {
+      this.openWindow()
+      return true
+    }
     if (this.menu !== null) {
       return this.menuKey(this.menu, key)
+    }
+    if (key.name === "escape" && this.warns() && this.picker === null && this.browser === null) {
+      this.config.mouseNotice = false
+      saveConfig(this.config)
+      this.say("/settings brings that notice back.")
+      return true
     }
     // An open terminal has every key but those that lead away from it.
     const terminal = this.typing() ? this.terminal : null
@@ -2833,6 +2854,21 @@ export class App {
       return this.panelKey(this.panel, key)
     }
     return this.composerKeys(key)
+  }
+
+  /** Whether t3tui says that the mouse does not reach it. A program in a terminal keeps its screen, and its escape key. */
+  warns(): boolean {
+    return this.noMouse !== "" && !this.heard && this.mouse && this.config.mouseNotice && !this.typing()
+  }
+
+  /** Whether t3tui could open a window that has the mouse. */
+  get hasWindow(): boolean {
+    return this.deps.window !== undefined
+  }
+
+  private openWindow(): void {
+    const opened = this.deps.window?.() === true
+    this.say(opened ? "T3TUI is opening in its own window. You can close this one." : "T3TUI's own window does not work on this computer. Try Windows Terminal.", !opened)
   }
 
   /** Whether the keys go to the open terminal. */
@@ -3506,6 +3542,11 @@ export class App {
     const mouse = key.mouse
     if (!mouse) {
       return false
+    }
+    const warned = this.warns()
+    this.heard = true
+    if (warned) {
+      this.deps.redraw()
     }
     if (mouse.action !== "move") {
       this.hideTip()

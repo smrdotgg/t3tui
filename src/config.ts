@@ -35,6 +35,8 @@ export interface Config {
   popup: boolean
   /** Whether a button says what it does, and its shortcut, where the mouse rests on it. */
   tips: boolean
+  /** Whether t3tui says so when the mouse does not reach it. */
+  mouseNotice: boolean
   /** The editor that opened a folder last. */
   editor: string
   /** The sidebar's folded sections that were left open. */
@@ -91,6 +93,7 @@ export function loadConfig(): Config {
     fold: get(raw, "fold") !== false,
     popup: get(raw, "popup") !== false,
     tips: get(raw, "tips") !== false,
+    mouseNotice: get(raw, "mouseNotice") !== false,
     editor: str(raw, "editor"),
     open,
     usage: str(raw, "usage"),

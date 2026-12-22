@@ -10,9 +10,11 @@ import { own } from "./console.ts"
 import { oneLine } from "./format.ts"
 import { parsePairing } from "./link.ts"
 import { SPIN_MS, theme } from "./look.ts"
+import { watchMouse } from "./mouse.ts"
 import { isLoopback, pairOverSsh, pairThroughTunnel } from "./remote.ts"
 import { Session } from "./session.ts"
-import { addApp, isInstalled, refreshApp, removeApp } from "./shortcut.ts"
+import { addApp, isInstalled, openWindow, refreshApp, removeApp } from "./shortcut.ts"
+import { hasUpdate } from "./update.ts"
 import { REPO, VERSION } from "./version.ts"
 import { draw } from "./view.ts"
 
@@ -160,6 +162,7 @@ function open(config: Config, server: Server | null, mouse: boolean): void {
         }
       },
       openSession: (target, events) => new Session(target, events),
+      ...(process.platform === "win32" && isInstalled(process.execPath) ? { window: () => openWindow(process.execPath) } : {}),
     },
     mouse,
   )
@@ -190,6 +193,15 @@ function open(config: Config, server: Server | null, mouse: boolean): void {
       running.redraw()
     }
   }, 1000)
+  if (mouse) {
+    watchMouse(
+      () => app.heard,
+      (why) => {
+        app.noMouse = why
+        running.redraw()
+      },
+    )
+  }
   app.start(server)
 }
 
@@ -228,6 +240,10 @@ async function main(): Promise<void> {
   const config = loadConfig()
   const command = words[0] ?? ""
   if (command === "update") {
+    if (!(await hasUpdate())) {
+      process.stdout.write(`t3tui ${VERSION} is the newest version.\n`)
+      process.exit(0)
+    }
     update()
   }
   if (command === "app") {
