@@ -1,11 +1,12 @@
 // Draws the app with made-up threads to an SVG: node scripts/shot.ts <scene> <out.svg> [light]
 import { writeFileSync } from "node:fs"
-import { at, item, snapshot, start, threadRow, tick } from "../test/demo.ts"
+import { at, item, limited, mouse, snapshot, start, threadRow, tick, usageOf } from "../test/demo.ts"
 
 const [scene = "thread", out = "docs/t3tui.svg", tone = "dark"] = process.argv.slice(2)
 const light = tone === "light"
 const wide = scene === "aside" || scene === "terminal" || scene === "agent"
-const [columns, rows] = scene === "small" ? [80, 24] : wide ? [150, 44] : [124, 36]
+const sized = process.env["SIZE"]?.split("x").map(Number) ?? []
+const [columns, rows] = sized.length === 2 ? [sized[0] ?? 0, sized[1] ?? 0] : scene === "small" ? [80, 24] : wide ? [150, 44] : [124, 36]
 const back = light ? "#fbfbfa" : "#16171b"
 const fore = light ? "#2a2b30" : "#d9dbe1"
 const palette = light
@@ -120,10 +121,31 @@ if (scene === "approve") {
     t.screen.press("ctrl+u")
   }
   await tick()
+} else if (scene.startsWith("usage")) {
+  t.session["config"]({ type: "providerStatuses", payload: { providers: limited() } })
+  t.session["events"].changed()
+  t.session.answer = (tag, payload) => (tag === "server.getUsageSummary" ? usageOf(payload) : {})
+  if (scene !== "usage-button") {
+    t.screen.press("alt+s")
+    await tick()
+    const keys: { [name: string]: string[] } = { "usage-tokens": ["t"], "usage-limits": ["l"], "usage-day": ["1", "b"], "usage-week": ["2", "b", "left", "left"], "usage-quarter": ["4"], "usage-pick": ["left", "left", "left", "left"] }
+    for (const key of keys[scene] ?? []) {
+      t.screen.press(key)
+      await tick()
+    }
+  }
 } else if (scene === "connect") {
   t.app.askServer("")
 }
 t.screen.settle()
+// What the mouse is over, by some of its text.
+const over = process.env["HOVER"] ?? ""
+if (over !== "") {
+  const lines = t.screen.screen()
+  const y = lines.findIndex((line) => line.includes(over))
+  mouse(t, 35, (lines[y] ?? "").indexOf(over), y)
+  t.screen.settle()
+}
 
 const W = 8.4
 const H = 18
@@ -131,6 +153,18 @@ const PAD = 14
 const color = (value: unknown, other: string): string =>
   typeof value === "string" && value.startsWith("#") ? value : typeof value === "number" ? (palette[value] ?? other) : other
 const escape = (value: string) => value.replaceAll("&", "&amp;").replaceAll("<", "&lt;")
+/** The part of a cell a block element fills: its left, top, width and height. */
+function blockOf(value: string): [number, number, number, number] | null {
+  const up = "▁▂▃▄▅▆▇█".indexOf(value)
+  const right = "▏▎▍▌▋▊▉".indexOf(value)
+  if (value.length !== 1) {
+    return null
+  }
+  if (up >= 0) {
+    return [0, 1 - (up + 1) / 8, 1, (up + 1) / 8]
+  }
+  return right >= 0 ? [0, 0, (right + 1) / 8, 1] : value === "▀" ? [0, 0, 1, 0.5] : value === "▔" ? [0, 0, 1, 0.06] : null
+}
 const parts: string[] = []
 for (let y = 0; y < rows; y++) {
   for (let x = 0; x < columns; x++) {
@@ -144,7 +178,12 @@ for (let y = 0; y < rows; y++) {
     if (bg !== back) {
       parts.push(`<rect x="${left}" y="${PAD + y * H}" width="${W + 0.4}" height="${H + 0.4}" fill="${bg}"/>`)
     }
-    if (cell.text.trim() !== "") {
+    // Blocks fill their cell to its edges, as terminals draw them.
+    const block = blockOf(cell.text)
+    if (block !== null) {
+      const [bx, by, bw, bh] = block
+      parts.push(`<rect x="${(PAD + (x + bx) * W).toFixed(1)}" y="${(PAD + (y + by) * H).toFixed(1)}" width="${(bw * W + (bw === 1 ? 0.4 : 0)).toFixed(1)}" height="${(bh * H + (by + bh === 1 ? 0.4 : 0)).toFixed(1)}" fill="${fg}"${cell.dim ? ' opacity=".58"' : ""}/>`)
+    } else if (cell.text.trim() !== "") {
       const extra = `${cell.bold ? ' font-weight="700"' : ""}${cell.dim ? ' opacity=".58"' : ""}${cell.italic ? ' font-style="italic"' : ""}`
       parts.push(`<text x="${left}" y="${PAD + y * H + 13.4}" fill="${fg}"${extra}>${escape(cell.text)}</text>`)
     }

@@ -5,7 +5,7 @@ import { drawAside, drawTerminal } from "./aside-view.ts"
 import type { Browser, Row } from "./browse.ts"
 import { diffMark, diffStyle } from "./diff.ts"
 import { sizeOf } from "./clipboard.ts"
-import { hit, overlay, rightText, spinner } from "./draw.ts"
+import { cover, drawOver, hit, overlay, rightText, spinner } from "./draw.ts"
 import { EditorField } from "./editor.ts"
 import { editorName } from "./open.ts"
 import { ago, baseName, clean, oneLine, plural, shortPath, took } from "./format.ts"
@@ -14,6 +14,7 @@ import { type Look, lookOf, theme } from "./look.ts"
 import { Stage } from "./stage.ts"
 import type { Attention, ThreadRow } from "./store.ts"
 import { type Block, cut, tokens } from "./transcript.ts"
+import { drawUsage, drawUsageButton } from "./usage-view.ts"
 
 const WIDE = 100
 const SIDEBAR = 34
@@ -60,6 +61,7 @@ export function draw(app: App, frame: Frame): void {
         }),
     )
   }
+  drawOver(app, frame)
   app.updateTitle()
 }
 
@@ -126,6 +128,10 @@ function drawConnect(app: App, look: Look, rect: Rect): void {
 
 function drawMain(app: App, look: Look, rect: Rect): void {
   const frame = look.frame
+  if (app.usage.open) {
+    drawUsage(app, look, rect)
+    return
+  }
   app.wide = rect.columns >= WIDE
   const beside = app.wide && app.config.sidebar
   const over = !app.wide && app.sidebarFocus
@@ -155,7 +161,7 @@ function drawMain(app: App, look: Look, rect: Rect): void {
     const area = { x: 0, y: 0, columns, rows: rect.rows }
     if (over) {
       fill(frame.cells, area, look.plain)
-      hit(app, 0, 0, rect.columns, rect.rows, () => app.focusSidebar(false))
+      cover(app, 0, 0, rect.columns, rect.rows, () => app.focusSidebar(false))
       frame.cursor = null
     }
     for (let y = 0; y < rect.rows; y++) {
@@ -168,11 +174,11 @@ function drawMain(app: App, look: Look, rect: Rect): void {
     aside.x = rect.columns - columns
     if (!aside.beside) {
       fill(frame.cells, { x: aside.x, y: 0, columns, rows: rect.rows }, look.plain)
-      hit(app, 0, 0, aside.x, rect.rows, () => {
+      cover(app, 0, 0, aside.x, rect.rows, () => {
         aside.focus = false
       })
     }
-    hit(app, aside.x, 0, columns, rect.rows, () => {})
+    cover(app, aside.x, 0, columns, rect.rows, () => {})
     if (aside.focus) {
       frame.cursor = null
     }
@@ -282,7 +288,12 @@ function drawSidebar(app: App, look: Look, rect: Rect): void {
   text(frame, width - 2, rect.y, mark, online ? look.good : session?.phase === "blocked" ? look.bad : look.warn)
   hit(app, rect.x, rect.y, width, 1, () => app.pickServer())
 
-  const lines = sideLines(app, rect.rows - 2)
+  // Not where every row is needed for threads.
+  const button = rect.rows >= 16 ? 2 : 0
+  if (button > 0) {
+    drawUsageButton(app, look, { x: rect.x, y: rect.y + rect.rows - 1, columns: width, rows: 1 })
+  }
+  const lines = sideLines(app, rect.rows - 2 - button)
   const ids: string[] = []
   for (const line of lines) {
     if (line.id !== "" && line.kind !== "detail") {
@@ -293,7 +304,7 @@ function drawSidebar(app: App, look: Look, rect: Rect): void {
   if (app.sidebarFocus && !ids.includes(app.sidebarAt)) {
     app.sidebarAt = ids[0] ?? ""
   }
-  const view = { x: rect.x, y: rect.y + 2, columns: width, rows: rect.rows - 2 }
+  const view = { x: rect.x, y: rect.y + 2, columns: width, rows: rect.rows - 2 - button }
   app.sidebarRows = view.rows
   const chosen = app.sidebarFocus ? app.sidebarAt : app.listedId()
   const most = Math.max(0, lines.length - view.rows)
@@ -327,7 +338,7 @@ function drawSidebar(app: App, look: Look, rect: Rect): void {
       hit(app, view.x, y, width, 1, () => {
         app.sidebarHeld = false
         app.pressSidebar(id)
-      })
+      }, `side:${id}`)
     }
     if (current) {
       text(frame, view.x, y, "▌", on ? look.chosen : look.accent)
@@ -344,7 +355,7 @@ function drawSidebar(app: App, look: Look, rect: Rect): void {
     }
   }
   if (app.sidebarTop < most) {
-    text(frame, width - 2, rect.y + rect.rows - 1, "↓", look.dim)
+    text(frame, width - 2, rect.y + rect.rows - 1 - button, "↓", look.dim)
   }
 }
 
@@ -619,11 +630,11 @@ function drawTranscript(app: App, look: Look, rect: Rect): void {
       }
       if (row.item !== "") {
         const item = row.item
-        hit(app, rect.x, y, rect.columns, 1, () => app.toggleItem(item))
+        hit(app, rect.x, y, rect.columns, 1, () => app.toggleItem(item), `item:${item}`)
       }
       if (row.thread !== "") {
         const child = row.thread
-        hit(app, rect.x, y, rect.columns, 1, () => app.openThread(child))
+        hit(app, rect.x, y, rect.columns, 1, () => app.openThread(child), `child:${child}`)
       }
     }
   }
@@ -1010,10 +1021,10 @@ function drawPicker(app: App, look: Look, rect: Rect): void {
   const x = Math.floor((rect.columns - width) / 2)
   const y = Math.max(1, Math.floor((rect.rows - 18) / 3))
   const area = { x, y, columns: width, rows: height }
-  hit(app, 0, 0, rect.columns, rect.rows, () => {
+  cover(app, 0, 0, rect.columns, rect.rows, () => {
     app.picker = null
   })
-  hit(app, x, y, width, height, () => {})
+  cover(app, x, y, width, height, () => {})
   fill(frame.cells, area, look.plain)
   drawBox(frame.cells, area, { border: "rounded", title: picker.title, style: look.accent, titleStyle: look.bold })
   Input.Root(
@@ -1076,10 +1087,10 @@ function drawBrowser(app: App, look: Look, rect: Rect): void {
   const x = Math.floor((rect.columns - width) / 2)
   const y = Math.max(0, Math.floor((rect.rows - rows - 6) / 3))
   const area = { x, y, columns: width, rows: rows + 6 }
-  hit(app, 0, 0, rect.columns, rect.rows, () => {
+  cover(app, 0, 0, rect.columns, rect.rows, () => {
     app.browser = null
   })
-  hit(app, x, y, width, area.rows, () => {})
+  cover(app, x, y, width, area.rows, () => {})
   fill(frame.cells, area, look.plain)
   drawBox(frame.cells, area, { border: "rounded", title: cut(`Add a project on ${app.session?.server.name ?? ""}`, width - 6), style: look.accent, titleStyle: look.bold })
   EditorField.Root(
@@ -1270,6 +1281,7 @@ const KEYS: [string, string][] = [
   ["tab", "Move to the sidebar"],
   ["ctrl+b", "Show or hide the sidebar"],
   ["ctrl+s", "Settle the thread"],
+  ["alt+s", "Usage: cost, tokens and limits; again to close it"],
   ["", "Around the thread"],
   ["ctrl+r", "The panel: branch, agents, side chats, terminals; again to hide it"],
   ["enter  x", "In the panel: open; stop, close, or choose"],

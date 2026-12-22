@@ -473,7 +473,7 @@ export class Aside {
       heading("Usage")
       for (const limit of limits) {
         const left = limit.resetsAt > now ? took(Math.ceil((limit.resetsAt - now) / 60_000) * 60_000).split(" ")[0] : ""
-        row("", "", limit.used >= 90 ? "bad" : limit.used >= 75 ? "warn" : "plain", limit.label, null, {
+        row(`limit:${limit.label}`, "", limit.used >= 90 ? "bad" : limit.used >= 75 ? "warn" : "plain", limit.label, () => app.usage.show("limits"), {
           end: `${Math.round(limit.used)}%${left === "" ? "" : ` · resets in ${left}`}`,
         })
       }

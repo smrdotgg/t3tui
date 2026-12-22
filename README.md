@@ -74,6 +74,7 @@ Type and press enter. Everything else is in the palette, on `ctrl+k`.
 | `ctrl+r` | The panel at the right, and again to hide it |
 | `ctrl+t` | A terminal in the thread's folder, and back |
 | `alt+o` | Open the folder in VS Code or another editor |
+| `alt+s` | Usage: what it cost, and how much of each limit is left |
 | `ctrl+g` | What changed, as a diff. `t` switches between the thread, the last turn, and uncommitted changes |
 | `ctrl+o` | Show the details of tool calls |
 | `ctrl+s` | Settle the thread |
@@ -107,6 +108,15 @@ The panel at the right shows what T3 Code has in its top bar and side panel. It 
   <img alt="A terminal of the thread, running a development server" src="docs/terminal.svg">
 </picture>
 
+### Usage
+
+`alt+s`, `/usage`, or Usage at the bottom of the sidebar shows what your agents used on the server's machine, as T3 Code's own usage page does: cost at API prices or tokens, over the last 24 hours to 90 days, by model and by agent. Point at a bar for that day's figures. The third view has the limits of each account, with a mark for where even use would be by now, and when a limit will run out at this pace. T3 Code asks once for each agent before it reads that agent's records.
+
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="docs/usage-light.svg">
+  <img alt="Cost by day over 30 days, stacked by agent, with totals and a table of models" src="docs/usage.svg">
+</picture>
+
 Approvals and the agent's questions appear above the message box and are answered from the keyboard. The agent keeps working on the server when you quit or lose the connection, and t3tui reconnects by itself.
 
 <picture>
@@ -126,6 +136,7 @@ For scripts, `t3tui threads` prints each thread's title, project, and state, sep
 - Images and files show as a line with their name. Pasting them needs t3tui to run on the machine whose clipboard you use, and on Linux `wl-clipboard` or `xclip`.
 - T3 Connect relay links are not supported. Use SSH, a tailnet, or a direct address.
 - The browser preview, the file browser, and phone and simulator panes of T3 Code's side panel are not here.
+- The usage view shows how many limit resets an account has, but spending one takes the T3 Code app.
 - Requests for secrets, sign-in links, and handoffs between machines have to be answered in the T3 Code app.
 - It speaks T3 Code's orchestration protocol 2, and says so if the server is older or newer.
 

@@ -28,6 +28,8 @@ export interface Config {
   editor: string
   /** The sidebar's folded sections that were left open. */
   open: string[]
+  /** What the usage view showed last, as `cost:30:model`. */
+  usage: string
 }
 
 export function configDir(): string {
@@ -76,6 +78,7 @@ export function loadConfig(): Config {
     aside: get(raw, "aside") !== false,
     editor: str(raw, "editor"),
     open,
+    usage: str(raw, "usage"),
   }
 }
 

@@ -17,6 +17,7 @@ import { Session, type SessionEvents } from "./session.ts"
 import type { Item, Model, Provider, Queued, ThreadModel, ThreadRow } from "./store.ts"
 import { Terminal } from "./terminal.ts"
 import { type Block, mention, Transcript } from "./transcript.ts"
+import { PERIODS, Usage } from "./usage.ts"
 
 export interface Choice {
   label: string
@@ -91,6 +92,10 @@ export interface Hit {
   columns: number
   rows: number
   run: () => void
+  /** What it is part of: its places light up together under the mouse. "" for one alone. */
+  group: string
+  /** Whether it shows that it can be pressed. What only closes something behind it does not. */
+  shows: boolean
 }
 
 export interface Layout {
@@ -175,6 +180,8 @@ export class App {
   helpTop = 0
   panel: Panel | null = null
   hits: Hit[] = []
+  /** What the mouse was over when the screen was last drawn, as `overAt` names it. */
+  over = ""
   layout: Layout = { blocks: [], starts: [], total: 0, rows: 0, top: 0 }
   transcript = new Transcript()
 
@@ -209,6 +216,7 @@ export class App {
   anchor: { id: string; row: number } | null = null
 
   aside: Aside
+  usage: Usage
   /** The terminal on screen in the thread's place, or null. */
   terminal: Terminal | null = null
   /** The cells a terminal gets, as last drawn. */
@@ -241,6 +249,7 @@ export class App {
     this.deps = deps
     this.mouse = mouse
     this.aside = new Aside(this)
+    this.usage = new Usage(this, () => this.deps.redraw())
   }
 
   // Connecting
@@ -268,6 +277,7 @@ export class App {
     this.thread = null
     this.terminal = null
     this.aside.reset()
+    this.usage.open = false
     this.panel = null
     this.anchor = null
     this.draft = null
@@ -392,7 +402,7 @@ export class App {
   }
 
   private onScreen(row: ThreadRow): boolean {
-    return this.focused && this.thread?.id === row.id
+    return this.focused && !this.usage.open && this.thread?.id === row.id
   }
 
   private noticed(row: ThreadRow): void {
@@ -1071,6 +1081,7 @@ export class App {
       make("/permissions", "Change what the agent may do", () => this.pickMode()),
       make("/plan", "Plan before building", () => this.setPlanning(true)),
       make("/build", "Leave plan mode", () => this.setPlanning(false)),
+      make("/usage", "Show cost, tokens and limits", () => this.usage.show()),
     ]
     if (this.thread !== null) {
       out.push(
@@ -1574,6 +1585,7 @@ export class App {
       this.command("Uncommitted changes", "", () => this.showDiff("files")),
       this.command("Switch branch…", "", () => this.aside.pickBranch()),
       ...(thread === null ? [] : this.aside.scripts().map((script) => ({ ...this.command(`Run ${script.name}`, "", () => this.runScript(script.command)), detail: script.command }))),
+      this.command("Usage", "alt+s", () => this.usage.show()),
       this.command("Toggle sidebar", "ctrl+b", () => this.toggleSidebar()),
       this.command("Toggle panel", "ctrl+r", () => this.toggleAside()),
       this.command(this.mouse ? "Select text with the mouse" : "Click and scroll with the mouse", "", () => this.toggleMouse()),
@@ -2078,6 +2090,9 @@ export class App {
     if (this.browser !== null) {
       return this.browserKey(this.browser, key)
     }
+    if (this.usage.open) {
+      return this.usageKey(key)
+    }
     if (this.help) {
       return this.helpKey(key)
     }
@@ -2110,6 +2125,7 @@ export class App {
       this.picker === null &&
       this.browser === null &&
       this.viewer === null &&
+      !this.usage.open &&
       !this.help &&
       !this.sidebarFocus &&
       !this.aside.focus
@@ -2185,6 +2201,10 @@ export class App {
         this.deps.copy(chosen)
         this.say("Copied")
       }
+      return
+    }
+    if (this.usage.open) {
+      this.usage.close()
       return
     }
     if (this.viewer !== null || this.help) {
@@ -2276,6 +2296,70 @@ export class App {
     return true
   }
 
+  private usageKey(key: Key): boolean {
+    const usage = this.usage
+    const page = Math.max(1, usage.rows - 2)
+    const move = (to: number) => {
+      usage.top = Math.max(0, Math.min(usage.most, to))
+    }
+    const asked = usage.asked()
+    if (key.name === "escape" || matchesShortcut(key, "q") || matchesShortcut(key, "alt+s")) {
+      usage.close()
+    } else if (asked.length > 0 && (key.name === "up" || key.name === "down")) {
+      usage.choice = Math.max(0, Math.min(asked.length - 1, usage.choice + (key.name === "up" ? -1 : 1)))
+    } else if (asked.length > 0 && matchesShortcut(key, "space")) {
+      usage.toggle(asked[usage.choice]?.id ?? "")
+    } else if (asked.length > 0 && (key.name === "enter" || matchesShortcut(key, "n"))) {
+      void usage.answer(key.name === "enter")
+    } else if (key.name === "tab" || matchesShortcut(key, "shift+tab")) {
+      usage.next(matchesShortcut(key, "shift+tab") ? -1 : 1)
+    } else if (matchesShortcut(key, "c")) {
+      usage.set("cost")
+    } else if (matchesShortcut(key, "t")) {
+      usage.set("tokens")
+    } else if (matchesShortcut(key, "l")) {
+      usage.set("limits")
+    } else if (key.name === "left") {
+      usage.move(-1)
+    } else if (key.name === "right") {
+      usage.move(1)
+    } else if (key.name === "up" || matchesShortcut(key, "k")) {
+      move(usage.top - 1)
+    } else if (key.name === "down" || matchesShortcut(key, "j")) {
+      move(usage.top + 1)
+    } else if (key.name === "pageup") {
+      move(usage.top - page)
+    } else if (key.name === "pagedown" || matchesShortcut(key, "space")) {
+      move(usage.top + page)
+    } else if (key.name === "home" || matchesShortcut(key, "g")) {
+      move(0)
+    } else if (key.name === "end" || matchesShortcut(key, "shift+g")) {
+      move(usage.most)
+    } else if (matchesShortcut(key, "b") && usage.metric !== "limits") {
+      usage.setByTime(!usage.byTime)
+    } else if (matchesShortcut(key, "r")) {
+      usage.refresh()
+    } else if (usage.metric !== "limits") {
+      const period = PERIODS.find((_, index) => matchesShortcut(key, String(index + 1)))
+      if (period) {
+        usage.setDays(period.days)
+        return true
+      }
+      return this.leaveUsage(key)
+    } else {
+      return this.leaveUsage(key)
+    }
+    return true
+  }
+
+  /** The keys that open something else do so from the usage view too. */
+  private leaveUsage(key: Key): boolean {
+    if (this.globalKey(key)) {
+      this.usage.close()
+    }
+    return true
+  }
+
   private viewerKey(viewer: Viewer, key: Key): boolean {
     const page = Math.max(1, this.layout.rows - 2)
     const files = viewer.diff?.files ?? []
@@ -2341,6 +2425,8 @@ export class App {
       this.toggleTerminal()
     } else if (matchesShortcut(key, "ctrl+r")) {
       this.toggleAside()
+    } else if (matchesShortcut(key, "alt+s")) {
+      this.usage.show()
     } else if (matchesShortcut(key, "alt+o")) {
       this.aside.openEditor()
     } else if (matchesShortcut(key, "alt+u") && this.parent() !== "") {
@@ -2585,20 +2671,38 @@ export class App {
   }
 
   /** A press or a turn of the wheel that no field took. */
+  /** The place on top at a cell. */
+  hitAt(x: number, y: number): Hit | null {
+    for (let index = this.hits.length - 1; index >= 0; index--) {
+      const hit = this.hits[index]
+      if (hit && x >= hit.x && x < hit.x + hit.columns && y >= hit.y && y < hit.y + hit.rows) {
+        return hit
+      }
+    }
+    return null
+  }
+
+  /** A name for what can be pressed at a cell, or "". */
+  overAt(x: number, y: number): string {
+    const hit = this.mouse ? this.hitAt(x, y) : null
+    return hit === null || !hit.shows ? "" : hit.group !== "" ? hit.group : `${hit.x},${hit.y},${hit.columns}`
+  }
+
   pointed(key: Key): boolean {
     const mouse = key.mouse
     if (!mouse) {
       return false
     }
     if (mouse.action === "press" && mouse.button === "left") {
-      for (let index = this.hits.length - 1; index >= 0; index--) {
-        const hit = this.hits[index]
-        if (hit && mouse.x >= hit.x && mouse.x < hit.x + hit.columns && mouse.y >= hit.y && mouse.y < hit.y + hit.rows) {
-          hit.run()
-          return true
-        }
-      }
-      return false
+      const hit = this.hitAt(mouse.x, mouse.y)
+      hit?.run()
+      return hit !== null
+    }
+    if (mouse.action === "move") {
+      const over = this.overAt(mouse.x, mouse.y)
+      const changed = over !== this.over
+      this.over = over
+      return changed
     }
     const by = mouse.action === "scroll-up" ? -3 : mouse.action === "scroll-down" ? 3 : 0
     if (by === 0) {
@@ -2609,6 +2713,8 @@ export class App {
       this.picker.at = Math.max(0, Math.min(count - 1, this.picker.at + Math.sign(by)))
     } else if (this.browser !== null) {
       this.browser.move(Math.sign(by), false)
+    } else if (this.usage.open) {
+      this.usage.top = Math.max(0, Math.min(this.usage.most, this.usage.top + by))
     } else if (this.help) {
       this.helpTop = Math.max(0, this.helpTop + by)
     } else if (this.viewer !== null) {

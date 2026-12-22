@@ -19,6 +19,7 @@ export interface Model {
 export interface Provider {
   id: string
   name: string
+  enabled: boolean
   usable: boolean
   problem: string
   models: Model[]
@@ -27,12 +28,24 @@ export interface Provider {
   hasPlan: boolean
   /** How much of the account's limits is used. */
   limits: Limit[]
+  limitsAt: number
+  /** Why there are no limits to show, or what else to know of them. */
+  limitsNote: string
+  /** Set-aside resets the account can still use. */
+  resets: number
+  /** Names the account, to tell when two agents share one. Never shown. */
+  account: string
+  plan: string
+  /** The kind of agent, as the server names it. */
+  driver: string
 }
 
 export interface Limit {
   label: string
   used: number
   resetsAt: number
+  /** How long the window is, or 0. */
+  minutes: number
 }
 
 /** `waiting` is between turns: the agent goes on by itself when its background work ends. */
@@ -400,6 +413,27 @@ export class Shell {
   }
 }
 
+function limitsNote(usage: unknown, windows: number): string {
+  if (!isObj(usage)) {
+    return ""
+  }
+  if (bool(usage, "needsUsageAccess")) {
+    return "T3 Code may not read these yet: the Cost view asks you about it."
+  }
+  const without = obj(usage, "unavailable")
+  const reason = str(without, "reason")
+  if (reason === "unsupported") {
+    return str(without, "message") || "This account has no subscription limits."
+  }
+  if (reason === "probeFailed") {
+    return str(without, "message") || "Could not read the limits."
+  }
+  if (bool(usage, "zeroSpendCap")) {
+    return "Extra spending is off: its monthly cap is $0."
+  }
+  return windows === 0 ? "No limits reported." : ""
+}
+
 export function readProviders(raw: unknown[]): Provider[] {
   const out: Provider[] = []
   for (const item of raw) {
@@ -429,12 +463,22 @@ export function readProviders(raw: unknown[]): Provider[] {
       }
     }
     const limits: Limit[] = []
-    for (const window of list(get(item, "usageLimits"), "windows")) {
-      limits.push({ label: str(window, "label"), used: num(window, "usedPercent"), resetsAt: time(window, "resetsAt") })
+    const usage = get(item, "usageLimits")
+    for (const window of list(usage, "windows")) {
+      limits.push({
+        label: str(window, "label"),
+        used: num(window, "usedPercent"),
+        resetsAt: time(window, "resetsAt"),
+        minutes: num(window, "windowDurationMins"),
+      })
     }
+    const auth = get(item, "auth")
+    const driver = str(item, "driver")
+    const email = str(auth, "email").trim().toLowerCase()
     out.push({
       id,
       name: str(item, "displayName") || id,
+      enabled: bool(item, "enabled"),
       usable: bool(item, "enabled") && bool(item, "installed") && models.length > 0,
       problem: str(item, "message"),
       models,
@@ -442,6 +486,12 @@ export function readProviders(raw: unknown[]): Provider[] {
       modes,
       hasPlan: get(item, "showInteractionModeToggle") !== false,
       limits,
+      limitsAt: time(usage, "checkedAt"),
+      limitsNote: limitsNote(usage, limits.length),
+      resets: num(get(usage, "resetCredits"), "availableCount"),
+      account: email === "" ? "" : `${driver}:${email}`,
+      plan: str(auth, "label"),
+      driver,
     })
   }
   return out

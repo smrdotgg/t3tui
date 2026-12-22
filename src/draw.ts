@@ -3,10 +3,93 @@ import type { App, Hit } from "./app.ts"
 import type { Tone } from "./aside.ts"
 import { type Look, SPIN_MS, SPINNER } from "./look.ts"
 
-export function hit(app: App, x: number, y: number, columns: number, rows: number, run: () => void): void {
-  const place: Hit = { x, y, columns, rows, run }
+/** Makes a place press something. Places of one `group` light up together under the mouse. */
+export function hit(app: App, x: number, y: number, columns: number, rows: number, run: () => void, group = ""): void {
+  const place: Hit = { x, y, columns, rows, run, group, shows: true }
   app.hits.push(place)
 }
+
+/** Takes the presses on what is not a button: the inside of a box, or what is behind one. */
+export function cover(app: App, x: number, y: number, columns: number, rows: number, run: () => void): void {
+  const place: Hit = { x, y, columns, rows, run, group: "", shows: false }
+  app.hits.push(place)
+}
+
+const hex = (value: number) => Math.max(0, Math.min(255, Math.round(value))).toString(16).padStart(2, "0")
+
+/** The background under the mouse, one step past that of a chosen row, or "" where none shows. */
+function litBack(frame: Frame): string {
+  const back = frame.background
+  if (frame.tint === null || back === null) {
+    return ""
+  }
+  const red = Number.parseInt(back.slice(1, 3), 16)
+  const green = Number.parseInt(back.slice(3, 5), 16)
+  const blue = Number.parseInt(back.slice(5, 7), 16)
+  const dark = red * 0.2126 + green * 0.7152 + blue * 0.0722 < 128
+  const toward = dark ? 255 : 0
+  const part = dark ? 0.19 : 0.13
+  return `${hex(red + (toward - red) * part)}${hex(green + (toward - green) * part)}${hex(blue + (toward - blue) * part)}`
+}
+
+const colorOf = (value: number): "default" | number | `#${string}` =>
+  value < 0 ? "default" : value >= RGB ? `#${(value - RGB).toString(16).padStart(6, "0")}` : value
+
+/** Lights up what the mouse is over, so it shows that it can be pressed. Drawn last. */
+export function drawOver(app: App, frame: Frame): void {
+  const { x, y } = frame.pointer
+  app.over = app.focused ? app.overAt(x, y) : ""
+  if (app.over === "") {
+    return
+  }
+  const cells = frame.cells
+  const styles = frame.styles
+  const back = litBack(frame)
+  const under = app.hitAt(x, y)
+  const lit = new Map<number, number>()
+  for (const place of app.hits) {
+    if (place !== under && (place.group === "" || place.group !== app.over)) {
+      continue
+    }
+    for (let row = Math.max(0, place.y); row < Math.min(cells.rows, place.y + place.rows); row++) {
+      for (let column = Math.max(0, place.x); column < Math.min(cells.columns, place.x + place.columns); column++) {
+        const at = row * cells.columns + column
+        const id = cells.styles[at] ?? 0
+        const blank = (cells.chars[at] ?? 32) <= 32
+        if (id >= PACKED || (back === "" && blank)) {
+          continue
+        }
+        // Without a color of its own the mouse can only underline what is there.
+        const known = lit.get(id)
+        if (known !== undefined) {
+          cells.styles[at] = known
+          continue
+        }
+        const traits = styles.attributes[id] ?? 0
+        const next = styles.style({
+          fg: colorOf(styles.foregrounds[id] ?? -1),
+          bg: back === "" ? colorOf(styles.backgrounds[id] ?? -1) : `#${back}`,
+          bold: (traits & BOLD) !== 0,
+          italic: (traits & ITALIC) !== 0,
+          underline: back === "" || (traits & UNDERLINE) !== 0,
+          inverse: (traits & INVERSE) !== 0,
+          strikethrough: (traits & STRIKETHROUGH) !== 0,
+        })
+        lit.set(id, next)
+        cells.styles[at] = next
+      }
+    }
+  }
+}
+
+// How tui keeps a style: traits as bits, a color as its number, and a pair of colors in the id itself.
+const BOLD = 1
+const ITALIC = 4
+const UNDERLINE = 8
+const INVERSE = 16
+const STRIKETHROUGH = 32
+const RGB = 0x1000000
+const PACKED = 0x80000000
 
 export function spinner(frame: Frame): string {
   return SPINNER[Math.floor(frame.time / SPIN_MS) % SPINNER.length] ?? "·"

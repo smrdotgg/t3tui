@@ -180,8 +180,8 @@ test("working threads fold away at the bottom, and come back when they are done"
   t.screen.settle()
   const rows = () => t.screen.screen().map((line) => line.slice(0, 32).trimEnd())
   const folded = rows()
-  assert.match(folded[31] ?? "", /▸ Settled 1/)
-  assert.match(folded[29] ?? "", /▸ Working 1/)
+  assert.match(folded[29] ?? "", /▸ Settled 1/)
+  assert.match(folded[27] ?? "", /▸ Working 1/)
   assert.ok(!folded.some((line) => line.includes("Busy one")))
   // A row between threads.
   const first = folded.findIndex((line) => line.includes("First"))
