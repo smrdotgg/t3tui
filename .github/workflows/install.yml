@@ -51,7 +51,8 @@ jobs:
             if (-not (Test-Path "$dir\$file")) { throw "$file is missing." }
           }
           if (-not (Test-Path "$([Environment]::GetFolderPath("Programs"))\T3TUI.lnk")) { throw "The app is missing." }
-          if (Get-ChildItem $dir -Recurse -Filter "*.old-*") { throw "Old files were left behind." }
+          # The t3tui that ran the update cannot delete itself. The next update does.
+          if (Get-ChildItem $dir -Recurse -Filter "*.old-*" | Where-Object { $_.Name -notlike "t3tui.exe.old-*" }) { throw "Old files were left behind." }
           $key = Get-Item HKCU:\Environment
           $after = $key.GetValue("Path", "", "DoNotExpandEnvironmentNames")
           "Before: $before"

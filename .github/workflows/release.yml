@@ -70,11 +70,13 @@ jobs:
           mkdir -p out
           npx scriptc build src/main.ts -o out/t3tui
           chmod 755 out/t3tui
+          files=t3tui
           if [ -n "${{ matrix.window }}" ]; then
+            files="t3tui window"
             cp -R "window/${{ matrix.window }}" out/window
             chmod 755 out/window/alacritty
           fi
-          tar -C out -czf "t3tui-${{ matrix.name }}.tar.gz" $(ls out)
+          tar -C out -czf "t3tui-${{ matrix.name }}.tar.gz" $files
       - uses: actions/upload-artifact@v7
         with:
           name: t3tui-${{ matrix.name }}
@@ -103,7 +105,7 @@ jobs:
           node scripts/sea.mjs out/t3tui.exe
           if ($LASTEXITCODE -ne 0) { exit 1 }
           Copy-Item window/windows out/window -Recurse
-          Compress-Archive out/* t3tui-windows-x64.zip -CompressionLevel Optimal
+          Compress-Archive out/t3tui.exe, out/window t3tui-windows-x64.zip -CompressionLevel Optimal
       - uses: actions/upload-artifact@v7
         with:
           name: t3tui-windows-x64
@@ -123,6 +125,10 @@ jobs:
       - run: |
           cp install.sh install.ps1 release/
           cd release
+          # Nothing that the compiler left beside the program.
+          for file in *.tar.gz; do tar -tzf "$file"; done | sort -u | tee /tmp/files
+          test "$(grep -vxE 't3tui|window/(alacritty|LICENSES.txt)?' /tmp/files | wc -l)" = 0
+          unzip -l t3tui-windows-x64.zip
           sha256sum t3tui-* > SHA256SUMS
           cat SHA256SUMS
       - uses: actions/upload-artifact@v7
