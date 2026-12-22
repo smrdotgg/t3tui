@@ -55,6 +55,21 @@ async function request(
   throw new ApiError(said, status === 401 || status === 403, status)
 }
 
+/** The bytes at an address the server gave. */
+export async function download(url: string): Promise<Buffer> {
+  const abort = new AbortController()
+  const timer = setTimeout(() => abort.abort(), 60_000)
+  try {
+    const response = await fetch(url, { signal: abort.signal })
+    if (response.status !== 200) {
+      throw new ApiError(`HTTP ${response.status}`, false, response.status)
+    }
+    return Buffer.from(await response.arrayBuffer())
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 /** Sends a file's bytes to the address the server gave for them. */
 export async function upload(url: string, mime: string, bytes: Buffer): Promise<void> {
   const abort = new AbortController()

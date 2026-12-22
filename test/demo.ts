@@ -30,6 +30,8 @@ export class FakeSession extends Session {
   repositoriesAt: string[] = []
   refuse = ""
   stored: { path: string; file: Attached }[] = []
+  /** What each image on the server is, or null when they are gone. */
+  images: Buffer | null = null
 
   constructor(to: Server, events: SessionEvents) {
     super(to, events)
@@ -71,6 +73,10 @@ export class FakeSession extends Session {
   protected override store(path: string, file: Attached): Promise<void> {
     this.stored.push({ path, file })
     return Promise.resolve()
+  }
+
+  protected override fetched(): Promise<Buffer> {
+    return this.images === null ? Promise.reject(new Error("HTTP 404")) : Promise.resolve(this.images)
   }
 
   sent(type: string): Obj[] {

@@ -9,6 +9,8 @@ export interface Attached {
   mime: string
   image: boolean
   bytes: Buffer
+  /** Its colors, once they are read: none for an image of a kind that cannot be. */
+  swatches?: number[]
 }
 
 export interface Clip {

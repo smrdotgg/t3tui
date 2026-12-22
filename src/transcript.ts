@@ -20,6 +20,8 @@ export interface Row {
   thread: string
   /** The columns before its text, which are not part of what it says, or -1 where nothing is. */
   lead: number
+  /** The image it names, whose colors are yet to be read. */
+  image?: string
 }
 
 export interface Block {
@@ -44,6 +46,8 @@ export interface Shown {
   folds: Set<string>
   /** Whether messages have a row for what can be done with them. */
   bars: boolean
+  /** The colors of the images that were sent, by their ids. */
+  swatches: Map<string, number[]>
 }
 
 /** Whether a batch shows its steps: one that has a step of its own open does. */
@@ -98,6 +102,7 @@ export class Transcript {
   private root = ""
   private home = ""
   private bars = false
+  private swatches = new Map<string, number[]>()
 
   blocks(
     model: ThreadModel,
@@ -120,6 +125,7 @@ export class Transcript {
     this.root = root
     this.home = home
     this.bars = shown.bars
+    this.swatches = shown.swatches
     const out: Block[] = []
     let batch: Item[] = []
     const flush = (last: boolean) => {
@@ -160,7 +166,7 @@ export class Transcript {
   private drawn(model: ThreadModel, look: Look, item: Item, open: boolean, width: number, inset = 0): Block | null {
     const request = model.requests.get(str(item.raw, "requestId"))
     const answered = request ? `${str(request, "status")}${str(request, "decision")}` : ""
-    const key = `${item.rev}|${width}|${inset}|${open}|${answered}|${look.raised}|${this.bars}`
+    const key = `${item.rev}|${width}|${inset}|${open}|${answered}|${look.raised}|${this.bars}${item.type === "user_message" ? this.painted(item) : ""}`
     const known = this.cache.get(item.id)
     if (known && known.key === key) {
       return known.block
@@ -176,6 +182,14 @@ export class Transcript {
     }
     this.cache.set(item.id, { key, block })
     return block
+  }
+
+  private painted(item: Item): string {
+    let out = ""
+    for (const attachment of list(item.raw, "attachments")) {
+      out += `|${this.swatches.get(str(attachment, "id"))?.join() ?? ""}`
+    }
+    return out
   }
 
   /** The steps between two things that are said: one row, with a row for each below it while open. */
@@ -454,7 +468,16 @@ export class Transcript {
     }
     for (const attachment of list(raw, "attachments")) {
       const name = str(attachment, "name") || str(attachment, "type") || "file"
-      add([{ text: "┃ ", style: bar }, { text: `+ ${name}`, style: look.raisedDim }])
+      const id = str(attachment, "type") === "image" ? str(attachment, "id") : ""
+      const swatches = this.swatches.get(id) ?? []
+      if (swatches.length > 0) {
+        add([{ text: "┃ ", style: bar }, ...boxes(look, swatches, look.raised >= 0), { text: ` ${clean(name)}`, style: look.raisedDim }]).lead = 3 + swatches.length
+        continue
+      }
+      const line = add([{ text: "┃ ", style: bar }, { text: `+ ${clean(name)}`, style: look.raisedDim }])
+      if (id !== "" && !this.swatches.has(id)) {
+        line.image = id
+      }
     }
     if (this.bars && (from === "user" || from === "")) {
       rows.push(row([], "", -1))
@@ -822,6 +845,14 @@ export class Transcript {
     const next = open ? " Answer it in the T3 Code app." : ` ${status.charAt(0).toUpperCase()}${status.slice(1)}.`
     return this.note(look, item, open ? "!" : "·", open ? look.warn : look.dim, said + next)
   }
+}
+
+/** An image as a row of boxes in its colors. */
+export function boxes(look: Look, swatches: number[], raised = false): Line {
+  return swatches.map((color) => {
+    const fg: `#${string}` = `#${color.toString(16).padStart(6, "0")}`
+    return { text: "■", style: look.frame.styles.style({ ...(raised ? (look.frame.tint ?? {}) : {}), fg }) }
+  })
 }
 
 /** Whether an approval has yet to be answered. */

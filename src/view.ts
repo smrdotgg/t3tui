@@ -14,7 +14,7 @@ import { num, str, time } from "./json.ts"
 import { type Look, lookOf, theme } from "./look.ts"
 import { Stage } from "./stage.ts"
 import type { Attention, ThreadRow } from "./store.ts"
-import { type Block, blockAt, cut, tokens } from "./transcript.ts"
+import { type Block, blockAt, boxes, cut, tokens } from "./transcript.ts"
 import { drawUsage, drawUsageButton } from "./usage-view.ts"
 
 const WIDE = 100
@@ -653,6 +653,9 @@ function drawTranscript(app: App, look: Look, rect: Rect): void {
         const item = row.item
         hit(app, rect.x, y, rect.columns, 1, () => app.toggleItem(item), `item:${item}`, { text: true })
       }
+      if (row.image !== undefined) {
+        app.wantSwatches(row.image)
+      }
       if (row.thread !== "") {
         const child = row.thread
         hit(app, rect.x, y, rect.columns, 1, () => app.openThread(child), `child:${child}`, { text: true })
@@ -852,12 +855,20 @@ function drawAttached(app: App, look: Look, rect: Rect): void {
     const left = files.length - at
     const name = cut(clean(file.name), 28)
     const size = sizeOf(file.bytes.length)
-    const wide = widthOf(name) + size.length + 5
+    // Faint until the colors are read, which moves nothing but where it cannot be done.
+    const swatches = file.swatches ?? (file.image ? [0, 0, 0, 0, 0] : [])
+    const before = swatches.length === 0 ? 0 : swatches.length + 1
+    const wide = before + widthOf(name) + size.length + 5
     if (x + wide + (left > 1 ? 9 : 0) > rect.x + rect.columns && at > 0) {
       text(frame, x, rect.y, `${left} more`, look.dim, rect)
       return
     }
-    let next = text(frame, x, rect.y, name, look.accent, rect)
+    if (file.swatches) {
+      boxes(look, swatches).forEach((box, index) => text(frame, x + index, rect.y, box.text, box.style, rect))
+    } else {
+      text(frame, x, rect.y, "■".repeat(swatches.length), look.faint, rect)
+    }
+    let next = text(frame, x + before, rect.y, name, look.accent, rect)
     next = text(frame, next + 1, rect.y, size, look.dim, rect)
     text(frame, next + 1, rect.y, "×", look.dim, rect)
     const index = at

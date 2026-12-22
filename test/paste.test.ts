@@ -25,7 +25,7 @@ test("an empty paste, as Windows Terminal sends for an image, attaches the clipb
   t.screen.press("ctrl+v")
   await tick()
   t.screen.settle()
-  assert.match(t.text(), /image\.png 1 KB ×  +image-2\.png 1 KB ×/)
+  assert.match(t.text(), /image\.png 1 KB × +(■■■■■ )?image-2\.png 1 KB ×/)
   t.screen.press("enter")
   await tick()
   await tick()

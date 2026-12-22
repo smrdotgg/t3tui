@@ -16,6 +16,7 @@ import { ends, partOf, type Pick, plainOf, seamsOf, type Spot, spotAt, wordAt } 
 import { isLoopback, pairOverSsh, pairThroughTunnel } from "./remote.ts"
 import { Session, type SessionEvents } from "./session.ts"
 import type { Item, Model, Provider, Queued, ThreadModel, ThreadRow } from "./store.ts"
+import { swatchesOf } from "./swatch.ts"
 import { Terminal } from "./terminal.ts"
 import { type Block, blockAt, mention, type Shown, Transcript, turnFold } from "./transcript.ts"
 import { PERIODS, Usage } from "./usage.ts"
@@ -1048,7 +1049,17 @@ export class App {
         const dot = file.name.lastIndexOf(".")
         name = dot > 0 ? `${file.name.slice(0, dot)}-${count}${file.name.slice(dot)}` : `${file.name}-${count}`
       }
-      files.push({ ...file, name })
+      const added = { ...file, name }
+      files.push(added)
+      if (added.image) {
+        swatchesOf(added.bytes).then(
+          (swatches) => {
+            added.swatches = swatches
+            this.deps.redraw()
+          },
+          () => {},
+        )
+      }
     }
     this.attached.set(key, files)
     if (clip.text !== "" && key === this.draftKey()) {
@@ -2341,7 +2352,7 @@ export class App {
   }
 
   shown(): Shown {
-    return { fold: this.config.fold, details: this.details, toggled: this.toggled, folds: this.folds, bars: this.mouse }
+    return { fold: this.config.fold, details: this.details, toggled: this.toggled, folds: this.folds, bars: this.mouse, swatches: this.session?.swatches ?? new Map<string, number[]>() }
   }
 
   toggleFolding(): void {
@@ -2429,6 +2440,18 @@ export class App {
       }
     }
     return false
+  }
+
+  /** Asks for the colors of an image in the thread. */
+  wantSwatches(id: string): void {
+    const session = this.session
+    if (session === null || session.phase !== "online" || session.swatches.has(id)) {
+      return
+    }
+    session.readSwatches(id).then(
+      () => this.deps.redraw(),
+      () => {},
+    )
   }
 
   /** Asks for output the server held back, once for each row that is open. */

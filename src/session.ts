@@ -1,11 +1,12 @@
 import { randomUUID } from "node:crypto"
-import { ApiError, describe, historyPage, messageOf, PROTOCOL, protocolProblem, socketUrl, upload } from "./api.ts"
+import { ApiError, describe, download, historyPage, messageOf, PROTOCOL, protocolProblem, socketUrl, upload } from "./api.ts"
 import { type Folder, type Found, under } from "./browse.ts"
 import type { Attached } from "./clipboard.ts"
 import type { Server } from "./config.ts"
 import { bool, get, isObj, list, num, type Obj, obj, str } from "./json.ts"
 import { CallError, RpcSocket } from "./rpc.ts"
 import { type Provider, readProviders, Shell, ThreadModel, ThreadRow } from "./store.ts"
+import { swatchesOf } from "./swatch.ts"
 import { openTunnel, type Tunnel } from "./tunnel.ts"
 
 /** `blocked` waits for the user: a new pairing, or another version. */
@@ -50,6 +51,8 @@ export class Session {
   shell = new Shell()
   providers: Provider[] = []
   settings: Obj = {}
+  /** The colors of images that were sent, by their ids: none while they are read, or cannot be. */
+  swatches = new Map<string, number[]>()
   /** The thread on screen, or null. */
   thread: ThreadModel | null = null
 
@@ -433,9 +436,27 @@ export class Session {
       const about = { type: file.image ? "image" : "file", name: file.name, mimeType: file.mime, sizeBytes: file.bytes.length }
       const slot = await this.call("attachments.createUploadUrl", about)
       await this.store(str(slot, "relativeUrl"), file)
-      out.push({ ...about, id: str(slot, "attachmentId") })
+      const id = str(slot, "attachmentId")
+      if (file.swatches) {
+        this.swatches.set(id, file.swatches)
+      }
+      out.push({ ...about, id })
     }
     return out
+  }
+
+  /** Reads the colors of an image that was sent, once. */
+  async readSwatches(id: string): Promise<void> {
+    this.swatches.set(id, [])
+    const slot = await this.call("assets.createUrl", { resource: { _tag: "attachment", attachmentId: id } })
+    const path = str(slot, "relativeUrl")
+    if (path !== "") {
+      this.swatches.set(id, await swatchesOf(await this.fetched(path)))
+    }
+  }
+
+  protected fetched(path: string): Promise<Buffer> {
+    return download(`${this.base}${path}`)
   }
 
   protected store(path: string, file: Attached): Promise<void> {

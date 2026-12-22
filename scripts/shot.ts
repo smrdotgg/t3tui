@@ -1,5 +1,5 @@
 // Draws the app with made-up threads to an SVG: node scripts/shot.ts <scene> <out.svg> [light]
-import { writeFileSync } from "node:fs"
+import { readFileSync, writeFileSync } from "node:fs"
 import { at, item, limited, mouse, snapshot, start, threadRow, tick, usageOf } from "../test/demo.ts"
 
 const [scene = "thread", out = "docs/t3tui.svg", tone = "dark"] = process.argv.slice(2)
@@ -93,12 +93,12 @@ if (scene === "approve") {
   t.screen.press("ctrl+n")
   t.screen.type("/")
 } else if (scene === "write") {
-  const bytes = Buffer.concat([Buffer.from("\x89PNG\r\n", "latin1"), Buffer.alloc(180_000)])
-  t.log.clip = { files: [{ name: "image.png", mime: "image/png", image: true, bytes }], text: "", problem: "" }
-  t.screen.press("ctrl+v")
-  await tick()
-  t.screen.press("ctrl+v")
-  await tick()
+  // The images to paste, by their paths.
+  for (const path of (process.env["IMAGES"] ?? "").split(",").filter((path) => path !== "")) {
+    t.log.clip = { files: [{ name: "image.png", mime: "image/png", image: true, bytes: readFileSync(path) }], text: "", problem: "" }
+    t.screen.press("ctrl+v")
+    await tick(300)
+  }
   t.app.pressSidebar("section:working")
   t.screen.type("The second one is after the change. Match its spacing.")
   t.app.editor.select(4, 14)
