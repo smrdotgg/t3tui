@@ -184,6 +184,17 @@ jobs:
           scripts/try-app.ps1 "$env:RUNNER_TEMP\bin\t3tui.exe" "$env:RUNNER_TEMP\app.png" mesa\x64
           scripts/try-mouse.ps1 "$env:RUNNER_TEMP\bin\t3tui.exe" "$env:RUNNER_TEMP\app-mouse.png" mesa\x64
           Stop-Process $server
+      - name: Uninstall
+        if: runner.os != 'Windows'
+        run: sh scripts/try-uninstall.sh release
+      - name: Uninstall
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          $server = Start-Process node -ArgumentList "scripts/serve.mjs", "release", "8123" -PassThru -NoNewWindow
+          Start-Sleep 3
+          scripts/try-uninstall.ps1
+          Stop-Process $server
       # Where it is another day than in UTC, which is the runner's own zone. This comes last: once the
       # zone has changed, PowerShell takes many seconds to load what reads the clipboard.
       - name: Run it in another time zone

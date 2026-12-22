@@ -23,6 +23,8 @@ irm https://github.com/smrdotgg/t3tui/releases/latest/download/install.ps1 | iex
 
 There is nothing else to install. t3tui itself is one file: 8 to 13 MB. `t3tui update` gets the newest version, if you do not have it yet. The scripts check the download against the release's checksums, install to `~/.local/bin` or `%LOCALAPPDATA%\Programs\t3tui`, and add that folder to your PATH. [install.sh](install.sh) and [install.ps1](install.ps1) list the settings that change this.
 
+`t3tui uninstall` removes it all: the program, the app, and what the installer added to your PATH. Your saved servers and settings stay, for if you come back; `t3tui uninstall --all` removes those too.
+
 The installer also adds **T3TUI** to the Start menu, or on a desktop system to your applications. It opens t3tui in a window of its own, so there is no terminal to open first.
 
 ```sh

@@ -14,6 +14,7 @@ import { watchMouse } from "./mouse.ts"
 import { isLoopback, pairOverSsh, pairThroughTunnel } from "./remote.ts"
 import { Session } from "./session.ts"
 import { addApp, isInstalled, openWindow, refreshApp, removeApp } from "./shortcut.ts"
+import { uninstall } from "./uninstall.ts"
 import { hasUpdate } from "./update.ts"
 import { REPO, VERSION } from "./version.ts"
 import { draw } from "./view.ts"
@@ -30,6 +31,8 @@ Usage
   t3tui servers             List saved servers
   t3tui forget <server>     Remove a saved server
   t3tui update              Install the newest version
+  t3tui uninstall           Remove t3tui, and keep its servers and settings
+  t3tui uninstall --all     Remove those too
   t3tui app                 Add an app that opens t3tui in a window of its own
   t3tui app desktop         The same, with an icon on the desktop
   t3tui app remove          Remove that app
@@ -213,6 +216,7 @@ async function main(): Promise<void> {
   const words: string[] = []
   let ssh = ""
   let mouse = true
+  let all = false
   const args = process.argv.slice(2)
   for (let index = 0; index < args.length; index++) {
     const arg = args[index] ?? ""
@@ -226,6 +230,8 @@ async function main(): Promise<void> {
     }
     if (arg === "--no-mouse") {
       mouse = false
+    } else if (arg === "--all" && words[0] === "uninstall") {
+      all = true
     } else if (arg === "--ssh") {
       ssh = args[++index] ?? ""
       if (ssh === "") {
@@ -245,6 +251,16 @@ async function main(): Promise<void> {
       process.exit(0)
     }
     update()
+  }
+  if (command === "uninstall") {
+    if (!isInstalled(process.execPath)) {
+      fail("Only an installed t3tui can be uninstalled.")
+    }
+    if (words.length > 1) {
+      fail(`"${words[1] ?? ""}" is not something t3tui uninstall takes. See t3tui --help.`)
+    }
+    process.stdout.write(`${uninstall(process.execPath, all)}\n`)
+    return
   }
   if (command === "app") {
     desktopApp(words[1] ?? "")

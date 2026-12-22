@@ -397,6 +397,22 @@ export function refreshApp(program: string): string {
   return ""
 }
 
+/** Removes the app along with t3tui. Installed again, t3tui adds it again, unless the person had removed it before. */
+export function forgetApp(program: string): void {
+  const before = choice()
+  removeApp(program)
+  if (before !== "off") {
+    rmSync(choiceFile(), { force: true })
+  }
+}
+
+/** What the installer put there for the app's own window, and what `t3tui app` wrote beside it. */
+export function windowFiles(program: string): string[] {
+  const folder = windowFolder(program)
+  // On Windows it is inside a folder that the person may have picked.
+  return process.platform === "win32" ? ["t3tui-window.exe", "conpty.dll", "OpenConsole.exe", "LICENSES.txt", "launch.toml", "defaults.toml"].map((name) => join(folder, name)) : [folder]
+}
+
 export function removeApp(program: string): string {
   if (process.platform === "win32") {
     shortcuts("Programs,Desktop", program, "", "", true)
