@@ -1,13 +1,16 @@
 import { drawBox, fill, type Frame, Input, type Rect, text, widthOf, wrap } from "tui"
-import type { App, Choice, Hit } from "./app.ts"
+import type { App, Choice } from "./app.ts"
 import { modeLabel } from "./app.ts"
+import { drawAside, drawTerminal } from "./aside-view.ts"
 import type { Browser, Row } from "./browse.ts"
 import { diffMark, diffStyle } from "./diff.ts"
 import { sizeOf } from "./clipboard.ts"
+import { hit, overlay, rightText, spinner } from "./draw.ts"
 import { EditorField } from "./editor.ts"
+import { editorName } from "./open.ts"
 import { ago, baseName, clean, oneLine, plural, shortPath, took } from "./format.ts"
-import { num, obj, str, time } from "./json.ts"
-import { type Look, lookOf, SPIN_MS, SPINNER, theme } from "./look.ts"
+import { num, str, time } from "./json.ts"
+import { type Look, lookOf, theme } from "./look.ts"
 import { Stage } from "./stage.ts"
 import type { Attention, ThreadRow } from "./store.ts"
 import { type Block, cut, tokens } from "./transcript.ts"
@@ -15,22 +18,11 @@ import { type Block, cut, tokens } from "./transcript.ts"
 const WIDE = 100
 const SIDEBAR = 34
 const WIDEST = 116
-
-function hit(app: App, x: number, y: number, columns: number, rows: number, run: () => void): void {
-  const place: Hit = { x, y, columns, rows, run }
-  app.hits.push(place)
-}
-
-function spinner(frame: Frame): string {
-  return SPINNER[Math.floor(frame.time / SPIN_MS) % SPINNER.length] ?? "·"
-}
-
-/** Text that ends at the column before `right`. Returns the column it starts on. */
-function rightText(frame: Frame, right: number, y: number, value: string, style: number): number {
-  const x = right - widthOf(value)
-  text(frame, x, y, value, style)
-  return x
-}
+const ASIDE = 38
+/** The least a thread is squeezed to by the panel over it. */
+const NARROW = 40
+/** What the thread keeps when the panel sits beside it. */
+const THREAD = 64
 
 export function draw(app: App, frame: Frame): void {
   const look = lookOf(frame)
@@ -139,11 +131,21 @@ function drawMain(app: App, look: Look, rect: Rect): void {
   const over = !app.wide && app.sidebarFocus
   app.sidebarShown = beside || over
   const side = beside ? SIDEBAR : 0
-  const main = { x: side, y: 0, columns: rect.columns - side, rows: rect.rows }
+  const aside = app.aside
+  aside.fits = rect.columns - side >= THREAD + ASIDE
+  aside.beside = aside.fits && app.config.aside
+  aside.shown = aside.beside || aside.focus
+  // Over a thread it still pushes the text aside where there is room. A terminal keeps its size.
+  const pushes = aside.shown && app.terminal === null && rect.columns - side - ASIDE >= NARROW
+  const edge = aside.beside || pushes ? ASIDE : 0
+  const main = { x: side, y: 0, columns: rect.columns - side - edge, rows: rect.rows }
+  aside.follow()
   if (app.viewer !== null) {
     drawViewer(app, look, main)
   } else if (app.help) {
     drawHelp(app, look, main)
+  } else if (app.terminal !== null) {
+    drawTerminal(app, look, main)
   } else {
     drawThread(app, look, main)
   }
@@ -160,6 +162,24 @@ function drawMain(app: App, look: Look, rect: Rect): void {
       text(frame, columns - 1, y, "│", look.faint)
     }
     drawSidebar(app, look, { x: 0, y: 0, columns: columns - 1, rows: rect.rows })
+  }
+  if (aside.shown) {
+    const columns = Math.min(ASIDE, rect.columns)
+    aside.x = rect.columns - columns
+    if (!aside.beside) {
+      fill(frame.cells, { x: aside.x, y: 0, columns, rows: rect.rows }, look.plain)
+      hit(app, 0, 0, aside.x, rect.rows, () => {
+        aside.focus = false
+      })
+    }
+    hit(app, aside.x, 0, columns, rect.rows, () => {})
+    if (aside.focus) {
+      frame.cursor = null
+    }
+    for (let y = 0; y < rect.rows; y++) {
+      text(frame, aside.x, y, "│", look.faint)
+    }
+    drawAside(app, look, { x: aside.x + 1, y: 0, columns: columns - 1, rows: rect.rows })
   }
 }
 
@@ -180,6 +200,8 @@ function attentionMark(look: Look, attention: Attention): { mark: string; style:
       return { mark: "?", style: look.warn }
     case "working":
       return { mark: spinner(look.frame), style: look.accent }
+    case "waiting":
+      return { mark: "○", style: look.accent }
     case "failed":
       return { mark: "×", style: look.bad }
     case "done":
@@ -233,7 +255,7 @@ function sideLines(app: App, room: number): SideLine[] {
     const open = app.openSections.has(section)
     heading(`${open ? "▾" : "▸"} ${name} ${threads.length}`, `section:${section}`)
     // A folded section keeps the open thread's row, so a person can see where they are.
-    const shown = open ? threads : threads.filter((row) => row.id === app.thread?.id)
+    const shown = open ? threads : threads.filter((row) => row.id === app.listedId())
     if (section === "working") {
       rows(shown)
     } else {
@@ -273,7 +295,7 @@ function drawSidebar(app: App, look: Look, rect: Rect): void {
   }
   const view = { x: rect.x, y: rect.y + 2, columns: width, rows: rect.rows - 2 }
   app.sidebarRows = view.rows
-  const chosen = app.sidebarFocus ? app.sidebarAt : (app.thread?.id ?? "")
+  const chosen = app.sidebarFocus ? app.sidebarAt : app.listedId()
   const most = Math.max(0, lines.length - view.rows)
   if (app.sidebarFocus || !app.sidebarHeld) {
     const at = lines.findIndex((line) => line.id === chosen && chosen !== "")
@@ -296,7 +318,7 @@ function drawSidebar(app: App, look: Look, rect: Rect): void {
     const y = view.y + row
     // Without a tint, only an inverse row can show where the keys are: too loud while they are not.
     const on = line.id !== "" && line.id === chosen && (app.sidebarFocus || look.raised >= 0)
-    const current = line.id !== "" && line.id === app.thread?.id
+    const current = line.id !== "" && line.id === app.listedId()
     if (on) {
       fill(frame.cells, { x: view.x, y, columns: width, rows: 1 }, look.chosen)
     }
@@ -343,9 +365,19 @@ function drawSideRow(
   if (line.kind === "detail") {
     const project = app.projectName(row.projectId)
     const branch = str(row.raw, "branch")
-    const waiting =
-      attention === "approval" ? "Needs approval" : attention === "input" ? "Has a question" : attention === "failed" ? "Failed" : ""
-    const detail = waiting !== "" ? `${project} · ${waiting}` : branch === "" ? project : `${project} · ${branch}`
+    const state =
+      attention === "approval"
+        ? "Needs approval"
+        : attention === "input"
+          ? row.needsPerson()
+            ? "Needs you"
+            : "Has a question"
+          : attention === "waiting"
+            ? row.waitsFor()
+            : attention === "failed"
+              ? "Failed"
+              : ""
+    const detail = state !== "" ? `${project} · ${state}` : branch === "" ? project : `${project} · ${branch}`
     text(frame, x + 3, y, cut(clean(detail), width - 5), dim)
     return
   }
@@ -356,15 +388,6 @@ function drawSideRow(
   const right = rightText(frame, x + width - 1, y, age, dim)
   const strong = attention !== "idle" && plain === look.plain ? look.bold : plain
   text(frame, x + 3, y, cut(clean(row.title), right - x - 4), line.kind === "single" ? dim : strong)
-}
-
-/** A mark's color over a chosen row's background. */
-function overlay(look: Look, style: number, under: number): number {
-  if (under !== look.chosen || look.frame.tint === null) {
-    return style
-  }
-  const fg = style === look.accent ? 5 : style === look.good ? 2 : style === look.bad ? 1 : style === look.warn ? 3 : undefined
-  return fg === undefined ? under : look.frame.styles.style({ ...look.frame.tint, fg })
 }
 
 // A thread
@@ -395,36 +418,85 @@ function drawThread(app: App, look: Look, rect: Rect): void {
 
 function drawHeader(app: App, look: Look, x: number, y: number, width: number): void {
   const frame = look.frame
+  const aside = app.aside
   const draft = app.draft !== null
+  let right = x + width
+  /** What is on the right gives way to the title before it gets too short to tell threads apart. */
+  const least = x + Math.min(24, Math.floor(width / 3))
+  const add = (parts: { text: string; style: number }[], run: () => void) => {
+    const columns = parts.reduce((sum, part) => sum + widthOf(part.text) + 1, -1)
+    const at = right - columns
+    if (at - 3 < least) {
+      return
+    }
+    let next = at
+    for (const part of parts) {
+      next = text(frame, next, y, part.text, part.style) + 1
+    }
+    hit(app, at, y, columns, 1, run)
+    right = at - 3
+  }
   const parts: string[] = []
   const project = app.projectName(app.projectId())
   if (project !== "") {
     parts.push(project)
   }
-  const branch = draft ? "" : str(app.threadRaw(), "branch")
+  const branch = aside.branch()
   if (branch !== "") {
     parts.push(branch)
   }
-  let right = x + width
-  const where = cut(clean(parts.join(" · ")), Math.floor(width / 2))
+  const where = cut(clean(parts.join(" · ")), Math.max(12, Math.floor(width / 3)))
+  if (!aside.shown) {
+    add([{ text: "≡", style: look.dim }], () => app.toggleAside())
+  }
   if (where !== "") {
-    right = rightText(frame, right, y, where, look.dim)
+    add([{ text: where, style: look.dim }], () => (draft ? app.pickProject() : aside.pickGit()))
+  }
+  if (!aside.shown) {
+    const changes = aside.changes()
+    if (changes !== null) {
+      add(
+        [
+          { text: `+${changes.added}`, style: look.good },
+          { text: `-${changes.removed}`, style: look.bad },
+        ],
+        () => app.showDiff("files"),
+      )
+    }
+    const agents = aside.runningAgents()
+    if (agents > 0) {
+      add([{ text: spinner(frame), style: look.accent }, { text: plural(agents, "agent"), style: look.plain }], () => app.toggleAside())
+    }
+    const terminals = draft ? 0 : aside.ownTerminals().length
+    if (terminals > 0) {
+      add([{ text: plural(terminals, "terminal"), style: look.dim }], () => app.toggleTerminal())
+    }
+    if (app.folder() !== "") {
+      add([{ text: editorName(aside.editor()), style: look.dim }, { text: "↗", style: look.dim }], () => aside.openEditor())
+    }
   }
   if (!app.sidebarShown && app.session !== null) {
     let waiting = 0
     for (const row of app.session.shell.threads.values()) {
-      const attention = row.listed && row.id !== app.thread?.id ? row.attention() : "idle"
+      const attention = row.listed && row.id !== app.listedId() ? row.attention() : "idle"
       if (attention === "approval" || attention === "input" || attention === "done" || attention === "failed") {
         waiting++
       }
     }
     if (waiting > 0) {
-      right = rightText(frame, right - 2, y, `● ${waiting}`, look.good)
-      hit(app, right, y, 4, 1, () => app.focusSidebar(true))
+      add([{ text: `● ${waiting}`, style: look.good }], () => app.focusSidebar(true))
     }
   }
   const title = draft ? "New thread" : app.thread === null ? "" : app.threadTitle()
-  text(frame, x, y, cut(clean(title), right - x - 2), look.bold)
+  const parent = app.parent()
+  let at = x
+  if (parent !== "") {
+    const above = cut(clean(app.titleOf(parent)) || "Main thread", Math.max(8, Math.floor((right - x) / 2)))
+    at = text(frame, x, y, `‹ ${above}`, look.accent)
+    hit(app, x, y, at - x, 1, () => app.openThread(parent))
+    at = text(frame, at + 1, y, "/", look.faint) + 1
+  }
+  text(frame, at, y, cut(clean(title), right - at + 1), look.bold)
 }
 
 function drawWaiting(app: App, look: Look, rect: Rect): void {
@@ -601,6 +673,10 @@ function drawTail(app: App, look: Look, blocks: Block[], width: number): void {
     const doing = status === "preparing" ? "Preparing" : status === "starting" ? "Starting" : status === "waiting" ? "Waiting" : "Working"
     add("~run", since > 0 ? `${doing} ${took(Date.now() - since)}` : doing, look.dim, true)
   }
+  const row = app.row()
+  if (run === null && row !== null && row.attention() === "waiting") {
+    add("~waits", row.waitsFor(), look.dim, true)
+  }
   if (run === null && app.planReady() !== null) {
     add("~plan", "enter builds this plan · write below to change it", look.accent, false)
   }
@@ -634,7 +710,7 @@ function drawComposer(app: App, look: Look, rect: Rect): number {
   const most = Math.max(1, Math.min(10, Math.floor(rect.rows / 2) - 2 - head))
   const rows = Math.max(1, Math.min(most, app.editor.rows(columns).length))
   const top = rect.y + rect.rows - rows - head - 2
-  const style = app.sidebarFocus ? look.faint : planning ? look.warn : look.accent
+  const style = app.sidebarFocus || app.aside.focus || app.readOnly() ? look.faint : planning ? look.warn : look.accent
   drawBox(frame.cells, { x: rect.x, y: top, columns: rect.columns, rows: rows + head + 2 }, { border: "rounded", style })
   if (head > 0) {
     drawAttached(app, look, { x: rect.x + 4, y: top + 1, columns, rows: 1 })
@@ -649,7 +725,9 @@ function drawComposer(app: App, look: Look, rect: Rect): number {
       plain: look.plain,
       dim: look.dim,
       chosen: look.selected,
-      placeholder: running
+      placeholder: app.readOnly()
+        ? "This agent takes no messages"
+        : running
         ? "Steer the agent, or press tab to queue"
         : app.draft !== null || thread === null
           ? "What should the agent do?"
@@ -810,7 +888,7 @@ function drawPanel(app: App, look: Look, rect: Rect): number {
   const y = rect.y + rect.rows - height
   // On a short screen the choices stay, and the top of the request goes.
   const skipped = Math.max(0, lines.length + (field ? 1 : 0) + 2 - height)
-  const style = app.sidebarFocus ? look.faint : look.warn
+  const style = app.sidebarFocus || app.aside.focus ? look.faint : look.warn
   drawBox(frame.cells, { x: rect.x, y, columns: rect.columns, rows: height }, { border: "rounded", title: clean(title), style, titleStyle: look.bold })
   lines.slice(skipped).forEach((line, index) => {
     const at = y + 1 + index
@@ -1142,7 +1220,7 @@ function drawViewer(app: App, look: Look, rect: Rect): void {
   text(frame, x, rect.y, viewer.title, look.bold)
   const diff = viewer.diff
   const footer = rect.y + rect.rows - 1
-  text(frame, x, footer, cut(`esc close   n/p file   t ${viewer.whole ? "last turn" : "whole thread"}   space page`, width), look.dim)
+  text(frame, x, footer, cut(`esc close   n/p file   t ${viewer.what === "thread" ? "last turn" : viewer.what === "turn" ? "uncommitted" : "whole thread"}   space page`, width), look.dim)
   if (diff === null || diff.lines.length === 0) {
     const label = viewer.error !== "" ? viewer.error : diff === null ? `${spinner(frame)} Loading` : "No changes."
     text(frame, x, view.y, cut(label, width), viewer.error !== "" ? look.bad : look.dim)
@@ -1192,6 +1270,14 @@ const KEYS: [string, string][] = [
   ["tab", "Move to the sidebar"],
   ["ctrl+b", "Show or hide the sidebar"],
   ["ctrl+s", "Settle the thread"],
+  ["", "Around the thread"],
+  ["ctrl+r", "The panel: branch, agents, side chats, terminals; again to hide it"],
+  ["enter  x", "In the panel: open; stop, close, or choose"],
+  ["alt+o", "Open the folder in your editor"],
+  ["ctrl+t", "Terminal, and back to the thread"],
+  ["alt+n", "In a terminal: another one; ctrl+pgup and ctrl+pgdn switch"],
+  ["shift+pgup", "In a terminal: look back; drag to copy"],
+  ["alt+u", "From a side chat or an agent, back to its thread"],
   ["", "Writing"],
   ["enter", "Send; steers the agent while it works"],
   ["tab", "Queue the message until the agent is done"],
@@ -1213,7 +1299,7 @@ const KEYS: [string, string][] = [
   ["pgup pgdn", "Scroll; shift+↑ and shift+↓ by a row, from an empty composer"],
   ["ctrl+end", "Back to the latest"],
   ["ctrl+o", "Show or hide the details of work"],
-  ["ctrl+g", "Changes in the thread"],
+  ["ctrl+g", "Changes in the thread; t for the last turn, or what is not committed"],
   ["", "Adding a project"],
   ["type", "Narrow the folders; / goes in, // and ~ start over"],
   ["enter  →", "Open a folder; on the first row, enter adds this one"],

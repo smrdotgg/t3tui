@@ -5,7 +5,7 @@ import { join } from "node:path"
 import { test } from "node:test"
 import { imageType, localPath, pastedImages, readClip } from "../src/clipboard.ts"
 import { list, str } from "../src/json.ts"
-import { at, snapshot, start, threadRow, tick } from "./demo.ts"
+import { at, mouse, snapshot, start, threadRow, tick } from "./demo.ts"
 
 const home = mkdtempSync(join(tmpdir(), "t3tui-paste-"))
 process.env.T3TUI_HOME = home
@@ -14,9 +14,6 @@ process.env.T3TUI_HOME = home
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64")
 const base64 = (value: string) => Buffer.from(value).toString("base64")
 const image = { name: "image.png", mime: "image/png", image: true, bytes: PNG }
-
-const mouse = (t: ReturnType<typeof start>, code: number, x: number, y: number, up = false) =>
-  t.screen.input(`\x1b[<${code};${x + 1};${y + 1}${up ? "m" : "M"}`)
 
 test("an empty paste, as Windows Terminal sends for an image, attaches the clipboard's image", async () => {
   const t = start()

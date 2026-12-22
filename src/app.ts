@@ -1,6 +1,7 @@
 import { homedir } from "node:os"
 import { type Key, matchesShortcut } from "tui"
 import { messageOf, pair } from "./api.ts"
+import { Aside, type AsideRow } from "./aside.ts"
 import { above, Browser, inside, rooted, type Row, trimmed } from "./browse.ts"
 import { type Attached, type Clip, pastedImages, readClipboard } from "./clipboard.ts"
 import { type Config, rememberServer, saveConfig, type Server } from "./config.ts"
@@ -9,9 +10,12 @@ import { Editor } from "./editor.ts"
 import { baseName, clean, plural, score, shortPath } from "./format.ts"
 import { bool, get, isObj, list, type Obj, obj, str } from "./json.ts"
 import { parsePairing } from "./link.ts"
+import { Notices } from "./notice.ts"
+import { editorName, openUrl } from "./open.ts"
 import { isLoopback, pairOverSsh, pairThroughTunnel } from "./remote.ts"
 import { Session, type SessionEvents } from "./session.ts"
 import type { Item, Model, Provider, Queued, ThreadModel, ThreadRow } from "./store.ts"
+import { Terminal } from "./terminal.ts"
 import { type Block, mention, Transcript } from "./transcript.ts"
 
 export interface Choice {
@@ -38,11 +42,20 @@ export interface Picker {
   submit: ((text: string) => void) | null
 }
 
+/** Whose changes: the last turn's, the whole thread's, or the folder's that are not committed. */
+export type Changes = "turn" | "thread" | "files"
+
+const CHANGES: { [what in Changes]: string } = {
+  turn: "Changes in the last turn",
+  thread: "Changes in this thread",
+  files: "Uncommitted changes",
+}
+
 export interface Viewer {
   title: string
   diff: Diff | null
   error: string
-  whole: boolean
+  what: Changes
   top: number
   threadId: string
 }
@@ -143,6 +156,8 @@ export interface AppDeps {
   copy: (text: string) => void
   openSession: (server: Server, events: SessionEvents) => Session
   clipboard?: () => Promise<Clip>
+  /** Opens a link on this machine. False when it cannot. */
+  open?: (url: string) => Promise<boolean>
 }
 
 /** Everything on screen as plain state, and what each key and click does to it. */
@@ -193,6 +208,16 @@ export class App {
   /** The block and the row in it at the top of the view, or null to follow the end. */
   anchor: { id: string; row: number } | null = null
 
+  aside: Aside
+  /** The terminal on screen in the thread's place, or null. */
+  terminal: Terminal | null = null
+  /** The cells a terminal gets, as last drawn. */
+  room = { columns: 80, rows: 24 }
+  /** The terminal used last, by thread. */
+  private terminals = new Map<string, string>()
+  /** Side chats started here that nothing was sent in yet. */
+  private unused = new Set<string>()
+
   toast: { text: string; bad: boolean; until: number } | null = null
   mouse: boolean
   focused = true
@@ -200,6 +225,14 @@ export class App {
   private quitAt = 0
   private title = ""
   readonly home = homedir()
+  private notices = new Notices(
+    (id) => this.session?.shell.threads.get(id) ?? null,
+    (row) => {
+      if (!this.onScreen(row)) {
+        this.deps.terminal("\x07")
+      }
+    },
+  )
   private deps: AppDeps
 
   constructor(config: Config, deps: AppDeps, mouse = true) {
@@ -207,6 +240,7 @@ export class App {
     this.openSections = new Set(config.open)
     this.deps = deps
     this.mouse = mouse
+    this.aside = new Aside(this)
   }
 
   // Connecting
@@ -228,9 +262,12 @@ export class App {
 
   useServer(server: Server): void {
     this.session?.stop()
+    this.notices.stop()
     this.connect = null
     this.browser = null
     this.thread = null
+    this.terminal = null
+    this.aside.reset()
     this.panel = null
     this.anchor = null
     this.draft = null
@@ -246,7 +283,7 @@ export class App {
         this.settle()
         this.deps.redraw()
       },
-      row: (before, row) => this.noticed(before, row),
+      row: (row) => this.noticed(row),
     })
     this.session = session
     session.start()
@@ -354,20 +391,16 @@ export class App {
     this.closeCompletions()
   }
 
-  private noticed(before: string, row: ThreadRow): void {
-    const after = row.attention()
-    if (before === after || !row.listed) {
-      return
-    }
-    const seen = this.focused && this.thread?.id === row.id
-    if (seen && (after === "done" || after === "failed")) {
+  private onScreen(row: ThreadRow): boolean {
+    return this.focused && this.thread?.id === row.id
+  }
+
+  private noticed(row: ThreadRow): void {
+    const attention = row.attention()
+    if (this.onScreen(row) && (attention === "done" || attention === "failed")) {
       this.session?.visit(row.id)
-      return
     }
-    // Only what was being worked on rings: not every old thread a new connection lists.
-    if (!seen && before === "working" && after !== "idle") {
-      this.deps.terminal("\x07")
-    }
+    this.notices.changed(row)
   }
 
   setFocused(focused: boolean): void {
@@ -393,7 +426,10 @@ export class App {
     if (session.phase !== "online" || !session.shell.ready) {
       return session.phase !== "blocked"
     }
-    if (this.thread !== null && (!this.thread.loaded || this.thread.activeRun() !== null)) {
+    if (this.thread !== null && (!this.thread.loaded || this.busy())) {
+      return true
+    }
+    if (this.aside.doing() !== "" || (this.aside.shown && this.aside.runningAgents() > 0)) {
       return true
     }
     const now = Date.now()
@@ -419,7 +455,20 @@ export class App {
     this.deps.redraw()
   }
 
-  private report(work: Promise<unknown>): void {
+  redraw(): void {
+    this.deps.redraw()
+  }
+
+  copyText(value: string, said: string): void {
+    this.deps.copy(value)
+    this.say(said)
+  }
+
+  open(url: string): Promise<boolean> {
+    return (this.deps.open ?? openUrl)(url)
+  }
+
+  report(work: Promise<unknown>): void {
     work.catch((error: unknown) => this.say(messageOf(error), true))
   }
 
@@ -461,15 +510,71 @@ export class App {
     return match?.[0] ?? ""
   }
 
+  /** The thread the one on screen belongs to, when it is a side chat or another's agent. */
+  parent(): string {
+    const lineage = this.draft !== null ? {} : obj(this.threadRaw(), "lineage")
+    return bool(lineage, "sideChat") || str(lineage, "relationshipToParent") === "subagent" ? str(lineage, "parentThreadId") : ""
+  }
+
+  titleOf(id: string): string {
+    return this.session?.shell.threads.get(id)?.title ?? ""
+  }
+
+  /** Whether the thread on screen is an agent its provider runs, which takes no messages. */
+  readOnly(): boolean {
+    return this.thread !== null && this.parent() !== "" && !bool(obj(this.threadRaw(), "lineage"), "sideChat") && str(this.threadRaw(), "creationSource") === "provider"
+  }
+
+  /** The listed thread that is on screen, itself or through one of its own. */
+  listedId(): string {
+    const id = this.thread?.id ?? ""
+    return this.session?.shell.ancestor(id)?.id ?? (this.parent() || id)
+  }
+
+  private leave(): void {
+    const id = this.thread?.id ?? ""
+    this.hideTerminal()
+    if (this.unused.delete(id) && this.text().trim() === "" && this.files().length === 0 && this.session?.phase === "online") {
+      // The server keeps it if it was used after all.
+      this.session.command("thread.delete", id, { onlyIfUnused: true }).catch(() => {})
+    }
+  }
+
+  sideChat(): void {
+    const session = this.session
+    const thread = this.thread
+    if (session === null || thread === null) {
+      this.say("Start the thread first.")
+      return
+    }
+    const source = this.parent() || thread.id
+    this.say("Starting a side chat.")
+    this.report(
+      session.sideChat(source).then((id) => {
+        this.toast = null
+        this.unused.add(id)
+        if (this.thread === thread) {
+          this.openThread(id)
+        }
+        this.deps.redraw()
+      }),
+    )
+  }
+
   openThread(id: string): void {
     const session = this.session
     if (session === null) {
       return
     }
+    if (this.thread?.id !== id) {
+      this.leave()
+    } else {
+      this.hideTerminal()
+    }
     this.thread = session.open(id)
     this.draft = null
     this.anchor = null
-    this.sidebarAt = id
+    this.sidebarAt = this.listedId()
     this.toggled.clear()
     this.panel = null
     this.recall = -1
@@ -494,7 +599,7 @@ export class App {
     if (rows.length === 0) {
       return
     }
-    const at = rows.findIndex((row) => row.id === this.thread?.id)
+    const at = rows.findIndex((row) => row.id === this.listedId())
     const next = at < 0 ? 0 : (at + by + rows.length) % rows.length
     const row = rows[next]
     if (row) {
@@ -508,6 +613,7 @@ export class App {
       return
     }
     const project = projectId || this.projectId() || this.recentProject()
+    this.leave()
     session.close()
     this.thread = null
     this.panel = null
@@ -535,6 +641,148 @@ export class App {
       return id
     }
     return ""
+  }
+
+  // Terminals
+
+  /** Shows a terminal of this thread: the server's own, by its id, or a new one that starts with a command. */
+  openTerminal(id: string, first = "", again = false): void {
+    const session = this.session
+    const thread = this.thread
+    if (session === null || thread === null) {
+      this.say("Start the thread first. Its terminals open in its folder.")
+      return
+    }
+    if (this.terminal?.id === id && this.terminal.threadId === thread.id && first === "") {
+      this.aside.focus = false
+      return
+    }
+    this.hideTerminal()
+    const { columns, rows } = this.room
+    const terminal = new Terminal(session, thread.id, id, columns, rows, () => this.deps.redraw(), first)
+    const root = session.shell.projects.get(this.projectId())?.root ?? ""
+    const worktree = str(this.threadRaw(), "worktreePath")
+    const over = this.aside.ownTerminals().some((row) => row.id === id && row.ended)
+    terminal.onEnd = () => {
+      // Left with `exit` or ctrl+d. One that failed stays, with what it said.
+      if (terminal.exitCode === 0 && this.terminal === terminal) {
+        this.endTerminal(id, terminal.threadId)
+      }
+    }
+    this.terminal = terminal
+    this.terminals.set(thread.id, id)
+    this.viewer = null
+    this.help = false
+    this.sidebarFocus = false
+    this.aside.focus = false
+    terminal.attach(this.folder(), worktree, { T3CODE_PROJECT_ROOT: root, ...(worktree === "" ? {} : { T3CODE_WORKTREE_PATH: worktree }) }, over && !again)
+    this.deps.redraw()
+  }
+
+  newTerminal(first = ""): void {
+    const taken = new Set(this.aside.ownTerminals().map((row) => row.id))
+    let number = 1
+    while (taken.has(`term-${number}`) || this.terminal?.id === `term-${number}`) {
+      number++
+    }
+    this.openTerminal(`term-${number}`, first)
+  }
+
+  /** Runs one of the project's scripts, in a terminal where nothing else runs. */
+  runScript(command: string): void {
+    // The space keeps it out of the shell's history, as T3 Code does.
+    const typed = ` ${command.replaceAll("\n", "\r")}\r`
+    const idle = this.aside.ownTerminals().find((row) => !row.busy && !row.ended)
+    if (idle && this.terminal?.id === idle.id) {
+      this.terminal.send(typed)
+    } else if (idle) {
+      this.openTerminal(idle.id, typed)
+    } else {
+      this.newTerminal(typed)
+    }
+  }
+
+  hideTerminal(): void {
+    this.terminal?.detach()
+    this.terminal = null
+  }
+
+  toggleTerminal(): void {
+    if (this.terminal !== null) {
+      this.hideTerminal()
+      return
+    }
+    const own = this.aside.ownTerminals()
+    const last = this.terminals.get(this.thread?.id ?? "")
+    const row = own.find((item) => item.id === last) ?? own[0]
+    if (row) {
+      this.openTerminal(row.id)
+    } else {
+      this.newTerminal()
+    }
+  }
+
+  private stepTerminal(by: number): void {
+    const own = this.aside.ownTerminals()
+    const at = own.findIndex((row) => row.id === this.terminal?.id)
+    const next = own[(at + by + own.length) % Math.max(1, own.length)]
+    if (next) {
+      this.openTerminal(next.id)
+    }
+  }
+
+  closeTerminal(id: string): void {
+    const row = this.aside.ownTerminals().find((item) => item.id === id)
+    const threadId = this.thread?.id ?? ""
+    if (row?.busy) {
+      this.openPicker(`${row.label} is still running`, "Search", () => [
+        this.command("Stop it and close the terminal", "", () => this.endTerminal(id, threadId)),
+        this.command("Leave it running", "", () => {}),
+      ])
+    } else {
+      this.endTerminal(id, threadId)
+    }
+  }
+
+  private endTerminal(id: string, threadId: string): void {
+    const session = this.session
+    if (session === null || threadId === "") {
+      return
+    }
+    if (this.terminal?.id === id && this.terminal.threadId === threadId) {
+      const rest = this.aside.ownTerminals().filter((row) => row.id !== id)
+      this.hideTerminal()
+      if (rest[0]) {
+        this.openTerminal(rest[0].id)
+      }
+    }
+    this.report(session.call("terminal.close", { threadId, terminalId: id, deleteHistory: true }))
+  }
+
+  private terminalKey(terminal: Terminal, key: Key): boolean {
+    if (matchesShortcut(key, "ctrl+t")) {
+      this.hideTerminal()
+    } else if (matchesShortcut(key, "ctrl+pagedown")) {
+      this.stepTerminal(1)
+    } else if (matchesShortcut(key, "ctrl+pageup")) {
+      this.stepTerminal(-1)
+    } else if (matchesShortcut(key, "alt+n")) {
+      this.newTerminal()
+    } else if (matchesShortcut(key, "shift+pageup")) {
+      terminal.scroll(Math.max(1, this.room.rows - 2))
+    } else if (matchesShortcut(key, "shift+pagedown")) {
+      terminal.scroll(-Math.max(1, this.room.rows - 2))
+    } else if (terminal.ended) {
+      if (key.name === "enter") {
+        this.hideTerminal()
+        this.openTerminal(terminal.id, "", true)
+      } else if (key.name === "escape") {
+        this.endTerminal(terminal.id, terminal.threadId)
+      }
+    } else {
+      return false
+    }
+    return true
   }
 
   // Models
@@ -818,6 +1066,7 @@ export class App {
     const make = (label: string, detail: string, run: () => void): Completion => ({ label, detail, text: "", run })
     const out = [
       make("/new", "Start a new thread", () => this.newThread("")),
+      make("/editor", "Open the folder in your editor", () => this.aside.openEditor()),
       make("/model", "Change the model", () => this.pickModel()),
       make("/permissions", "Change what the agent may do", () => this.pickMode()),
       make("/plan", "Plan before building", () => this.setPlanning(true)),
@@ -825,7 +1074,10 @@ export class App {
     ]
     if (this.thread !== null) {
       out.push(
-        make("/diff", "Show what changed", () => this.showDiff(true)),
+        make("/diff", "Show what changed", () => this.showDiff("thread")),
+        make("/side", "Start a side chat", () => this.sideChat()),
+        make("/terminal", "Open a terminal", () => this.toggleTerminal()),
+        make("/git", "Commit, push, or switch branch", () => this.aside.pickGit()),
         make("/rename", "Rename this thread", () => this.rename()),
         make("/settle", "Settle this thread", () => this.toggleSettled(this.thread?.id ?? "")),
         make("/copy", "Copy the last reply", () => this.copyReply()),
@@ -837,7 +1089,7 @@ export class App {
   private agentCommands(mark: string, text: string): Completion[] {
     const provider = this.provider(str(this.selection(), "instanceId"))
     const before = text.slice(0, text.lastIndexOf(mark))
-    const local = new Set(["/new", "/model", "/permissions", "/plan", "/build", "/diff", "/rename", "/settle", "/copy"])
+    const local = new Set(["/new", "/model", "/permissions", "/plan", "/build", "/diff", "/rename", "/settle", "/copy", "/editor", "/side", "/terminal", "/git"])
     const out: Completion[] = []
     for (const command of provider?.commands ?? []) {
       if (command.name.startsWith(mark) && !local.has(command.name)) {
@@ -918,6 +1170,10 @@ export class App {
       this.say("Not connected. Your message is still here.", true)
       return
     }
+    if (this.readOnly()) {
+      this.say("This agent is run by its provider, and takes no messages.")
+      return
+    }
     this.anchor = null
     if (this.draft !== null) {
       this.launch(this.draft, text, files)
@@ -927,6 +1183,7 @@ export class App {
     if (thread === null) {
       return
     }
+    this.unused.delete(thread.id)
     const running = thread.activeRun() !== null
     const entry = { threadId: thread.id, text, queued: queue && running }
     this.sending.push(entry)
@@ -1269,6 +1526,10 @@ export class App {
   private commands(): Choice[] {
     const out: Choice[] = [this.command("New thread", "ctrl+n", () => this.newThread(""))]
     const thread = this.thread
+    const parent = this.parent()
+    if (parent !== "") {
+      out.unshift(this.command(`Back to ${clean(this.titleOf(parent)) || "the main thread"}`, "alt+u", () => this.openThread(parent)))
+    }
     if (this.session !== null && this.session.shell.projects.size > 1) {
       out.push(this.command("New thread in…", "", () => this.pickProject()))
     }
@@ -1283,7 +1544,7 @@ export class App {
       if (this.planReady() !== null) {
         out.push(this.command("Implement the plan", "", () => this.implementPlan()))
       }
-      if (thread.activeRun() !== null) {
+      if (this.busy()) {
         out.push(this.command("Stop the agent", "esc esc", () => this.stop()))
       }
       if (thread.queued().length > 0) {
@@ -1293,8 +1554,11 @@ export class App {
         out.push(this.command("Dismiss the question", "", () => this.dismissQuestion()))
       }
       out.push(
-        this.command("Changes in this thread", "ctrl+g", () => this.showDiff(true)),
-        this.command("Changes in the last turn", "", () => this.showDiff(false)),
+        this.command("Changes in this thread", "ctrl+g", () => this.showDiff("thread")),
+        this.command("Changes in the last turn", "", () => this.showDiff("turn")),
+        this.command("New side chat", "", () => this.sideChat()),
+        this.command("Terminal", "ctrl+t", () => this.toggleTerminal()),
+        this.command("New terminal", "", () => this.newTerminal()),
         this.command("Copy the last reply", "", () => this.copyReply()),
         this.command("Rename thread", "", () => this.rename()),
         this.command(row?.section(Date.now()) === "settled" ? "Unsettle thread" : "Settle thread", "ctrl+s", () => this.toggleSettled(thread.id)),
@@ -1304,7 +1568,14 @@ export class App {
     }
     out.push(
       this.command(this.details ? "Hide details of work" : "Show details of work", "ctrl+o", () => this.toggleDetails()),
+      this.command(`Open in ${editorName(this.aside.editor())}`, "alt+o", () => this.aside.openEditor()),
+      this.command("Open in another editor…", "", () => this.aside.pickEditor()),
+      this.command("Git…", "", () => this.aside.pickGit()),
+      this.command("Uncommitted changes", "", () => this.showDiff("files")),
+      this.command("Switch branch…", "", () => this.aside.pickBranch()),
+      ...(thread === null ? [] : this.aside.scripts().map((script) => ({ ...this.command(`Run ${script.name}`, "", () => this.runScript(script.command)), detail: script.command }))),
       this.command("Toggle sidebar", "ctrl+b", () => this.toggleSidebar()),
+      this.command("Toggle panel", "ctrl+r", () => this.toggleAside()),
       this.command(this.mouse ? "Select text with the mouse" : "Click and scroll with the mouse", "", () => this.toggleMouse()),
       this.command("Add project…", "", () => this.addProject()),
       this.command("Switch server…", "", () => this.pickServer()),
@@ -1683,11 +1954,44 @@ export class App {
   focusSidebar(on: boolean): void {
     this.sidebarFocus = on
     if (on) {
+      this.aside.focus = false
       if (this.wide) {
         this.config.sidebar = true
       }
-      this.sidebarAt = this.thread?.id ?? ""
+      this.sidebarAt = this.listedId()
     }
+  }
+
+  /** Shows the panel and moves the keys to it, or hides it from there. */
+  toggleAside(): void {
+    if (this.aside.focus) {
+      this.aside.focus = false
+      if (this.aside.beside) {
+        this.config.aside = false
+        saveConfig(this.config)
+      }
+      return
+    }
+    this.aside.focus = true
+    this.sidebarFocus = false
+    if (this.aside.fits && !this.config.aside) {
+      this.config.aside = true
+      saveConfig(this.config)
+    }
+  }
+
+  /** Brings a row of the thread that an agent wrote to the top, and opens it. */
+  reveal(agentId: string): boolean {
+    for (const item of this.thread?.items ?? []) {
+      if (item.type === "subagent" && (str(item.raw, "subagentId") === agentId || str(item.raw, "nodeId") === agentId || str(item.raw, "childNodeId") === agentId)) {
+        this.anchor = { id: item.id, row: 0 }
+        if (this.details === this.toggled.has(item.id)) {
+          this.toggleItem(item.id)
+        }
+        return true
+      }
+    }
+    return false
   }
 
   /** Asks for output the server held back, once for each row that is open. */
@@ -1700,22 +2004,19 @@ export class App {
     this.session.loadItem(thread, item.id).catch(() => {})
   }
 
-  showDiff(whole: boolean): void {
+  showDiff(what: Changes): void {
     const thread = this.thread
     const session = this.session
-    if (thread === null || session === null) {
+    const folder = this.folder()
+    if (session === null) {
       return
     }
-    const viewer: Viewer = {
-      title: whole ? "Changes in this thread" : "Changes in the last turn",
-      diff: null,
-      error: "",
-      whole,
-      top: 0,
-      threadId: thread.id,
-    }
+    // A new thread has changed nothing yet, but its folder can have changes.
+    const kind = thread === null ? "files" : what
+    const viewer: Viewer = { title: CHANGES[kind], diff: null, error: "", what: kind, top: 0, threadId: thread?.id ?? "" }
     this.viewer = viewer
-    session.diff(thread, whole).then(
+    const asked = thread === null || kind === "files" ? session.uncommitted(folder) : session.diff(thread, kind === "thread")
+    asked.then(
       (source) => {
         viewer.diff = readDiff(clean(source))
         this.deps.redraw()
@@ -1762,7 +2063,9 @@ export class App {
     if (key.name === "focus" || key.name === "blur" || key.name === "reply" || key.name === "mouse") {
       return false
     }
-    if (matchesShortcut(key, "ctrl+c")) {
+    // An open terminal has every key but those that lead away from it.
+    const terminal = this.typing() ? this.terminal : null
+    if (matchesShortcut(key, "ctrl+c") && (terminal === null || terminal.ended)) {
       this.interruptKey()
       return true
     }
@@ -1781,16 +2084,74 @@ export class App {
     if (this.viewer !== null) {
       return this.viewerKey(this.viewer, key)
     }
+    if (terminal !== null) {
+      return this.terminalKey(terminal, key)
+    }
     if (this.globalKey(key)) {
       return true
     }
     if (this.sidebarFocus) {
       return this.sidebarKey(key)
     }
+    if (this.aside.focus) {
+      return this.asideKey(key)
+    }
     if (this.panel !== null) {
       return this.panelKey(this.panel, key)
     }
     return this.composerKeys(key)
+  }
+
+  /** Whether the keys go to the open terminal. */
+  typing(): boolean {
+    return (
+      this.terminal !== null &&
+      this.connect === null &&
+      this.picker === null &&
+      this.browser === null &&
+      this.viewer === null &&
+      !this.help &&
+      !this.sidebarFocus &&
+      !this.aside.focus
+    )
+  }
+
+  private asideKey(key: Key): boolean {
+    const aside = this.aside
+    const rows = aside.rows().filter((row) => row.id !== "")
+    const at = rows.findIndex((row) => row.id === aside.at)
+    const move = (to: number) => {
+      aside.at = rows[Math.max(0, Math.min(rows.length - 1, to))]?.id ?? ""
+      aside.held = false
+    }
+    if (key.name === "escape" || key.name === "tab" || key.name === "left" || matchesShortcut(key, "h")) {
+      aside.focus = false
+    } else if (key.name === "up" || matchesShortcut(key, "k")) {
+      move(at - 1)
+    } else if (key.name === "down" || matchesShortcut(key, "j")) {
+      move(at + 1)
+    } else if (key.name === "home" || matchesShortcut(key, "g")) {
+      move(0)
+    } else if (key.name === "end" || matchesShortcut(key, "shift+g")) {
+      move(rows.length - 1)
+    } else if (key.name === "enter" || key.name === "right" || matchesShortcut(key, "space")) {
+      const row = rows[at]
+      if (row) {
+        this.pressAside(row)
+      }
+    } else if (matchesShortcut(key, "x") || key.name === "delete") {
+      rows[at]?.other?.run()
+    }
+    return true
+  }
+
+  pressAside(row: AsideRow): void {
+    this.aside.at = row.id
+    // What opens takes the keys with it, but a longer list does not.
+    if (!row.id.startsWith("more:")) {
+      this.aside.focus = false
+    }
+    row.run?.()
   }
 
   private browserKey(browser: Browser, key: Key): boolean {
@@ -1831,7 +2192,7 @@ export class App {
       this.help = false
       return
     }
-    if (this.connect === null && this.panel === null && !this.sidebarFocus) {
+    if (this.connect === null && this.panel === null && !this.sidebarFocus && !this.aside.focus && this.terminal === null) {
       const chosen = this.editor.selected()
       if (chosen !== "") {
         this.deps.copy(chosen)
@@ -1944,7 +2305,7 @@ export class App {
         }
       }
     } else if (matchesShortcut(key, "t") || key.name === "tab") {
-      this.showDiff(!viewer.whole)
+      this.showDiff(viewer.what === "thread" ? "turn" : viewer.what === "turn" ? "files" : "thread")
     }
     viewer.top = Math.max(0, viewer.top)
     return true
@@ -1975,7 +2336,15 @@ export class App {
     } else if (matchesShortcut(key, "ctrl+o")) {
       this.toggleDetails()
     } else if (matchesShortcut(key, "ctrl+g")) {
-      this.showDiff(true)
+      this.showDiff("thread")
+    } else if (matchesShortcut(key, "ctrl+t")) {
+      this.toggleTerminal()
+    } else if (matchesShortcut(key, "ctrl+r")) {
+      this.toggleAside()
+    } else if (matchesShortcut(key, "alt+o")) {
+      this.aside.openEditor()
+    } else if (matchesShortcut(key, "alt+u") && this.parent() !== "") {
+      this.openThread(this.parent())
     } else if (matchesShortcut(key, "ctrl+s")) {
       if (this.thread !== null) {
         this.toggleSettled(this.thread.id)
@@ -2009,7 +2378,7 @@ export class App {
 
   /** Whether the keys are in a message that has text, where shift and the arrows select. */
   private writing(): boolean {
-    return this.panel === null && !this.sidebarFocus && this.text() !== ""
+    return this.panel === null && !this.sidebarFocus && !this.aside.focus && this.text() !== ""
   }
 
   /** The ids the keys move through in the sidebar: threads, and the headings that fold. */
@@ -2063,10 +2432,14 @@ export class App {
     }
   }
 
+  /** Whether there is anything to stop: the agent, or what it waits for between turns. */
+  busy(): boolean {
+    return (this.thread?.activeRun() ?? null) !== null || this.row()?.attention() === "waiting"
+  }
+
   private escapeKey(): boolean {
     const now = Date.now()
-    const running = (this.thread?.activeRun() ?? null) !== null
-    if (!running) {
+    if (!this.busy()) {
       this.anchor = null
       return true
     }
@@ -2240,10 +2613,13 @@ export class App {
       this.helpTop = Math.max(0, this.helpTop + by)
     } else if (this.viewer !== null) {
       this.viewer.top = Math.max(0, this.viewer.top + by)
+    } else if (this.aside.shown && mouse.x >= this.aside.x) {
+      this.aside.top = Math.max(0, this.aside.top + by)
+      this.aside.held = true
     } else if (this.sidebarShown && mouse.x < this.sidebarColumns) {
       this.sidebarTop = Math.max(0, this.sidebarTop + by)
       this.sidebarHeld = true
-    } else if (this.connect === null) {
+    } else if (this.connect === null && this.terminal === null) {
       this.scroll(by)
     }
     return true
@@ -2257,7 +2633,7 @@ export class App {
   runningNote(): string {
     let count = 0
     for (const row of this.session?.shell.threads.values() ?? []) {
-      if (row.listed && row.working) {
+      if (row.listed && (row.working || row.attention() === "waiting")) {
         count++
       }
     }

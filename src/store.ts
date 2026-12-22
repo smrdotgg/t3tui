@@ -1,3 +1,4 @@
+import { plural } from "./format.ts"
 import { bool, get, isObj, list, num, type Obj, obj, str, time } from "./json.ts"
 
 export interface Project {
@@ -24,17 +25,69 @@ export interface Provider {
   commands: { name: string; detail: string }[]
   modes: string[]
   hasPlan: boolean
+  /** How much of the account's limits is used. */
+  limits: Limit[]
 }
 
-export type Attention = "approval" | "input" | "working" | "failed" | "done" | "idle"
+export interface Limit {
+  label: string
+  used: number
+  resetsAt: number
+}
+
+/** `waiting` is between turns: the agent goes on by itself when its background work ends. */
+export type Attention = "approval" | "input" | "working" | "waiting" | "failed" | "done" | "idle"
 export type Section = "pinned" | "active" | "working" | "snoozed" | "settled"
 
 /** A run can end just before the next one starts, so a thread stays among the working this long. */
 const LINGER_MS = 2_000
 
+/** Whether background work keeps its thread from being done. A dev server left running does not. */
+function holds(task: unknown): boolean {
+  const kind = str(task, "kind")
+  return bool(task, "awaited") || kind === "subagent" || kind === "background_task"
+}
+
+const LIVE = ["preparing", "starting", "running", "waiting"]
+
+/** What a thread wants from a person. */
+export interface Ask {
+  kind: "approval" | "input"
+  /** New for each thing asked. */
+  key: string
+  /** Whether no agent could answer it either. */
+  personal: boolean
+}
+
+/** What a thread asks by itself. Refreshing a sign-in goes on without a person. */
+function ownRequest(raw: Obj): Ask | null {
+  const request = get(raw, "pendingRuntimeRequest")
+  const kind = str(request, "kind")
+  if (!isObj(request) || kind === "auth_refresh") {
+    return null
+  }
+  return { kind: kind === "user_input" ? "input" : "approval", key: str(request, "id"), personal: bool(request, "userOnly") }
+}
+
+/** Background work that only a person can finish, such as a sign-in: the one marked last. */
+function personalTask(raw: Obj): Ask | null {
+  let key = ""
+  let latest = ""
+  for (const task of list(raw, "pendingBackgroundTasks")) {
+    const at = str(task, "needsUserActionAt")
+    if (bool(task, "needsUserAction") && (key === "" || at >= latest)) {
+      latest = at
+      key = `${str(task, "taskId")}@${at}`
+    }
+  }
+  return key === "" ? null : { kind: "input", key, personal: true }
+}
+
 /** A thread's row, as the server's shell stream sends it. Reads its raw fields on demand. */
 export class ThreadRow {
   raw: Obj
+  /** What its agents and side chats want from a person. */
+  below: Ask | null = null
   /** When it was last seen working. */
   workedAt = 0
   constructor(raw: Obj) {
@@ -53,32 +106,71 @@ export class ThreadRow {
     return str(this.raw, "projectId")
   }
 
+  /** The latest run's status, or that of an older one which still works while the latest is queued. */
   get status(): string {
-    return str(this.raw, "status")
+    return str(this.raw, "activityRunStatus") || str(this.raw, "status")
   }
 
   get working(): boolean {
     const status = this.status
-    return (
-      status === "preparing" || status === "starting" || status === "running" || status === "queued"
-    )
+    return status === "preparing" || status === "starting" || status === "running" || status === "queued"
+  }
+
+  /** Whether an agent is at work in it, who could answer what its own agents ask. */
+  get live(): boolean {
+    const now = get(this.raw, "activityRunStatus")
+    // Older servers leave it out, and newer ones send null when nothing works.
+    return now === undefined ? LIVE.includes(this.status) : now !== null
   }
 
   attention(): Attention {
-    const request = get(this.raw, "pendingRuntimeRequest")
-    if (isObj(request)) {
-      return str(request, "kind") === "user_input" ? "input" : "approval"
+    const asked = this.asks()
+    if (asked !== null) {
+      return asked.kind
     }
     if (this.working || this.status === "waiting") {
-      return "working"
+      return this.status === "running" && bool(this.raw, "blockedOnThreadWait") ? "waiting" : "working"
     }
     const finished = time(this.raw, "latestRunCompletedAt")
     const unseen = finished > 0 && finished > time(this.raw, "lastVisitedAt")
     if (this.status === "failed") {
       return unseen ? "failed" : "idle"
     }
-    const quiet = this.status === "interrupted" || this.status === "cancelled"
+    if (this.held().length > 0) {
+      return "waiting"
+    }
+    const quiet = this.status === "interrupted" || this.status === "cancelled" || str(this.raw, "lastVisitedAt") === ""
     return unseen && !quiet && !bool(this.raw, "latestRunQuiet") ? "done" : "idle"
+  }
+
+  /** What it wants from a person, for itself first and then for what it started. */
+  asks(): Ask | null {
+    const own = ownRequest(this.raw)
+    const below = this.below
+    if (own !== null && (own.kind === "approval" || below === null || below.kind === "input")) {
+      return own
+    }
+    return below !== null && below.kind === "approval" ? below : (personalTask(this.raw) ?? below)
+  }
+
+  /** Whether the agent waits for something only a person can finish, such as a sign-in. */
+  needsPerson(): boolean {
+    return personalTask(this.raw) !== null
+  }
+
+  /** The background work the agent goes on after. */
+  held(): unknown[] {
+    return list(this.raw, "pendingBackgroundTasks").filter(holds)
+  }
+
+  /** What a waiting thread waits for, in a few words. */
+  waitsFor(): string {
+    const tasks = this.held()
+    const agents = tasks.filter((task) => str(task, "kind") === "subagent").length
+    if (agents > 0 && agents === tasks.length) {
+      return `Waiting for ${plural(agents, "agent")}`
+    }
+    return this.working ? "Waiting for another thread" : "Waiting for background work"
   }
 
   section(now: number): Section {
@@ -92,7 +184,7 @@ export class ThreadRow {
       return "pinned"
     }
     const attention = this.attention()
-    if (attention === "working") {
+    if (attention === "working" || attention === "waiting") {
       this.workedAt = now
       return "working"
     }
@@ -119,11 +211,41 @@ export class ThreadRow {
     const lineage = obj(this.raw, "lineage")
     return (
       str(lineage, "relationshipToParent") !== "subagent" &&
+      get(lineage, "workflowStep") !== true &&
       !bool(lineage, "sideChat") &&
       str(this.raw, "archivedAt") === "" &&
       str(this.raw, "deletedAt") === ""
     )
   }
+}
+
+/** What an agent another one started, or a side chat, asks that the thread above should show. */
+function asksAbove(row: ThreadRow): Ask | null {
+  const lineage = get(row.raw, "lineage")
+  if (bool(lineage, "sideChat")) {
+    return ownRequest(row.raw) ?? personalTask(row.raw)
+  }
+  // One the provider runs itself asks on its parent already.
+  if (str(lineage, "relationshipToParent") !== "subagent" || str(row.raw, "creationSource") === "provider") {
+    return null
+  }
+  const own = ownRequest(row.raw)
+  return own !== null && (row.live || own.personal) ? own : personalTask(row.raw)
+}
+
+/** Whether the agent above has yet to see a question, and may answer it. It is woken for each. */
+function mayAnswer(above: ThreadRow, askedAt: number): boolean {
+  if (above.live || str(above.raw, "status") === "queued") {
+    return true
+  }
+  const status = above.status
+  const stopped = status === "interrupted" || status === "cancelled"
+  return time(above.raw, "latestRunRequestedAt") < askedAt && !(stopped && time(above.raw, "latestRunCompletedAt") >= askedAt)
+}
+
+function stronger(left: Ask | null, right: Ask): Ask {
+  const rank = (ask: Ask) => (ask.kind === "approval" ? 2 : ask.personal ? 1 : 0)
+  return left === null || rank(right) > rank(left) ? right : left
 }
 
 /** Every project and thread the server lists, kept current by its shell stream. */
@@ -145,8 +267,67 @@ export class Shell {
     this.projects.set(id, { id, title: str(raw, "title") || root, root, raw })
   }
 
-  /** Applies one stream item and returns the id of the thread it changed, or "". */
-  apply(item: unknown): string {
+  /** The listed thread a thread belongs to: itself, or the one whose agent or side chat it is. */
+  ancestor(id: string): ThreadRow | null {
+    let row = this.threads.get(id)
+    for (let hops = 0; row && !row.listed && hops < 20; hops++) {
+      row = this.threads.get(str(get(row.raw, "lineage"), "parentThreadId"))
+    }
+    return row ?? null
+  }
+
+  /** Hands what agents and side chats ask up to the threads above. Returns those it changed. */
+  private roll(): string[] {
+    const found = new Map<string, Ask>()
+    for (const row of this.threads.values()) {
+      if (!isObj(get(row.raw, "pendingRuntimeRequest")) && list(row.raw, "pendingBackgroundTasks").length === 0) {
+        continue
+      }
+      const lineage = get(row.raw, "lineage")
+      let id = str(lineage, "parentThreadId")
+      const ask = id === "" || str(row.raw, "archivedAt") !== "" || str(row.raw, "deletedAt") !== "" ? null : asksAbove(row)
+      if (ask === null) {
+        continue
+      }
+      if (bool(lineage, "sideChat")) {
+        found.set(id, stronger(found.get(id) ?? null, ask))
+        continue
+      }
+      const askedAt = time(get(row.raw, "pendingRuntimeRequest"), "createdAt")
+      const question = ask.kind === "input" && !ask.personal
+      const first = this.threads.get(id)
+      if (question && first && askedAt > 0 && mayAnswer(first, askedAt)) {
+        continue
+      }
+      for (let hops = 0; id !== "" && hops < 20; hops++) {
+        const above = this.threads.get(id)
+        if (question && (!above || above.live)) {
+          break
+        }
+        found.set(id, stronger(found.get(id) ?? null, ask))
+        const next = above ? get(above.raw, "lineage") : null
+        id = str(next, "relationshipToParent") === "subagent" || bool(next, "sideChat") ? str(next, "parentThreadId") : ""
+      }
+    }
+    const changed: string[] = []
+    for (const row of this.threads.values()) {
+      const next = found.get(row.id) ?? null
+      if ((next?.key ?? "") !== (row.below?.key ?? "") || (next?.kind ?? "") !== (row.below?.kind ?? "")) {
+        changed.push(row.id)
+      }
+      row.below = next
+    }
+    return changed
+  }
+
+  /** Applies one stream item and returns the ids of the threads it changed. */
+  apply(item: unknown): string[] {
+    const id = this.take(item)
+    const above = this.roll()
+    return id === "" || above.includes(id) ? above : [id, ...above]
+  }
+
+  private take(item: unknown): string {
     const kind = str(item, "kind")
     if (kind === "snapshot") {
       if (get(item, "resolvedRepositoryIdentityRoots") !== undefined) {
@@ -177,7 +358,9 @@ export class Shell {
           this.threads.delete(id)
         } else {
           const row = new ThreadRow(thread)
-          row.workedAt = this.threads.get(id)?.workedAt ?? 0
+          const known = this.threads.get(id)
+          row.workedAt = known?.workedAt ?? 0
+          row.below = known?.below ?? null
           this.threads.set(id, row)
         }
         return id
@@ -245,6 +428,10 @@ export function readProviders(raw: unknown[]): Provider[] {
         modes.push(mode)
       }
     }
+    const limits: Limit[] = []
+    for (const window of list(get(item, "usageLimits"), "windows")) {
+      limits.push({ label: str(window, "label"), used: num(window, "usedPercent"), resetsAt: time(window, "resetsAt") })
+    }
     out.push({
       id,
       name: str(item, "displayName") || id,
@@ -254,6 +441,7 @@ export function readProviders(raw: unknown[]): Provider[] {
       commands,
       modes,
       hasPlan: get(item, "showInteractionModeToggle") !== false,
+      limits,
     })
   }
   return out
@@ -294,6 +482,32 @@ export interface Queued {
 
 const ACTIVE = ["preparing", "starting", "running", "waiting"]
 
+/** An agent this thread started. */
+export interface Agent {
+  id: string
+  title: string
+  status: string
+  /** Its own thread, or "" when its provider keeps it to itself. */
+  threadId: string
+  runId: string
+  model: string
+  progress: string
+  startedAt: number
+  endedAt: number
+  /** Whether T3 Code runs it, and not the provider. */
+  own: boolean
+  raw: Obj
+}
+
+export function active(agent: Agent): boolean {
+  return agent.status === "pending" || agent.status === "running" || agent.status === "waiting"
+}
+
+export interface Step {
+  text: string
+  status: string
+}
+
 /** One thread's timeline and what it is doing, kept current by its event stream. */
 export class ThreadModel {
   id: string
@@ -303,6 +517,8 @@ export class ThreadModel {
   requests = new Map<string, Obj>()
   /** What each user message says: a queued one has no row in the timeline until it is sent. */
   private messages = new Map<string, string>()
+  private subagents = new Map<string, Obj>()
+  private plans = new Map<string, Obj>()
   context: Obj | null = null
   turns = 0
   cursor = ""
@@ -335,6 +551,8 @@ export class ThreadModel {
     this.runs.clear()
     this.requests.clear()
     this.messages.clear()
+    this.subagents.clear()
+    this.plans.clear()
     this.context = null
     this.turns = 0
     for (const run of list(projection, "runs")) {
@@ -348,6 +566,16 @@ export class ThreadModel {
     for (const request of list(projection, "runtimeRequests")) {
       if (isObj(request)) {
         this.requests.set(str(request, "id"), request)
+      }
+    }
+    for (const agent of list(projection, "subagents")) {
+      if (isObj(agent)) {
+        this.subagents.set(str(agent, "id"), agent)
+      }
+    }
+    for (const plan of list(projection, "plans")) {
+      if (isObj(plan)) {
+        this.plans.set(str(plan, "id"), plan)
       }
     }
     for (const thread of list(projection, "providerThreads")) {
@@ -409,6 +637,10 @@ export class ThreadModel {
       this.takeMessage(payload)
     } else if (type === "runtime-request.updated") {
       this.requests.set(str(payload, "id"), payload)
+    } else if (type === "subagent.updated") {
+      this.subagents.set(str(payload, "id"), payload)
+    } else if (type === "plan.updated") {
+      this.plans.set(str(payload, "id"), payload)
     } else if (type === "provider-thread.updated") {
       this.takeContext(payload)
     } else if (type === "checkpoint.captured") {
@@ -491,6 +723,53 @@ export class ThreadModel {
       }
     }
     return active
+  }
+
+  /** The agents this thread started: those at work first, then the ones that ended last. */
+  agents(): Agent[] {
+    const out: Agent[] = []
+    for (const raw of this.subagents.values()) {
+      const state = str(raw, "status")
+      const prompt = str(raw, "prompt").trim().split("\n")[0] ?? ""
+      out.push({
+        id: str(raw, "id"),
+        title: str(raw, "title") || prompt || "Agent",
+        // One its provider keeps alive for later is not done yet.
+        status: state === "idle" && bool(raw, "parked") ? "waiting" : state,
+        threadId: str(raw, "childThreadId"),
+        runId: str(raw, "runId"),
+        model: str(raw, "executedModel") || str(raw, "model"),
+        progress: str(raw, "progress"),
+        startedAt: time(raw, "startedAt"),
+        endedAt: time(raw, "completedAt") || time(raw, "updatedAt"),
+        own: str(raw, "origin") === "app_owned",
+        raw,
+      })
+    }
+    out.sort((left, right) => {
+      const working = Number(active(right)) - Number(active(left))
+      return working !== 0 ? working : active(left) ? left.startedAt - right.startedAt : right.endedAt - left.endedAt
+    })
+    return out
+  }
+
+  /** The agent's newest list of things to do. */
+  steps(): Step[] {
+    let latest: Obj | null = null
+    let at = -1
+    for (const plan of this.plans.values()) {
+      const ordinal = num(this.runs.get(str(plan, "runId")), "ordinal", -1)
+      if (str(plan, "kind") === "todo_list" && str(plan, "status") !== "superseded" && ordinal >= at) {
+        latest = plan
+        at = ordinal
+      }
+    }
+    // The server never closes a list, so a step can still say it runs after its turn ended.
+    const live = this.activeRun() !== null
+    return list(latest, "steps").map((step) => {
+      const status = str(step, "status")
+      return { text: str(step, "text"), status: status === "running" && !live ? "pending" : status }
+    })
   }
 
   /** Messages waiting for the current turn to end, the next one first. */

@@ -11,6 +11,8 @@ export interface Server {
   token: string
   expiresAt: number
   ssh: string
+  /** The SSH host an editor uses to open the server's folders, when a person had to say. */
+  route: string
 }
 
 export interface Config {
@@ -20,6 +22,10 @@ export interface Config {
   /** The model picked last, for new threads: a T3 `ModelSelection`. */
   model: Obj | null
   sidebar: boolean
+  /** Whether the panel at the right shows, where there is room for it. */
+  aside: boolean
+  /** The editor that opened a folder last. */
+  editor: string
   /** The sidebar's folded sections that were left open. */
   open: string[]
 }
@@ -51,6 +57,7 @@ export function loadConfig(): Config {
         token,
         expiresAt: num(item, "expiresAt"),
         ssh: str(item, "ssh"),
+        route: str(item, "route"),
       })
     }
   }
@@ -66,6 +73,8 @@ export function loadConfig(): Config {
     last: str(raw, "last"),
     model: isObj(model) ? model : null,
     sidebar: get(raw, "sidebar") !== false,
+    aside: get(raw, "aside") !== false,
+    editor: str(raw, "editor"),
     open,
   }
 }
@@ -85,6 +94,8 @@ export function saveConfig(config: Config): void {
 
 /** Adds a server, or replaces the one saved for the same environment. */
 export function rememberServer(config: Config, server: Server): void {
+  const known = config.servers.find((item) => item.id === server.id)
+  server.route ||= known?.route ?? ""
   config.servers = config.servers.filter((item) => item.id !== server.id)
   config.servers.push(server)
   config.last = server.id

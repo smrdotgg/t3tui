@@ -478,7 +478,7 @@ export class Transcript {
     }
     const plain = text.replaceAll("**", "")
     const lines = plain.split("\n").filter((line) => line.trim() !== "")
-    const line = (streaming ? lines[lines.length - 1] : lines[0]) ?? ""
+    const line = lines.length === 0 ? "" : (lines[streaming ? lines.length - 1 : 0] ?? "")
     const block = this.work(look, item, streaming ? "Thinking" : "", oneLine(line), "", false, [])
     const first = block.rows[0]
     if (first && !streaming) {

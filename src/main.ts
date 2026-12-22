@@ -53,6 +53,7 @@ const STATES: { [key: string]: string } = {
   approval: "needs approval",
   input: "has a question",
   working: "working",
+  waiting: "waiting",
   failed: "failed",
   done: "done",
   idle: "",
@@ -105,6 +106,7 @@ function open(config: Config, server: Server | null, mouse: boolean): void {
         if (!stopping) {
           stopping = true
           app.session?.stop()
+          app.aside.stop()
           process.stdout.write("\x1b]0;\x07")
           running.exit(0)
         }

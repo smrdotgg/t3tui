@@ -15,20 +15,22 @@ export const server: Server = {
   token: "secret",
   expiresAt: Date.now() + 1e9,
   ssh: "",
+  route: "",
 }
 
 /** A session with no socket: what it is asked is recorded, and tests say what the server sends. */
 export class FakeSession extends Session {
   calls: { tag: string; payload: Obj }[] = []
   answers = new Map<string, unknown>()
+  runs: { tag: string; payload: Obj; take: (item: unknown) => void; end: (error?: string) => void }[] = []
   /** The folders of a made-up disk, by path; null for one that cannot be read. */
   disk: { [path: string]: string[] | null } | null = null
   repositoriesAt: string[] = []
   refuse = ""
   stored: { path: string; file: Attached }[] = []
 
-  constructor(events: SessionEvents) {
-    super(server, events)
+  constructor(to: Server, events: SessionEvents) {
+    super(to, events)
     this.phase = "online"
   }
 
@@ -52,6 +54,12 @@ export class FakeSession extends Session {
       return Promise.resolve({ entries: (payload["paths"] as string[]).map((path) => (this.repositoriesAt.includes(path.replace(/\/\.git$/, "")) ? { kind: "directory" } : null)) })
     }
     return this.refuse === "" ? Promise.resolve(this.answers.get(tag) ?? {}) : Promise.reject(new Error(this.refuse))
+  }
+
+  override run(tag: string, payload: Obj, take: (item: unknown) => void): Promise<void> {
+    return new Promise((resolve, reject) => {
+      this.runs.push({ tag, payload, take, end: (error) => (error === undefined ? resolve() : reject(new Error(error))) })
+    })
   }
 
   protected override store(path: string, file: Attached): Promise<void> {
@@ -163,8 +171,8 @@ export function snapshot(id: string, items: Obj[], more: Obj = {}, extra: Obj = 
 }
 
 export function start(columns = 110, rows = 32, options: { threads?: Obj[]; config?: Partial<Config>; colors?: ColorDepth } = {}) {
-  const config: Config = { servers: [server], last: server.id, model: null, sidebar: true, open: [], ...options.config }
-  const log = { quit: 0, terminal: [] as string[], copied: [] as string[], clip: { files: [], text: "", problem: "" } as Clip }
+  const config: Config = { servers: [server], last: server.id, model: null, sidebar: true, aside: true, editor: "", open: [], ...options.config }
+  const log = { quit: 0, terminal: [] as string[], copied: [] as string[], opened: [] as string[], opens: true, clip: { files: [], text: "", problem: "" } as Clip }
   let session: FakeSession | null = null
   const app: App = new App(config, {
     redraw: () => screen.frame.redraw(),
@@ -174,8 +182,12 @@ export function start(columns = 110, rows = 32, options: { threads?: Obj[]; conf
     terminal: (sequence) => log.terminal.push(sequence),
     clipboard: () => Promise.resolve(log.clip),
     copy: (value) => log.copied.push(value),
-    openSession: (_server, events) => {
-      session = new FakeSession(events)
+    open: (url) => {
+      log.opened.push(url)
+      return Promise.resolve(log.opens)
+    },
+    openSession: (to, events) => {
+      session = new FakeSession(to, events)
       return session
     },
   })
@@ -184,11 +196,10 @@ export function start(columns = 110, rows = 32, options: { threads?: Obj[]; conf
   const made = session as FakeSession | null
   if (made !== null) {
     made["config"]({ type: "snapshot", config: { providers, settings: { defaultRuntimeMode: "full-access" } } })
-    made.shell.apply({
+    made["heard"]({
       kind: "snapshot",
       snapshot: { projects: [project], threads: options.threads ?? [threadRow("t1", "Read the port")] },
     })
-    made["events"].changed()
   }
   screen.settle()
   return {
@@ -206,6 +217,21 @@ export function start(columns = 110, rows = 32, options: { threads?: Obj[]; conf
       screen.settle()
       return ok
     },
+    /** What the stream of projects and threads says. */
+    shell: (value: Obj) => {
+      made?.["heard"](value)
+      screen.settle()
+    },
+    patch: (threadId: string, patch: Obj) => {
+      made?.["heard"]({ kind: "thread.patched", threadId, patch })
+      screen.settle()
+    },
+    /** An item of a stream the screen follows, by its name there. */
+    watched: (name: string, value: unknown) => {
+      made?.["watches"].get(name)?.take(value)
+      made?.["events"].changed()
+      screen.settle()
+    },
     event: (type: string, payload: Obj) => {
       app.thread?.apply({ kind: "event", event: { type, payload } })
       made?.["events"].changed()
@@ -215,3 +241,7 @@ export function start(columns = 110, rows = 32, options: { threads?: Obj[]; conf
 }
 
 export const tick = (ms = 0) => new Promise<void>((resolve) => setTimeout(resolve, ms))
+
+/** What the terminal says of the mouse: a press, a drag with 32 added, or letting go. */
+export const mouse = (t: ReturnType<typeof start>, code: number, x: number, y: number, up = false) =>
+  t.screen.input(`\x1b[<${code};${x + 1};${y + 1}${up ? "m" : "M"}`)

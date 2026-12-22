@@ -127,7 +127,7 @@ test("saves servers where only their owner can read them", () => {
   try {
     const config = loadConfig()
     assert.deepEqual(config.servers, [])
-    const server = { id: "e", name: "Box", base: "http://box:3773", token: "t", expiresAt: 5, ssh: "me@box" }
+    const server = { id: "e", name: "Box", base: "http://box:3773", token: "t", expiresAt: 5, ssh: "me@box", route: "" }
     rememberServer(config, server)
     rememberServer(config, { ...server, token: "u" })
     const again = loadConfig()

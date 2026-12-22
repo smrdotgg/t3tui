@@ -3,8 +3,8 @@
 A terminal client for [T3 Code](https://github.com/pingdotgg/t3code). It runs on your machine and talks to a T3 Code server anywhere: the same laptop, a dev box over SSH, or an address on your tailnet.
 
 <picture>
-  <source media="(prefers-color-scheme: light)" srcset="docs/approve-light.svg">
-  <img alt="A thread in t3tui, with the agent asking to run a command" src="docs/approve.svg">
+  <source media="(prefers-color-scheme: light)" srcset="docs/aside-light.svg">
+  <img alt="A thread in t3tui, with the threads at the left, and its branch, tasks, agents, side chats and terminals at the right" src="docs/aside.svg">
 </picture>
 
 ## Install
@@ -61,7 +61,10 @@ Type and press enter. Everything else is in the palette, on `ctrl+k`.
 | `shift` and arrows | Select in the message. `ctrl+c` copies, `ctrl+x` cuts |
 | `shift+tab` | Plan mode |
 | `ctrl+l` `alt+e` `alt+p` | Model, reasoning, permissions |
-| `ctrl+g` | What changed, as a diff |
+| `ctrl+r` | The panel at the right, and again to hide it |
+| `ctrl+t` | A terminal in the thread's folder, and back |
+| `alt+o` | Open the folder in VS Code or another editor |
+| `ctrl+g` | What changed, as a diff. `t` switches between the thread, the last turn, and uncommitted changes |
 | `ctrl+o` | Show the details of tool calls |
 | `ctrl+s` | Settle the thread |
 | `ctrl+b` | Sidebar |
@@ -69,7 +72,7 @@ Type and press enter. Everything else is in the palette, on `ctrl+k`.
 
 `@` mentions a file, `/` lists commands, and `$` lists skills. `?` in an empty message shows every key. The mouse works too: drag in the message to select, or double-click a word. Everywhere else, hold shift to select text the terminal's way, or start with `--no-mouse`.
 
-Threads the agent is working in fold away under Working at the bottom of the sidebar, as in T3 Code. Click it, or press enter on it, to keep it open.
+Threads the agent is working in fold away under Working at the bottom of the sidebar, as in T3 Code. Click it, or press enter on it, to keep it open. A thread that ended its turn but waits for its agents or a command stays there too, marked `○`. The terminal bell rings when a thread is done, has failed, or needs you, and not while it waits.
 
 To add a project, pick `Add project…` from the palette. It opens the server's folders where your other projects are: type to narrow them, press enter to go into one, and enter again to add it. `←` goes up. A pasted path works, and so does the name of a folder that is still to be made.
 
@@ -78,7 +81,28 @@ To add a project, pick `Add project…` from the palette. It opens the server's 
   <img alt="The server's folders, narrowed to those that match what was typed" src="docs/browse.svg">
 </picture>
 
+### Around the thread
+
+The panel at the right shows what T3 Code has in its top bar and side panel. It sits beside the thread in a window about 136 columns wide, or 102 with the sidebar hidden. In a smaller one, `ctrl+r` opens it over the thread, and the line above the thread says the most important of it. Every row can be clicked, or reached with the arrows: `enter` opens it, and `x` stops, closes, or chooses.
+
+- **Editor.** Opens the thread's folder on your own computer, over SSH: VS Code, Cursor, VSCodium, Zed, and JetBrains' editors. VS Code and those like it need their Remote - SSH extension. Inside an SSH session there is no screen to open one on, so the link is copied for you to open.
+- **Branch.** What is ahead and behind, uncommitted changes as a diff, commit, push, pull, pull requests, and switching branches. Leave the commit message empty and T3 Code writes it.
+- **Tasks and agents.** The agent's list of tasks, and the agents that run and ran. Open one to read along, and `alt+u` goes back.
+- **Side chats.** Ask something about the thread without the thread hearing of it. `/side` starts one.
+- **Terminals.** The same terminals as in T3 Code, so what you start here goes on there. They run on the server, and take full-screen programs, colors, and the mouse. The project's scripts are listed below them.
+- **Servers, automations, and usage.** What listens on a port, opened in your browser and through SSH where it has to be. What is scheduled, and how much of the plan's limits is used.
+
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="docs/terminal-light.svg">
+  <img alt="A terminal of the thread, running a development server" src="docs/terminal.svg">
+</picture>
+
 Approvals and the agent's questions appear above the message box and are answered from the keyboard. The agent keeps working on the server when you quit or lose the connection, and t3tui reconnects by itself.
+
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="docs/approve-light.svg">
+  <img alt="The agent asking to run a command" src="docs/approve.svg">
+</picture>
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="docs/palette-light.svg">
@@ -91,6 +115,7 @@ For scripts, `t3tui threads` prints each thread's title, project, and state, sep
 
 - Images and files show as a line with their name. Pasting them needs t3tui to run on the machine whose clipboard you use, and on Linux `wl-clipboard` or `xclip`.
 - T3 Connect relay links are not supported. Use SSH, a tailnet, or a direct address.
+- The browser preview, the file browser, and phone and simulator panes of T3 Code's side panel are not here.
 - Requests for secrets, sign-in links, and handoffs between machines have to be answered in the T3 Code app.
 - It speaks T3 Code's orchestration protocol 2, and says so if the server is older or newer.
 

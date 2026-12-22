@@ -4,7 +4,8 @@ import { at, item, snapshot, start, threadRow, tick } from "../test/demo.ts"
 
 const [scene = "thread", out = "docs/t3tui.svg", tone = "dark"] = process.argv.slice(2)
 const light = tone === "light"
-const [columns, rows] = scene === "small" ? [80, 24] : [124, 36]
+const wide = scene === "aside" || scene === "terminal" || scene === "agent"
+const [columns, rows] = scene === "small" ? [80, 24] : wide ? [150, 44] : [124, 36]
 const back = light ? "#fbfbfa" : "#16171b"
 const fore = light ? "#2a2b30" : "#d9dbe1"
 const palette = light
@@ -17,6 +18,8 @@ const threads = [
   threadRow("t3", "Dark mode for receipts", { latestUserMessageAt: at(22), latestRunCompletedAt: at(14), lastVisitedAt: at(20) }),
   threadRow("t4", "Why does CI flake on Tuesdays?", { latestUserMessageAt: at(95), latestRunCompletedAt: at(90) }),
   threadRow("t5", "Upgrade to Node 24", { latestUserMessageAt: at(1500), latestRunCompletedAt: at(1490) }),
+  threadRow("s1", "Is 3000 taken on CI?", { lineage: { sideChat: true, parentThreadId: "t1" }, latestUserMessageAt: at(8), latestRunCompletedAt: at(7) }),
+  threadRow("t10", "Move sessions to Redis", { pendingBackgroundTasks: [{ taskId: "a", kind: "subagent" }, { taskId: "b", kind: "subagent" }], latestUserMessageAt: at(12) }),
   threadRow("t8", "Retry failed webhooks", { status: "running", latestUserMessageAt: at(6), branch: "webhooks" }),
   threadRow("t9", "Trim the Docker image", { status: "running", latestUserMessageAt: at(18), branch: "docker" }),
   threadRow("t6", "Old thing", { settledOverride: "settled" }),
@@ -50,6 +53,39 @@ t.screen.input(`\x1b]11;rgb:${hex.slice(0, 2)}/${hex.slice(2, 4)}/${hex.slice(4,
 if (scene === "approve") {
   const ask = item("approval_request", { requestId: "q", requestKind: "command", prompt: "psql $DATABASE_URL -f migrations/0042_index_orders.sql", reason: "It adds the index the query needs.", options: [{ decision: "accept", label: "Allow once" }, { decision: "acceptForSession", label: "Allow for this session" }, { decision: "decline", label: "Decline" }] })
   t.stream(snapshot("t1", [...items, ask], { ...more, runtimeRequests: [{ id: "q", status: "pending" }] }))
+} else if (wide || scene === "over") {
+  const agent = (id: string, title: string, status: string, started: number, ended: number) => ({ id, title, status, runId: "r2", childThreadId: `c-${id}`, origin: "app_owned", startedAt: at(started), completedAt: ended < 0 ? null : at(ended), updatedAt: at(Math.max(0, ended)) })
+  const subagents = [
+    agent("a", "Check the deploy scripts for 3000", "running", 1.2, -1),
+    agent("b", "Review the port change", "running", 0.6, -1),
+    agent("c", "Find every use of the port", "completed", 9, 6),
+    agent("d", "Run the tests on Node 22", "failed", 14, 11),
+    agent("e", "Compare with the staging config", "completed", 30, 25),
+  ]
+  const steps = [["Read the port from PORT", "completed"], ["Keep 3000 as the default", "completed"], ["Say so in the README", "running"], ["Check the deploy scripts", "pending"]]
+  const plans = [{ id: "pl", kind: "todo_list", status: "active", runId: "r2", steps: steps.map(([text, status], index) => ({ id: String(index), text, status })) }]
+  t.stream(snapshot("t1", items, { ...more, subagents, plans, runs: [{ ...runs[0], ordinal: 1 }, { ...runs[1], ordinal: 2 }] }))
+  const project = { id: "p1", title: "shop", workspaceRoot: "/home/dev/shop", scripts: [{ name: "Dev server", command: "npm run dev" }, { name: "Seed the database", command: "npm run db:seed" }] }
+  t.shell({ kind: "project.updated", project })
+  if (scene === "over") {
+    t.screen.press("ctrl+r")
+  }
+  t.watched("git", { _tag: "snapshot", local: { isRepo: true, refName: "port-env", hasPrimaryRemote: true, hasWorkingTreeChanges: true, workingTree: { fileCount: 3, insertions: 18, deletions: 4 } }, remote: { hasUpstream: true, aheadCount: 2, behindCount: 0, aheadOfDefaultCount: 2, pr: { number: 142, title: "Read the port from the environment", url: "https://github.com/x/y/pull/142", state: "open" } } })
+  const terminal = (terminalId: string, label: string, hasRunningSubprocess: boolean) => ({ threadId: "t1", terminalId, label, hasRunningSubprocess, status: "running" })
+  t.watched("terminals", { type: "snapshot", terminals: [terminal("term-1", "npm", true), terminal("term-2", "term-2", false)] })
+  t.watched("servers", { servers: [{ port: 3000, processName: "node", pid: 1, url: "http://localhost:3000", terminal: { threadId: "t1" } }] })
+  if (scene === "aside") {
+    t.screen.press("ctrl+r")
+    t.screen.press("down")
+    t.screen.press("down")
+  } else if (scene === "agent") {
+    t.app.openThread("s1")
+    t.stream(snapshot("s1", [item("user_message", { text: "Is 3000 taken on CI?", createdBy: "user" }), item("assistant_message", { text: "No. The CI job starts nothing else, so **3000 is free** there." })], { thread: threads.find((row) => row["id"] === "s1") }))
+  } else if (scene === "terminal") {
+    t.app.openTerminal("term-1")
+    t.watched("terminal", { type: "snapshot", snapshot: { status: "running", history: "" } })
+    t.watched("terminal", { type: "output", data: "\x1b[1;32mdev@devbox\x1b[0m:\x1b[1;34m~/shop\x1b[0m$ npm run dev\r\n\r\n> shop@2.4.0 dev\r\n> tsx watch src/server.ts\r\n\r\n\x1b[36m[server]\x1b[0m listening on \x1b[4mhttp://localhost:3000\x1b[0m\r\n\x1b[90m12:04:11\x1b[0m GET  /            \x1b[32m200\x1b[0m 14ms\r\n\x1b[90m12:04:11\x1b[0m GET  /app.css     \x1b[32m200\x1b[0m 2ms\r\n\x1b[90m12:04:19\x1b[0m POST /checkout    \x1b[33m409\x1b[0m 31ms\r\n\x1b[90m12:04:26\x1b[0m POST /checkout    \x1b[32m201\x1b[0m 58ms\r\n" })
+  }
 } else if (scene === "palette") {
   t.screen.press("ctrl+k")
 } else if (scene === "draft") {

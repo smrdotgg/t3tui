@@ -150,6 +150,7 @@ export async function pair(base: string, code: string, ssh = ""): Promise<Server
     token,
     expiresAt: Date.now() + num(value, "expires_in") * 1000,
     ssh,
+    route: "",
   }
 }
 

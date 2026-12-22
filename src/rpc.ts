@@ -30,7 +30,7 @@ export function failureOf(exit: unknown): string {
     if (tag === "Fail") {
       const error = get(cause, "error")
       const detail = str(error, "detail")
-      const message = str(error, "message") || str(error, "_tag") || "The request failed."
+      const message = str(error, "message") || detail || str(error, "_tag") || "The request failed."
       return detail === "" || message.includes(detail) ? message : `${message} ${detail}`
     }
     if (tag === "Die") {

@@ -18,6 +18,9 @@ const thread = {
 }
 const sent = []
 const uploads = []
+/** What was typed in the terminal, and how its shell answers. */
+let typed = ""
+let shell = () => {}
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64")
 
 function frame(text) {
@@ -39,6 +42,25 @@ function answer(message, say) {
     const item = { id: "i1", type: "assistant_message", ordinal: 1, runId: "r1", status: "completed", text: "Hello from the **server**: 漢字" }
     const projection = { thread, runs: [], runtimeRequests: [], messages: [], checkpoints: [], providerThreads: [], visibleTurnItems: [{ visibility: "local", item }] }
     chunk({ kind: "snapshot", projection, hasMoreHistory: false, historyCursor: null })
+  } else if (message.tag === "subscribeVcsStatus") {
+    const local = { isRepo: true, refName: "side-road", hasPrimaryRemote: false, hasWorkingTreeChanges: true, workingTree: { files: [{}], insertions: 21, deletions: 0 } }
+    chunk({ _tag: "snapshot", local, remote: null })
+  } else if (message.tag === "terminal.attach") {
+    shell = (data) => chunk({ type: "output", data })
+    chunk({ type: "snapshot", snapshot: { status: "running", history: "old line\r\n$ ", cols: message.payload.cols, rows: message.payload.rows } })
+  } else if (message.tag === "terminal.write") {
+    typed += message.payload.data
+    say({ _tag: "Exit", requestId: message.id, exit: { _tag: "Success", value: null } })
+    if (typed.endsWith("\r")) {
+      // Colors, a move of the cursor, a wide character, and a question for the terminal to answer.
+      shell("\r\n\x1b[31mred\x1b[0m \x1b[38;2;9;8;7mreal\x1b[0m\r\n\x1b[3Cmoved 漢\x1b[6n\r\n")
+    }
+  } else if (message.tag === "terminal.resize" || message.tag === "terminal.close") {
+    say({ _tag: "Exit", requestId: message.id, exit: { _tag: "Success", value: null } })
+  } else if (message.tag === "git.runStackedAction") {
+    sent.push(message.payload)
+    chunk({ kind: "phase_started", label: "Committing..." }, { kind: "action_finished", result: { toast: { title: "Committed 1234abc" } } })
+    say({ _tag: "Exit", requestId: message.id, exit: { _tag: "Success", value: null } })
   } else if (message.tag === "attachments.createUploadUrl") {
     const value = { attachmentId: "pending-1", relativeUrl: "/api/attachments/upload/a.b", expiresAt: Date.now() + 60_000 }
     say({ _tag: "Exit", requestId: message.id, exit: { _tag: "Success", value } })
@@ -234,6 +256,31 @@ if (pty === null) {
   assert.deepEqual([last.attachments[0].id, last.attachments[0].mimeType, last.attachments[0].sizeBytes], ["pending-1", "image/png", uploads[0].length])
   assert.equal(uploads[0].subarray(1, 4).toString(), "PNG")
   console.log("ok  selects with the mouse, and sends an image from the clipboard")
+  output = ""
+  await type("\x14")
+  await until("opens a terminal", () => output.includes("old line"))
+  await type("echo\r")
+  await until("shows what the shell writes", () => output.includes("red") && output.includes("real") && output.includes("moved") && typed.includes("echo\r"))
+  await until("answers where the cursor is", () => /\x1b\[\d+;\d+R/.test(typed))
+  terminal.resize(100, 28)
+  await new Promise((done) => setTimeout(done, 200))
+  await type("\x14")
+  console.log("ok  opens a terminal, types in it, and leaves it")
+  output = ""
+  await type("\x12")
+  await until("shows the panel", () => output.includes("side-road") && output.includes("Commit") && output.includes("New side chat"))
+  for (let step = 0; step < 3; step++) {
+    terminal.write("\x1b[B")
+    await new Promise((done) => setTimeout(done, 60))
+  }
+  await type("\r")
+  await until("asks for a message", () => output.includes("Write the message"))
+  await type("Smoke")
+  await type("\r")
+  await until("commits", () => sent.some((command) => command.action === "commit" && command.commitMessage === "Smoke") && output.includes("1234abc"))
+  console.log("ok  commits from the panel")
+  await type("\x1b")
+  await new Promise((done) => setTimeout(done, 300))
   await type("\x0b")
   await type("add proj")
   await type("\r")

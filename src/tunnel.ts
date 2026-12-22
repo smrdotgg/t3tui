@@ -5,6 +5,8 @@ export interface Tunnel {
   /** The local address the server answers at. */
   base: string
   stop: () => void
+  /** Whether ssh still runs. */
+  alive: () => boolean
 }
 
 function freePort(): Promise<number> {
@@ -90,6 +92,7 @@ export async function openTunnel(target: string, base: string): Promise<Tunnel> 
             child.kill()
           }
         },
+        alive: () => !ended,
       }
     }
     await new Promise<void>((resolve) => setTimeout(resolve, 150))

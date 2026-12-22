@@ -5,7 +5,7 @@ import type { Attached } from "./clipboard.ts"
 import type { Server } from "./config.ts"
 import { bool, get, isObj, list, num, type Obj, obj, str } from "./json.ts"
 import { CallError, RpcSocket } from "./rpc.ts"
-import { type Provider, readProviders, Shell, ThreadModel, type ThreadRow } from "./store.ts"
+import { type Provider, readProviders, Shell, ThreadModel, ThreadRow } from "./store.ts"
 import { openTunnel, type Tunnel } from "./tunnel.ts"
 
 /** `blocked` waits for the user: a new pairing, or another version. */
@@ -15,8 +15,30 @@ const KEPT_THREADS = 12
 
 export interface SessionEvents {
   changed: () => void
-  /** A thread's row changed: what it was and what it is now. */
-  row: (before: string, row: ThreadRow) => void
+  /** A thread's row is new, or changed. */
+  row: (row: ThreadRow) => void
+}
+
+export interface Route {
+  host: string
+  user: string
+}
+
+/** Something the server keeps sending while a part of the screen shows it. */
+interface Watch {
+  key: string
+  tag: string
+  payload: Obj
+  take: (item: unknown) => void
+  /** The stream it comes in, or "" while there is none. */
+  stream: string
+  failed: string
+}
+
+/** What to call a thread that starts with this message, until the server thinks of a name. */
+function titleOf(text: string, files: Attached[]): string {
+  const first = (text.trim().split("\n")[0] ?? "").trim()
+  return first.length > 60 ? `${first.slice(0, 59).trimEnd()}…` : first || (files[0]?.name ?? "").trim()
 }
 
 /** One server: its connection, what it has said, and what can be asked of it. */
@@ -41,6 +63,10 @@ export class Session {
   private threadStream = ""
   private kept = new Map<string, ThreadModel>()
   private stopped = false
+  private watches = new Map<string, Watch>()
+  /** The editors the server can start, and how other machines reach it. */
+  editors: string[] = []
+  routes: Route[] = []
 
   constructor(server: Server, events: SessionEvents) {
     this.server = server
@@ -169,14 +195,7 @@ export class Session {
       (item) => {
         // Only a server that keeps answering clears the backoff.
         this.attempt = 0
-        const id = str(item, "threadId") || str(get(item, "thread"), "id")
-        const before = id === "" ? "" : (this.shell.threads.get(id)?.attention() ?? "")
-        const changed = this.shell.apply(item)
-        const row = this.shell.threads.get(changed)
-        if (row) {
-          this.events.row(before, row)
-        }
-        this.events.changed()
+        this.heard(item)
       },
       (reason) => this.streamEnded(socket, reason),
     )
@@ -192,6 +211,96 @@ export class Session {
     if (this.thread) {
       this.subscribe(this.thread)
     }
+    for (const watch of this.watches.values()) {
+      this.follow(socket, watch)
+    }
+    this.events.changed()
+  }
+
+  /**
+   * Keeps one stream for `name`: the same again does nothing, another replaces it, and a new
+   * connection starts it over. `null` ends it.
+   */
+  watch(name: string, tag: string, payload: Obj | null, take: (item: unknown) => void = () => {}): void {
+    const known = this.watches.get(name)
+    const key = payload === null ? "" : `${tag} ${JSON.stringify(payload)}`
+    if ((known?.key ?? "") === key) {
+      return
+    }
+    if (known) {
+      this.watches.delete(name)
+      if (known.stream !== "") {
+        this.socket?.cancel(known.stream)
+      }
+    }
+    if (payload !== null) {
+      const next: Watch = { key, tag, payload, take, stream: "", failed: "" }
+      this.watches.set(name, next)
+      if (this.socket !== null && this.phase === "online") {
+        this.follow(this.socket, next)
+      }
+    }
+  }
+
+  /** What a stream that goes on asks with the next time a connection starts it over. */
+  amend(name: string, payload: Obj): void {
+    const known = this.watches.get(name)
+    if (known) {
+      known.payload = payload
+      known.key = `${known.tag} ${JSON.stringify(payload)}`
+    }
+  }
+
+  /** Why a watched stream has nothing to show, or "". */
+  watchProblem(name: string): string {
+    return this.watches.get(name)?.failed ?? ""
+  }
+
+  private follow(socket: RpcSocket, watch: Watch): void {
+    watch.failed = ""
+    watch.stream = socket.stream(
+      watch.tag,
+      watch.payload,
+      (item) => {
+        watch.take(item)
+        this.events.changed()
+      },
+      (reason) => {
+        watch.stream = ""
+        // An older server, or a token without the right to ask: the rest still works.
+        watch.failed = reason
+      },
+    )
+  }
+
+  /** A call that says how it goes: every item as it comes, and then the end. */
+  run(tag: string, payload: Obj, take: (item: unknown) => void): Promise<void> {
+    const socket = this.socket
+    if (!socket || this.phase !== "online") {
+      return Promise.reject(new Error("Not connected."))
+    }
+    return new Promise((resolve, reject) => {
+      socket.stream(
+        tag,
+        payload,
+        (item) => {
+          take(item)
+          this.events.changed()
+        },
+        (reason) => (reason === "" ? resolve() : reject(new Error(reason))),
+      )
+    })
+  }
+
+  /** Takes one item of the list of projects and threads. */
+  private heard(item: unknown): void {
+    const changed = this.shell.apply(item)
+    for (const id of str(item, "kind") === "snapshot" ? this.shell.threads.keys() : changed) {
+      const row = this.shell.threads.get(id)
+      if (row) {
+        this.events.row(row)
+      }
+    }
     this.events.changed()
   }
 
@@ -202,16 +311,28 @@ export class Session {
     }
   }
 
+  private takeEditors(config: unknown): void {
+    if (get(config, "availableEditors") !== undefined) {
+      this.editors = list(config, "availableEditors").filter((id) => typeof id === "string") as string[]
+    }
+    if (get(config, "remoteOpenTargets") !== undefined) {
+      this.routes = list(config, "remoteOpenTargets").map((route) => ({ host: str(route, "host"), user: str(route, "username") }))
+    }
+  }
+
   private config(item: unknown): void {
     const type = str(item, "type")
     const config = get(item, "config")
     if (type === "snapshot") {
       this.providers = readProviders(list(config, "providers"))
       this.settings = obj(config, "settings")
+      this.takeEditors(config)
     } else if (type === "providerStatuses") {
       this.providers = readProviders(list(get(item, "payload"), "providers"))
     } else if (type === "settingsUpdated") {
       this.settings = obj(get(item, "payload"), "settings")
+    } else {
+      this.takeEditors(get(item, "payload"))
     }
   }
 
@@ -323,15 +444,17 @@ export class Session {
 
   async send(threadId: string, text: string, queue: boolean, files: Attached[]): Promise<unknown> {
     const attachments = await this.upload(files)
+    const seed = titleOf(text, files)
     return await this.command("message.dispatch", threadId, {
       createdBy: "user",
       creationSource: "web",
       messageId: randomUUID(),
       text,
       attachments,
-      ...(queue
-        ? { dispatchMode: { type: "queue_after_active" } }
-        : { deliveryIntent: "auto", dispatchMode: { type: "start_immediately" } }),
+      // Names a side chat by its first message. The server ignores it where there is a name.
+      ...(seed === "" ? {} : { titleSeed: seed }),
+      dispatchMode: { type: queue ? "queue_after_active" : "start_immediately" },
+      ...(queue ? {} : { deliveryIntent: "auto" }),
     })
   }
 
@@ -346,12 +469,11 @@ export class Session {
   }): Promise<string> {
     const attachments = await this.upload(input.files)
     const threadId = randomUUID()
-    const first = input.text.trim().split("\n")[0] ?? ""
     await this.call("orchestration.launchThread", {
       commandId: randomUUID(),
       threadId,
       projectId: input.projectId,
-      title: first.length > 60 ? `${first.slice(0, 59).trimEnd()}…` : first || input.files[0]?.name || "New thread",
+      title: titleOf(input.text, input.files) || "New thread",
       generateTitle: true,
       modelSelection: input.model,
       runtimeMode: input.runtimeMode,
@@ -362,13 +484,49 @@ export class Session {
     return threadId
   }
 
+  /** Starts a side chat: a copy of the thread so far, to ask in without the thread hearing of it. */
+  async sideChat(sourceThreadId: string): Promise<string> {
+    const targetThreadId = randomUUID()
+    await this.call("orchestration.dispatchCommand", {
+      type: "thread.fork",
+      commandId: randomUUID(),
+      createdBy: "user",
+      creationSource: "web",
+      sourceThreadId,
+      targetThreadId,
+      sourcePoint: { type: "latest_stable" },
+      sideChat: true,
+      title: "Side chat",
+    })
+    return targetThreadId
+  }
+
   /** Stops the agent. Queued messages wait instead of starting the next turn. */
   interrupt(model: ThreadModel): Promise<unknown> {
     const run = model.activeRun()
     if (!run) {
-      return Promise.resolve(null)
+      // Between turns, what it waits for is all there is to stop.
+      return this.command("thread.stop", model.id)
     }
     return this.command("run.interrupt", model.id, { runId: str(run, "id"), holdQueue: true })
+  }
+
+  /** A thread's relatives, with the ended agents that the list of threads leaves out. */
+  async family(id: string): Promise<ThreadRow[]> {
+    const found = await this.call("orchestration.getThreadFamily", { threadId: id })
+    return list(found, "threads").filter(isObj).map((raw) => new ThreadRow(raw))
+  }
+
+  /** The folder's changes that are not committed. */
+  async uncommitted(cwd: string): Promise<string> {
+    const found = await this.call("review.getDiffPreview", { cwd, sourceKind: "working-tree" })
+    let out = ""
+    for (const source of list(found, "sources")) {
+      if (str(source, "kind") === "working-tree") {
+        out += str(source, "diff")
+      }
+    }
+    return out
   }
 
   async browse(folder: string): Promise<Found> {

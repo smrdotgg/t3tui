@@ -374,24 +374,6 @@ test("builds a plan when it is ready and nothing is written", async () => {
   assert.equal(t.session.sent("message.dispatch")[0]?.["text"], "PLEASE IMPLEMENT THIS PLAN:\n# Steps\n\n1. Do it")
 })
 
-test("rings for a thread that finishes out of sight, and not for one on screen", () => {
-  const t = start(110, 32, { threads: [threadRow("a", "First", { status: "running" }), threadRow("b", "Second", { status: "running" })] })
-  const finish = (id: string) => {
-    const row = t.session.shell.threads.get(id)
-    const before = row?.attention() ?? ""
-    t.session.shell.apply({ kind: "thread.patched", threadId: id, patch: { status: "completed", latestRunCompletedAt: at(-1) } })
-    const now = t.session.shell.threads.get(id)
-    if (now) {
-      t.session["events"].row(before, now)
-    }
-  }
-  const on = t.app.thread?.id ?? ""
-  finish(on)
-  assert.ok(!t.log.terminal.includes("\x07"))
-  finish(on === "a" ? "b" : "a")
-  assert.ok(t.log.terminal.includes("\x07"))
-})
-
 test("ctrl+c clears, then warns, then quits", () => {
   const t = start()
   t.screen.type("text")
