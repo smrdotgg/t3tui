@@ -45,10 +45,10 @@ const commands = [
           </fieldset>
           {
             commands.map(({ id, text }) => (
-              <button type="button" class="command" data-system={id}>
+              <div class="command" data-system={id}>
                 <code>{text}</code>
-                <span aria-live="polite">Copy</span>
-              </button>
+                <button type="button" aria-live="polite">Copy</button>
+              </div>
             ))
           }
         </form>
@@ -62,17 +62,15 @@ const commands = [
       <video poster={poster} width="2576" height="1360" muted loop playsinline data-av1={av1} data-h264={h264} aria-label="t3tui at work: a new thread finds out why checkout is slow and fixes it, while another asks to run a command"></video>
     </main>
     <script>
-      for (const button of document.querySelectorAll<HTMLButtonElement>(".command")) {
-        const says = button.querySelector("span")
-        const text = button.querySelector("code")?.textContent ?? ""
+      for (const command of document.querySelectorAll(".command")) {
+        const text = command.querySelector("code")?.textContent ?? ""
+        const button = command.querySelector("button")
         let back = 0
-        button.addEventListener("click", async () => {
+        button?.addEventListener("click", async () => {
           await navigator.clipboard.writeText(text)
-          if (says) {
-            says.textContent = "Copied"
-            clearTimeout(back)
-            back = window.setTimeout(() => (says.textContent = "Copy"), 1500)
-          }
+          button.textContent = "Copied"
+          clearTimeout(back)
+          back = window.setTimeout(() => (button.textContent = "Copy"), 1500)
         })
       }
 
@@ -197,30 +195,35 @@ const commands = [
     display: none;
     align-items: center;
     justify-content: space-between;
-    gap: 28px;
-    width: 100%;
-    padding: 18px 20px;
     border: 1px solid var(--line);
     background: #0b0b0d;
-    text-align: left;
-    cursor: pointer;
-  }
-  .command:hover {
-    background: #17181b;
   }
   .install:has([value="windows"]:checked) [data-system="windows"],
   .install:has([value="unix"]:checked) [data-system="unix"] {
     display: flex;
   }
   code {
+    padding: 18px 20px;
     font: inherit;
     overflow-wrap: anywhere;
+    /* One click takes all of it. Some blockers stop the button, as scams copy commands too. */
+    -webkit-user-select: all;
+    user-select: all;
   }
-  .command span {
+  .command button {
     flex: none;
-    width: 6ch;
+    align-self: stretch;
+    width: calc(6ch + 40px);
+    padding: 0;
+    border: 0;
+    border-left: 1px solid var(--line);
+    background: none;
     color: var(--dim);
-    text-align: right;
+    cursor: pointer;
+  }
+  .command button:hover {
+    background: #17181b;
+    color: #e6e7eb;
   }
   video {
     display: block;
@@ -236,9 +239,13 @@ const commands = [
       width: 100%;
     }
     .command {
-      gap: 16px;
-      padding: 16px;
-      font-size: 13px;
+      font-size: 12px;
+    }
+    code {
+      padding: 14px;
+    }
+    .command button {
+      width: calc(6ch + 16px);
     }
     /* Only the thread in the middle, large enough to read. */
     video {
