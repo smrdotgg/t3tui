@@ -147,6 +147,8 @@ if (serve) {
 }
 const base = `http://127.0.0.1:${server.address().port}`
 const env = { ...process.env, T3TUI_HOME: home, COLORTERM: "truecolor" }
+// It asks GitHub whether there is a newer version, and not where this one was installed from.
+delete env.T3TUI_BASE_URL
 
 /** Puts an image on the clipboard, as a screenshot does, and says how a terminal then pastes it. */
 function copyImage() {

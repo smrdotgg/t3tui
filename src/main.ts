@@ -1,6 +1,7 @@
 import { spawn, spawnSync } from "node:child_process"
-import { readSync } from "node:fs"
-import { dirname } from "node:path"
+import { mkdtempSync, readSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { dirname, join } from "node:path"
 import { colorDepthOf, type Frame, runApp } from "tui"
 import { ApiError, messageOf, pair } from "./api.ts"
 import { App } from "./app.ts"
@@ -15,7 +16,7 @@ import { isLoopback, pairOverSsh, pairThroughTunnel } from "./remote.ts"
 import { Session } from "./session.ts"
 import { addApp, isInstalled, openWindow, refreshApp, removeApp } from "./shortcut.ts"
 import { uninstall } from "./uninstall.ts"
-import { hasUpdate } from "./update.ts"
+import { during, hasUpdate, installer } from "./update.ts"
 import { REPO, VERSION } from "./version.ts"
 import { draw } from "./view.ts"
 
@@ -56,15 +57,33 @@ function fail(message: string): never {
   process.exit(1)
 }
 
-function update(): never {
-  const base = `https://github.com/${REPO}/releases/latest/download`
+async function update(): Promise<never> {
+  const given = process.env.T3TUI_BASE_URL ?? ""
+  const windows = process.platform === "win32"
+  const base = given || `https://github.com/${REPO}/releases/latest/download`
+  // Asked for at once with whether there is a newer version: there mostly is when somebody asks.
+  const script = installer(windows ? "install.ps1" : "install.sh", base).catch((error: unknown) => messageOf(error))
+  const both = Promise.all([given === "" ? hasUpdate() : Promise.resolve(true), script])
+  const [has, text] = process.stdout.isTTY === true ? await during("Looking for a newer version", both, (part) => process.stdout.write(part)) : await both
+  if (!has) {
+    process.stdout.write(`t3tui ${VERSION} is the newest version.\n`)
+    process.exit(0)
+  }
+  if (!text.startsWith("#")) {
+    fail(`Could not get the installer: ${text}`)
+  }
   // Over this copy, wherever it was installed. Set here and inherited, since the native build
   // spreads process.env to nothing.
   process.env.T3TUI_INSTALL = dirname(process.execPath)
-  const done =
-    process.platform === "win32"
-      ? spawnSync("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", `irm ${base}/install.ps1 | iex`], { stdio: "inherit" })
-      : spawnSync("sh", ["-c", `curl -fsSL ${base}/install.sh | sh`], { stdio: "inherit" })
+  if (!windows) {
+    process.exit(spawnSync("sh", ["-c", text], { stdio: "inherit" }).status ?? 1)
+  }
+  // From a file, since it is long for a command, and read from there, since Windows may be set to run no script files.
+  const folder = mkdtempSync(join(tmpdir(), "t3tui-"))
+  const path = join(folder, "install.ps1")
+  writeFileSync(path, text)
+  const done = spawnSync("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", `iex ([IO.File]::ReadAllText('${path.replaceAll("'", "''")}'))`], { stdio: "inherit" })
+  rmSync(folder, { recursive: true, force: true })
   process.exit(done.status ?? 1)
 }
 
@@ -246,11 +265,7 @@ async function main(): Promise<void> {
   const config = loadConfig()
   const command = words[0] ?? ""
   if (command === "update") {
-    if (!(await hasUpdate())) {
-      process.stdout.write(`t3tui ${VERSION} is the newest version.\n`)
-      process.exit(0)
-    }
-    update()
+    await update()
   }
   if (command === "uninstall") {
     if (!isInstalled(process.execPath)) {

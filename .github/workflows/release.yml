@@ -142,7 +142,7 @@ jobs:
         shell: bash
         run: |
           mkdir -p "$RUNNER_TEMP/pty" node_modules
-          npm i --prefix "$RUNNER_TEMP/pty" node-pty@1.1.0
+          npm i --prefix "$RUNNER_TEMP/pty" node-pty@1.1.0 "tui@$(node -p 'require("./package-lock.json").packages["node_modules/tui"].version')"
           cp -R "$RUNNER_TEMP/pty/node_modules/." node_modules/
           # Its package leaves this without the right to run.
           chmod +x node_modules/node-pty/prebuilds/darwin-*/spawn-helper
@@ -166,6 +166,8 @@ jobs:
           $code = $LASTEXITCODE
           Stop-Process $server
           exit $code
+      - name: Watch it install and update
+        run: node scripts/try-install.mjs release
       - name: Open it as an app
         if: runner.os != 'Windows'
         run: |
