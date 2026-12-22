@@ -26,6 +26,10 @@ jobs:
           ~/.local/bin/t3tui update
           latest="$(curl -fsSLI -o /dev/null -w '%{url_effective}' https://github.com/smrdotgg/t3tui/releases/latest)"
           test "v$(~/.local/bin/t3tui --version)" = "${latest##*/}"
+          if [ "$RUNNER_OS" = macOS ]; then
+            test -x ~/Applications/T3TUI.app/Contents/MacOS/alacritty
+            codesign --verify ~/Applications/T3TUI.app/Contents/MacOS/alacritty
+          fi
   windows:
     runs-on: windows-2025
     steps:
@@ -43,6 +47,11 @@ jobs:
           t3tui update
           if ($LASTEXITCODE -ne 0) { throw "The update failed." }
           if ((t3tui --version) -ne $latest) { throw "The update did not bring the newest version." }
+          foreach ($file in "window\t3tui-window.exe", "window\conpty.dll", "window\OpenConsole.exe", "window\LICENSES.txt") {
+            if (-not (Test-Path "$dir\$file")) { throw "$file is missing." }
+          }
+          if (-not (Test-Path "$([Environment]::GetFolderPath("Programs"))\T3TUI.lnk")) { throw "The app is missing." }
+          if (Get-ChildItem $dir -Recurse -Filter "*.old-*") { throw "Old files were left behind." }
           $key = Get-Item HKCU:\Environment
           $after = $key.GetValue("Path", "", "DoNotExpandEnvironmentNames")
           "Before: $before"
