@@ -2527,6 +2527,17 @@ export class App {
     }
   }
 
+  /** Shows or hides the panel with the mouse. Beside the thread it leaves the keys where they are. */
+  clickAside(): void {
+    if (!this.aside.fits) {
+      this.toggleAside()
+      return
+    }
+    this.aside.focus = false
+    this.config.aside = !this.aside.beside
+    saveConfig(this.config)
+  }
+
   /** Brings a row of the thread that an agent wrote to the top, and opens it. */
   reveal(agentId: string): boolean {
     for (const item of this.thread?.items ?? []) {

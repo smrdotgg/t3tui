@@ -508,9 +508,10 @@ function drawHeader(app: App, look: Look, x: number, y: number, width: number): 
     parts.push(branch)
   }
   const where = cut(clean(parts.join(" · ")), Math.max(12, Math.floor(width / 3)))
-  if (!aside.shown) {
-    add([{ text: "≡", style: look.dim }], () => app.toggleAside())
-  }
+  // Each side has its button beside its line, and it points where the side goes.
+  text(frame, right - 1, y, aside.shown ? "»" : "«", look.dim)
+  hit(app, right - 2, y, 3, 1, () => app.clickAside())
+  right -= 4
   if (where !== "") {
     add([{ text: where, style: look.dim }], () => (draft ? app.pickProject() : aside.pickGit()))
   }

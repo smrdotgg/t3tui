@@ -113,7 +113,7 @@ Links open on a click, in messages and in terminals. A web address opens in your
 
 ### The sidebar
 
-Point at a thread for its two buttons: `✓` settles it, and `zz` snoozes it until a time you choose. The right button has the rest: pin, mark unread, rename, archive, and a new thread in the same project. Drag the line beside the sidebar to change its width, which t3tui remembers. `«` or `ctrl+b` hides it.
+Point at a thread for its two buttons: `✓` settles it, and `zz` snoozes it until a time you choose. The right button has the rest: pin, mark unread, rename, archive, and a new thread in the same project. Drag the line beside the sidebar to change its width, which t3tui remembers. `«` at its top hides it, as `ctrl+b` does, and `»` brings it back.
 
 At the bottom is how much is used of the limits of the current thread's provider. It takes turns between the 5-hour and the weekly limit, or shows the weekly one alone where there is no other.
 
@@ -128,7 +128,7 @@ To add a project, pick `Add project…` from the palette. It opens the server's 
 
 ### Around the thread
 
-The panel at the right shows what T3 Code has in its top bar and side panel. It sits beside the thread in a window about 136 columns wide, or 102 with the sidebar hidden. In a smaller one, `ctrl+r` opens it over the thread, and the line above the thread says the most important of it. Every row can be clicked, or reached with the arrows: `enter` opens it, and `x` stops, closes, or chooses.
+The panel at the right shows what T3 Code has in its top bar and side panel. It sits beside the thread in a window about 136 columns wide, or 102 with the sidebar hidden. `»` beside it hides it, and `«` brings it back. `ctrl+r` goes to the panel, and pressed again hides it. In a smaller window it opens over the thread until you click outside it, and the line above the thread says the most important of it. Every row can be clicked, or reached with the arrows: `enter` opens it, and `x` stops, closes, or chooses.
 
 - **Editor.** Opens the thread's folder on your own computer, over SSH: VS Code, Cursor, VSCodium, Zed, and JetBrains' editors. VS Code and those like it need their Remote - SSH extension. Inside an SSH session there is no screen to open one on, so the link is copied for you to open.
 - **Branch.** What is ahead and behind, uncommitted changes as a diff, commit, push, pull, pull requests, and switching branches. Leave the commit message empty and T3 Code writes it.

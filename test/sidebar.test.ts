@@ -223,3 +223,26 @@ test("models of the same name say whose they are", () => {
   t.patch("t1", { modelSelection: { instanceId: "opencode", model: "x/other" } })
   assert.match(t.text(), /Other ·/)
 })
+
+test("the panel at the right has a button too, which leaves the keys with the message", () => {
+  const t = start(160, 32, { threads: threads() })
+  assert.ok(t.text().includes("New side chat"))
+  press(t, "»")
+  assert.ok(!t.text().includes("New side chat"))
+  assert.equal(loadConfig().aside, false)
+  // The other « is the sidebar's.
+  const [top = ""] = t.screen.screen()
+  assert.ok(top.lastIndexOf("«") > 150)
+  click(t, top.lastIndexOf("«"), 0)
+  assert.ok(t.text().includes("New side chat"))
+  t.screen.type("hello")
+  t.screen.settle()
+  assert.equal(t.app.text(), "hello")
+  // Where it does not fit beside the thread it opens over it, and has the keys.
+  const small = start(100, 32, { threads: threads() })
+  const [line = ""] = small.screen.screen()
+  click(small, line.lastIndexOf("«"), 0)
+  assert.ok(small.app.aside.focus && small.text().includes("New side chat"))
+  click(small, 45, 20)
+  assert.ok(!small.app.aside.focus && !small.text().includes("New side chat"))
+})
