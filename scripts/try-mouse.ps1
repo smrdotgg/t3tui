@@ -105,3 +105,5 @@ Start-Sleep 2
 Wait-Until "Hiding the notice" { -not (Get-Config).mouseNotice }
 Save-Screen "kept-hidden"
 Close-All
+# The pairing above ends with 1, for want of a terminal.
+exit 0
