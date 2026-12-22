@@ -14,6 +14,7 @@ export function windowDefaults(platform: string, font: string): string {
     "dimensions = { columns = 140, lines = 38 }",
     "padding = { x = 6, y = 6 }",
     "dynamic_padding = true",
+    'decorations_theme_variant = "Dark"',
     ...(platform === "darwin" ? ['option_as_alt = "OnlyLeft"'] : []),
     "",
     "[scrolling]",

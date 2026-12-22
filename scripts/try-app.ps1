@@ -12,6 +12,7 @@ public static class Win {
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr window, out Rect rect);
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
   [DllImport("user32.dll")] public static extern void mouse_event(int flags, int x, int y, int data, int extra);
+  [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr window, int x, int y, int width, int height, bool paint);
   public struct Rect { public int Left, Top, Right, Bottom; }
 }
 "@
@@ -74,6 +75,9 @@ Open-App
 $own = Get-Process t3tui-window
 Get-Process OpenConsole | Where-Object { $_.Path -like "$window*" } | ForEach-Object { "Console: $($_.Path)" }
 [Win]::SetForegroundWindow($own.MainWindowHandle) | Out-Null
+# All of it on the runner's small screen.
+[Win]::MoveWindow($own.MainWindowHandle, 0, 0, 1024, 720, $true) | Out-Null
+Start-Sleep 1
 $rect = New-Object Win+Rect
 [Win]::GetWindowRect($own.MainWindowHandle, [ref]$rect) | Out-Null
 "Window: $($rect.Left),$($rect.Top) to $($rect.Right),$($rect.Bottom)"

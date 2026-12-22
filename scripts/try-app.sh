@@ -5,6 +5,7 @@
 set -eu
 t3tui="$1"
 picture="${2%.png}"
+curl -fsS --retry 10 --retry-connrefused --retry-delay 1 -o /dev/null http://127.0.0.1:8124/.well-known/t3/environment
 "$t3tui" 'http://127.0.0.1:8124/pair#token=GOODCODE' </dev/null >/dev/null 2>&1 || true
 "$t3tui" servers
 running() {
@@ -36,7 +37,7 @@ if [ "$(uname -s)" = Linux ]; then
   desktop-file-validate "$entry"
   grep -q '^Terminal=true$' "$entry"
   # With Alacritty installed, it opens in that.
-  sudo apt-get install -y alacritty >/dev/null
+  sudo apt-get install -y alacritty libxkbcommon-x11-0 >/dev/null
   "$t3tui" app
   desktop-file-validate "$entry"
   grep -q '^Terminal=false$' "$entry"
