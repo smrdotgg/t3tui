@@ -268,9 +268,9 @@ if (pty === null) {
   await type("new")
   output = ""
   terminal.write(paste)
-  // A busy Windows machine can take long to start PowerShell. t3tui gives it 20 seconds.
+  // As long as t3tui itself waits for PowerShell.
   const pasted = Date.now()
-  await until("reads the clipboard", () => output.includes("image.png"), 25)
+  await until("reads the clipboard", () => output.includes("image.png"), 45)
   console.log(`    the clipboard took ${Date.now() - pasted} ms`)
   await type("\r")
   await until("sends the image", () => sent.some((command) => command.attachments?.length === 1))

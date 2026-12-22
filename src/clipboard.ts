@@ -18,6 +18,8 @@ export interface Clip {
   problem: string
 }
 
+/** PowerShell can take 20 seconds to load what reads it, once a computer's time zone has changed. */
+const PATIENCE = 45_000
 const MEGABYTE = 1024 * 1024
 /** The most T3 Code takes in one image, and in one file of another kind. */
 const MOST_IMAGE = 10 * MEGABYTE
@@ -137,7 +139,7 @@ function run(command: string, args: string[]): Promise<{ found: boolean; ok: boo
     const timer = setTimeout(() => {
       child.kill()
       end(true, false)
-    }, 20_000)
+    }, PATIENCE)
     child.stdout?.on("data", (chunk) => {
       chunks.push(typeof chunk === "string" ? Buffer.from(chunk, "utf8") : chunk)
     })
