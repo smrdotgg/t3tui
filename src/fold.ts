@@ -5,6 +5,7 @@ import type { Item } from "./store.ts"
 const APART = new Set([
   "user_message",
   "assistant_message",
+  "sent_message",
   "proposed_plan",
   "todo_list",
   "user_input_request",

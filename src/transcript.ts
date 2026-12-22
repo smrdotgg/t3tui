@@ -263,7 +263,7 @@ export class Transcript {
   /** What an item says, in whole lines as they are drawn. */
   whole(item: Item): string[] {
     const raw = item.raw
-    if (item.type === "assistant_message" || item.type === "proposed_plan") {
+    if (item.type === "assistant_message" || item.type === "sent_message" || item.type === "proposed_plan") {
       const source = clean(str(raw, item.type === "proposed_plan" ? "markdown" : "text"))
       return (this.markdown?.lines(source, WHOLE) ?? []).map((line) => line.map((span) => span.text).join(""))
     }
@@ -299,7 +299,7 @@ export class Transcript {
     if (type === "user_message") {
       return this.userMessage(look, item)
     }
-    if (type === "assistant_message") {
+    if (type === "assistant_message" || type === "sent_message") {
       const text = str(raw, "text")
       return text.trim() === "" ? null : { id: item.id, rows: this.prose(text), tight: false }
     }

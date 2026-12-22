@@ -2225,7 +2225,7 @@ export class App {
       return text
     }
     const writes = !this.readOnly()
-    if (item.type === "user_message" || item.type === "assistant_message" || item.type === "proposed_plan") {
+    if (item.type === "user_message" || item.type === "assistant_message" || item.type === "sent_message" || item.type === "proposed_plan") {
       const plan = item.type === "proposed_plan"
       const text = copy(plan ? "Copy plan" : "Copy message", str(raw, plan ? "markdown" : "text"), plan ? "Copied the plan." : "Copied the message.")
       if (writes && text !== "") {

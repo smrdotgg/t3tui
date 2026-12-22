@@ -1,5 +1,6 @@
 import { plural } from "./format.ts"
 import { bool, get, isObj, list, num, type Obj, obj, str, time } from "./json.ts"
+import { sentMessage } from "./sent.ts"
 
 export interface Project {
   id: string
@@ -529,10 +530,13 @@ export interface Item {
 
 let revision = 0
 
-function itemOf(raw: Obj, local: boolean): Item {
+function itemOf(from: Obj, local: boolean): Item {
+  // What an agent shows a person on purpose is a message, and not one of its steps.
+  const sent = str(from, "type") === "dynamic_tool" ? sentMessage(from) : ""
+  const raw = sent === "" ? from : { ...from, text: sent }
   return {
     id: str(raw, "id"),
-    type: str(raw, "type"),
+    type: sent === "" ? str(raw, "type") : "sent_message",
     status: str(raw, "status"),
     runId: str(raw, "runId"),
     ordinal: num(raw, "ordinal"),
