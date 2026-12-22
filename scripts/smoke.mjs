@@ -278,8 +278,10 @@ if (pty === null) {
   await type("echo\r")
   await until("shows what the shell writes", () => output.includes("red") && output.includes("real") && output.includes("moved") && typed.includes("echo\r"))
   await until("answers where the cursor is", () => /\x1b\[\d+;\d+R/.test(typed))
+  output = ""
   terminal.resize(100, 28)
-  await new Promise((done) => setTimeout(done, 200))
+  // The line above the thread ends at the right edge, so it moves.
+  await until("draws again at the new size", () => output.includes("side-road") || output.includes("shop"))
   await type("\x14")
   console.log("ok  opens a terminal, types in it, and leaves it")
   output = ""

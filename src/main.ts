@@ -5,6 +5,7 @@ import { colorDepthOf, type Frame, runApp } from "tui"
 import { ApiError, messageOf, pair } from "./api.ts"
 import { App } from "./app.ts"
 import { type Config, configDir, findServer, loadConfig, rememberServer, saveConfig, type Server } from "./config.ts"
+import { own } from "./console.ts"
 import { oneLine } from "./format.ts"
 import { parsePairing } from "./link.ts"
 import { SPIN_MS, theme } from "./look.ts"
@@ -168,6 +169,7 @@ function open(config: Config, server: Server | null, mouse: boolean): void {
     // Windows' terminals show every color, and do not say so.
     colors: (process.env.NO_COLOR ?? "") === "" && (process.platform === "win32" || (process.env.WT_SESSION ?? "") !== "") ? "truecolor" : colorDepthOf(process.env),
     mouse: true,
+    ...(own.input && own.output ? { input: own.input, output: own.output } : {}),
     onFocusChange: (focused) => app.setFocused(focused),
   })
   setInterval(() => {
