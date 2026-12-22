@@ -1,6 +1,6 @@
-import { drawBox, fill, type Frame, Input, type Rect, text, widthOf, wrap } from "tui"
+import { drawBox, fill, type Frame, Input, type Line, type Rect, text, widthOf, wrap } from "tui"
 import type { App, Choice } from "./app.ts"
-import { modeLabel } from "./app.ts"
+import { modeLabel, NARROWEST } from "./app.ts"
 import { drawAside, drawTerminal } from "./aside-view.ts"
 import type { Browser, Row } from "./browse.ts"
 import { diffMark, diffStyle } from "./diff.ts"
@@ -12,17 +12,19 @@ import { ends, partOf, plainOf } from "./pick.ts"
 import { ago, baseName, clean, oneLine, plural, shortPath, took } from "./format.ts"
 import { num, str, time } from "./json.ts"
 import { type Look, lookOf, theme } from "./look.ts"
-import { Stage } from "./stage.ts"
+import { wakesIn } from "./snooze.ts"
+import { MenuStage, Stage } from "./stage.ts"
 import type { Attention, ThreadRow } from "./store.ts"
 import { type Block, blockAt, boxes, cut, tokens } from "./transcript.ts"
 import { drawUsage, drawUsageButton } from "./usage-view.ts"
 
 const WIDE = 100
-const SIDEBAR = 34
 const WIDEST = 116
 const ASIDE = 38
 /** The least a thread is squeezed to by the panel over it. */
 const NARROW = 40
+/** What a dragged sidebar leaves of the window. */
+const MAIN = 60
 /** What the thread keeps when the panel sits beside it. */
 const THREAD = 64
 
@@ -49,11 +51,12 @@ export function draw(app: App, frame: Frame): void {
   if (app.picker !== null || app.browser !== null || app.menu !== null) {
     app.hits = []
     const cursor = frame.cursor
-    Stage.Root(
+    const Over = app.menu !== null ? MenuStage : Stage
+    Over.Root(
       frame,
-      { id: "over", first: (key) => app.key(key), pointed: (key, from) => app.pointed(key, from) },
+      { id: app.menu !== null ? "menu" : "over", first: (key) => app.key(key), pointed: (key, from) => app.pointed(key, from) },
       (stage) =>
-        Stage.Layer(stage, frame.rect, () => {
+        Over.Layer(stage, frame.rect, () => {
           // The field under this one no longer has the focus, nor the cursor.
           if (frame.cursor === cursor) {
             frame.cursor = null
@@ -139,7 +142,9 @@ function drawMain(app: App, look: Look, rect: Rect): void {
   const beside = app.wide && app.config.sidebar
   const over = !app.wide && app.sidebarFocus
   app.sidebarShown = beside || over
-  const side = beside ? SIDEBAR : 0
+  app.sidebarMost = rect.columns - MAIN
+  const wanted = Math.max(NARROWEST, app.config.sidebarColumns)
+  const side = beside ? Math.min(wanted, app.sidebarMost) : 0
   const aside = app.aside
   aside.fits = rect.columns - side >= THREAD + ASIDE
   aside.beside = aside.fits && app.config.aside
@@ -159,7 +164,7 @@ function drawMain(app: App, look: Look, rect: Rect): void {
     drawThread(app, look, main)
   }
   if (app.sidebarShown) {
-    const columns = beside ? SIDEBAR : Math.min(SIDEBAR + 4, rect.columns - 4)
+    const columns = beside ? side : Math.min(wanted + 4, rect.columns - 4)
     app.sidebarColumns = columns
     const area = { x: 0, y: 0, columns, rows: rect.rows }
     if (over) {
@@ -168,9 +173,12 @@ function drawMain(app: App, look: Look, rect: Rect): void {
       frame.cursor = null
     }
     for (let y = 0; y < rect.rows; y++) {
-      text(frame, columns - 1, y, "│", look.faint)
+      text(frame, columns - 1, y, "│", app.resizing ? look.accent : look.faint)
     }
     drawSidebar(app, look, { x: 0, y: 0, columns: columns - 1, rows: rect.rows })
+    if (beside) {
+      hit(app, columns - 1, 0, 1, rect.rows, () => {}, "divider")
+    }
   }
   if (aside.shown) {
     const columns = Math.min(ASIDE, rect.columns)
@@ -286,10 +294,12 @@ function drawSidebar(app: App, look: Look, rect: Rect): void {
   const width = rect.columns
   const online = session?.phase === "online"
   const name = session?.server.name ?? ""
-  text(frame, rect.x + 1, rect.y, cut(name, width - 5), look.bold)
+  text(frame, rect.x + 1, rect.y, cut(name, width - 8), look.bold)
   const mark = online ? "●" : session?.phase === "blocked" ? "×" : spinner(frame)
-  text(frame, width - 2, rect.y, mark, online ? look.good : session?.phase === "blocked" ? look.bad : look.warn)
-  hit(app, rect.x, rect.y, width, 1, () => app.pickServer())
+  text(frame, width - 5, rect.y, mark, online ? look.good : session?.phase === "blocked" ? look.bad : look.warn)
+  hit(app, rect.x, rect.y, width - 3, 1, () => app.pickServer())
+  text(frame, width - 2, rect.y, "«", look.dim)
+  hit(app, width - 3, rect.y, 3, 1, () => app.toggleSidebar())
 
   // Not where every row is needed for threads.
   const button = rect.rows >= 16 ? 2 : 0
@@ -324,6 +334,10 @@ function drawSidebar(app: App, look: Look, rect: Rect): void {
   }
   app.sidebarTop = Math.max(0, Math.min(most, app.sidebarTop))
   const now = Date.now()
+  // The thread under the mouse has buttons in place of the end of its title.
+  const { x: pointerX, y: pointerY } = frame.pointer
+  const free = app.mouse && app.focused && app.menu === null && app.picker === null && app.browser === null && !app.choosing() && !app.resizing
+  const under = free && pointerX >= view.x && pointerX < view.x + width && pointerY >= view.y && pointerY < view.y + view.rows ? (lines[app.sidebarTop + pointerY - view.y]?.id ?? "") : ""
   for (let row = 0; row < view.rows; row++) {
     const line = lines[app.sidebarTop + row]
     if (!line) {
@@ -354,7 +368,7 @@ function drawSidebar(app: App, look: Look, rect: Rect): void {
         text(frame, view.x + width - 2, y, spinner(frame), on ? dim : look.accent)
       }
     } else if (line.row !== null && line.kind !== "gap") {
-      drawSideRow(app, look, line, line.row, view.x, y, width, now, plain, dim)
+      drawSideRow(app, look, line, line.row, view.x, y, width, now, plain, dim, line.id === under ? pointerX : -1, pointerY)
     }
   }
   if (app.sidebarTop < most) {
@@ -373,9 +387,17 @@ function drawSideRow(
   now: number,
   plain: number,
   dim: number,
+  /** The column of the mouse where it is on this thread, or -1, and its row. */
+  overX: number,
+  overY: number,
 ): void {
   const frame = look.frame
   const attention = row.attention()
+  const right = x + width - 1
+  const within = `side:${row.id}`
+  // Two buttons, named below them while the mouse is on one.
+  const settles = right - 2
+  const snoozes = right - 6
   if (line.kind === "detail") {
     const project = app.projectName(row.projectId)
     const branch = str(row.raw, "branch")
@@ -391,17 +413,43 @@ function drawSideRow(
             : attention === "failed"
               ? "Failed"
               : ""
-    const detail = state !== "" ? `${project} · ${state}` : branch === "" ? project : `${project} · ${branch}`
-    text(frame, x + 3, y, cut(clean(detail), width - 5), dim)
+    const named = overY !== y - 1 || overX < snoozes ? "" : overX >= settles ? "Settle" : row.canSnooze() ? "Snooze" : ""
+    const end = rightText(frame, right, y, named === "" ? ago(row.activity(), now) : named, dim)
+    const room = end - x - 4
+    const both = clean(state !== "" ? `${project} · ${state}` : branch === "" ? project : `${project} · ${branch}`)
+    // What a thread waits for matters more than where it is.
+    text(frame, x + 3, y, cut(state !== "" && widthOf(both) > room ? state : both, room), dim)
     return
   }
   const { mark, style } = attentionMark(look, attention)
   // An inverse row keeps its own colors, or the mark would sit on a hole in it.
   text(frame, x + 1, y, mark, look.raised < 0 && plain === look.chosen ? plain : overlay(look, style, plain))
-  const age = ago(row.activity(), now)
-  const right = rightText(frame, x + width - 1, y, age, dim)
+  const button = (at: number, label: string, run: () => void) => {
+    const columns = widthOf(label)
+    const on = overY === y && overX >= at && overX < at + columns
+    text(frame, at, y, label, on ? overlay(look, look.accent, plain) : dim)
+    hit(app, at, y, columns, 1, run, `${label.trim()}:${row.id}`, { within })
+  }
+  let end = right
+  if (line.kind === "single") {
+    const snoozed = time(row.raw, "snoozedUntil")
+    if (overX >= 0) {
+      const label = snoozed > now ? " Wake " : row.section(now) === "settled" ? " Unsettle " : " Settle "
+      end = right + 1 - label.length
+      button(end, label, () => (snoozed > now ? app.wake(row.id) : app.toggleSettled(row.id)))
+    } else {
+      end = rightText(frame, right, y, snoozed > now ? wakesIn(snoozed, now) : ago(row.activity(), now), dim)
+    }
+  } else if (overX >= 0) {
+    end = settles
+    button(settles, " ✓ ", () => app.toggleSettled(row.id))
+    if (row.canSnooze()) {
+      end = snoozes
+      button(snoozes, " zz ", () => app.menuSnooze(row.id, snoozes, y))
+    }
+  }
   const strong = attention !== "idle" && plain === look.plain ? look.bold : plain
-  text(frame, x + 3, y, cut(clean(row.title), right - x - 4), line.kind === "single" ? dim : strong)
+  text(frame, x + 3, y, cut(clean(row.title), end - x - (end === right ? 3 : 4)), line.kind === "single" ? dim : strong)
 }
 
 // A thread
@@ -504,10 +552,15 @@ function drawHeader(app: App, look: Look, x: number, y: number, width: number): 
   const title = draft ? "New thread" : app.thread === null ? "" : app.threadTitle()
   const parent = app.parent()
   let at = x
+  if (!app.sidebarShown && app.session !== null) {
+    at = text(frame, x, y, "»", look.dim) + 1
+    hit(app, x, y, 2, 1, () => app.toggleSidebar())
+  }
   if (parent !== "") {
     const above = cut(clean(app.titleOf(parent)) || "Main thread", Math.max(8, Math.floor((right - x) / 2)))
-    at = text(frame, x, y, `‹ ${above}`, look.accent)
-    hit(app, x, y, at - x, 1, () => app.openThread(parent))
+    const from = at
+    at = text(frame, from, y, `‹ ${above}`, look.accent)
+    hit(app, from, y, at - from, 1, () => app.openThread(parent))
     at = text(frame, at + 1, y, "/", look.faint) + 1
   }
   text(frame, at, y, cut(clean(title), right - at + 1), look.bold)
@@ -654,7 +707,11 @@ function drawTranscript(app: App, look: Look, rect: Rect): void {
         hit(app, rect.x, y, rect.columns, 1, () => app.toggleItem(item), `item:${item}`, { text: true })
       }
       if (row.image !== undefined) {
-        app.wantSwatches(row.image)
+        const { id, name, from, columns, unread } = row.image
+        if (unread) {
+          app.wantSwatches(id)
+        }
+        hit(app, rect.x + from, y, columns, 1, () => app.openSent(id, name), `image:${id}`, { text: true })
       }
       if (row.thread !== "") {
         const child = row.thread
@@ -842,11 +899,12 @@ function drawComposer(app: App, look: Look, rect: Rect): number {
   return top
 }
 
-/** The files that go with the message. A click takes one out. */
+/** The files that go with the message: a click on an image opens it, and one on its × takes it out. */
 function drawAttached(app: App, look: Look, rect: Rect): void {
   const frame = look.frame
   const files = app.files()
   let x = rect.x
+  const raised = look.raised < 0 ? look.accent : look.raised
   for (let at = 0; at < files.length; at++) {
     const file = files[at]
     if (!file) {
@@ -854,25 +912,31 @@ function drawAttached(app: App, look: Look, rect: Rect): void {
     }
     const left = files.length - at
     const name = cut(clean(file.name), 28)
-    const size = sizeOf(file.bytes.length)
-    // Faint until the colors are read, which moves nothing but where it cannot be done.
+    // Dim until the colors are read, so that nothing moves when they are.
     const swatches = file.swatches ?? (file.image ? [0, 0, 0, 0, 0] : [])
-    const before = swatches.length === 0 ? 0 : swatches.length + 1
-    const wide = before + widthOf(name) + size.length + 5
-    if (x + wide + (left > 1 ? 9 : 0) > rect.x + rect.columns && at > 0) {
+    const row: Line = [{ text: " ", style: raised }]
+    if (file.swatches) {
+      row.push(...boxes(look, swatches, look.raised >= 0))
+    } else {
+      row.push({ text: "■".repeat(swatches.length), style: look.raisedDim })
+    }
+    row.push({ text: `${swatches.length > 0 ? " " : ""}${name} `, style: raised }, { text: `${sizeOf(file.bytes.length)} `, style: look.raisedDim })
+    const columns = row.reduce((total, span) => total + widthOf(span.text), 0)
+    const wide = columns + 3
+    if (x + wide + (left > 1 ? 8 : 0) > rect.x + rect.columns && at > 0) {
       text(frame, x, rect.y, `${left} more`, look.dim, rect)
       return
     }
-    if (file.swatches) {
-      boxes(look, swatches).forEach((box, index) => text(frame, x + index, rect.y, box.text, box.style, rect))
-    } else {
-      text(frame, x, rect.y, "■".repeat(swatches.length), look.faint, rect)
+    let next = x
+    for (const span of row) {
+      next = text(frame, next, rect.y, span.text, span.style, rect)
     }
-    let next = text(frame, x + before, rect.y, name, look.accent, rect)
-    next = text(frame, next + 1, rect.y, size, look.dim, rect)
-    text(frame, next + 1, rect.y, "×", look.dim, rect)
+    text(frame, next, rect.y, "× ", look.raisedDim, rect)
+    if (file.image) {
+      hit(app, x, rect.y, columns, 1, () => app.openImage(file.name, file.bytes))
+    }
     const index = at
-    hit(app, x, rect.y, wide - 2, 1, () => app.detach(index))
+    hit(app, next, rect.y, 1, 1, () => app.detach(index))
     x += wide
   }
   if (app.reading > 0) {
@@ -1414,7 +1478,9 @@ const KEYS: [string, string][] = [
   ["←", "Up a folder; backspace too"],
   ["", "In the sidebar"],
   ["enter", "Open"],
-  ["n  s  p", "New thread, settle, pin"],
+  ["n  s  z  p", "New thread, settle, snooze, pin"],
+  ["right click", "What else can be done with a thread"],
+  ["drag", "The divider, to make it wider or hide it; two clicks put it back"],
   ["", ""],
   ["ctrl+c ctrl+c", "Quit; agents keep working on the server"],
 ]

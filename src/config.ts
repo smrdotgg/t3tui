@@ -15,6 +15,9 @@ export interface Server {
   route: string
 }
 
+/** The columns of the sidebar until a person drags its divider. */
+export const SIDEBAR = 34
+
 export interface Config {
   servers: Server[]
   /** The id of the server used last. */
@@ -22,6 +25,8 @@ export interface Config {
   /** The model picked last, for new threads: a T3 `ModelSelection`. */
   model: Obj | null
   sidebar: boolean
+  /** How wide it is, with its divider. */
+  sidebarColumns: number
   /** Whether the panel at the right shows, where there is room for it. */
   aside: boolean
   /** Whether the agent's steps between two messages are one row. */
@@ -77,6 +82,7 @@ export function loadConfig(): Config {
     last: str(raw, "last"),
     model: isObj(model) ? model : null,
     sidebar: get(raw, "sidebar") !== false,
+    sidebarColumns: num(raw, "sidebarColumns") || SIDEBAR,
     aside: get(raw, "aside") !== false,
     fold: get(raw, "fold") !== false,
     editor: str(raw, "editor"),

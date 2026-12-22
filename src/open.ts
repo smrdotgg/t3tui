@@ -121,7 +121,12 @@ export function opener(url: string): { command: string; args: string[] } {
     : { command: "xdg-open", args: [url] }
 }
 
-/** Opens a link on this machine. False when nothing here can. */
+/** A file on this machine, as what opens it knows it: Windows opens those of WSL, by a path of its own. */
+export function openable(path: string): string {
+  return inWsl() ? `\\\\wsl.localhost\\${process.env.WSL_DISTRO_NAME ?? ""}${path.replaceAll("/", "\\")}` : path
+}
+
+/** Opens a link or a file on this machine. False when nothing here can. */
 export function openUrl(url: string): Promise<boolean> {
   if (!hasScreen()) {
     return Promise.resolve(false)

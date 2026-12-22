@@ -36,7 +36,7 @@ test("a waiting thread says so in the sidebar, stays with the working ones, and 
   t.patch("b", ended({ pendingBackgroundTasks: [agent, { ...agent, taskId: "y" }] }))
   mock.timers.tick(10_000)
   assert.match(t.text(), /Working 1/)
-  assert.match(t.text(), /shop · Waiting for 2 agents/)
+  assert.match(t.text(), / {3}Waiting for 2 agents/)
   assert.equal(bells(t), 0)
   // The agents end, the thread goes on, and ends for good.
   t.patch("b", { status: "running", pendingBackgroundTasks: [] })

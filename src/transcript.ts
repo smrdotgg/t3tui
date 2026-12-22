@@ -20,8 +20,8 @@ export interface Row {
   thread: string
   /** The columns before its text, which are not part of what it says, or -1 where nothing is. */
   lead: number
-  /** The image it names, whose colors are yet to be read. */
-  image?: string
+  /** The image it names, over these columns, and whether its colors are yet to be read. */
+  image?: { id: string; name: string; from: number; columns: number; unread: boolean }
 }
 
 export interface Block {
@@ -470,14 +470,15 @@ export class Transcript {
       const name = str(attachment, "name") || str(attachment, "type") || "file"
       const id = str(attachment, "type") === "image" ? str(attachment, "id") : ""
       const swatches = this.swatches.get(id) ?? []
-      if (swatches.length > 0) {
-        add([{ text: "┃ ", style: bar }, ...boxes(look, swatches, look.raised >= 0), { text: ` ${clean(name)}`, style: look.raisedDim }]).lead = 3 + swatches.length
+      if (id === "") {
+        add([{ text: "┃ ", style: bar }, { text: `+ ${clean(name)}`, style: look.raisedDim }])
         continue
       }
-      const line = add([{ text: "┃ ", style: bar }, { text: `+ ${clean(name)}`, style: look.raisedDim }])
-      if (id !== "" && !this.swatches.has(id)) {
-        line.image = id
-      }
+      // The background of the window shows through, as a pill in the message.
+      const said = cut(clean(name), this.width - 12)
+      const line = add([{ text: "┃ ", style: bar }, { text: " ", style: look.plain }, ...boxes(look, swatches), { text: `${swatches.length > 0 ? " " : ""}${said} `, style: look.plain }])
+      line.lead = swatches.length > 0 ? 4 + swatches.length : 3
+      line.image = { id, name, from: 2, columns: line.lead + widthOf(said) - 1, unread: !this.swatches.has(id) }
     }
     if (this.bars && (from === "user" || from === "")) {
       rows.push(row([], "", -1))
@@ -847,9 +848,21 @@ export class Transcript {
   }
 }
 
+/** A color as it is, or a step away from a background it would not show on. */
+function visible(color: number, back: string): number {
+  const under = Number.parseInt(back.slice(1), 16)
+  if (Number.isNaN(under) || [16, 8, 0].some((shift) => Math.abs(((color >> shift) & 255) - ((under >> shift) & 255)) > 24)) {
+    return color
+  }
+  const dark = ((under >> 8) & 255) < 128
+  return [16, 8, 0].reduce((out, shift) => out | (Math.max(0, Math.min(255, ((under >> shift) & 255) + (dark ? 32 : -32))) << shift), 0)
+}
+
 /** An image as a row of boxes in its colors. */
 export function boxes(look: Look, swatches: number[], raised = false): Line {
-  return swatches.map((color) => {
+  const back = raised ? String(look.frame.tint?.bg ?? "") : (look.frame.background ?? "")
+  return swatches.map((own) => {
+    const color = visible(own, back)
     const fg: `#${string}` = `#${color.toString(16).padStart(6, "0")}`
     return { text: "■", style: look.frame.styles.style({ ...(raised ? (look.frame.tint ?? {}) : {}), fg }) }
   })

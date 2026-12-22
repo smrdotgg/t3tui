@@ -7,14 +7,14 @@ interface StageProps extends RootProps {
   pointed: (key: Key, frame: Frame) => boolean
 }
 
-function createStage() {
+function createStage(name: string, restoreFocus: boolean) {
   return definePrimitive({
-    name: "stage",
+    name,
     state: (_context: PrimitiveContext<StageProps>) => ({}),
     api: () => ({}),
     slots: (slot, Root) => {
       const Layer = slot("layer", {
-        trap: true,
+        trap: { modal: true, restoreFocus },
         keysFirst: (key, layer) => layer.props.first(key),
         mouse: (key, layer) => layer.props.pointed(key, layer.frame),
         draw: () => {},
@@ -28,4 +28,10 @@ function createStage() {
  * A layer that hears each key before the field inside it, so the app's shortcuts win over the
  * field's own editing keys. A second one drawn inside the first takes the focus while it is there.
  */
-export const Stage = createStage()
+export const Stage = createStage("stage", true)
+
+/**
+ * The layer of a menu. The focus stays where it was under it, so there is none to give back: that
+ * would take it from a list the menu opens.
+ */
+export const MenuStage = createStage("menu-stage", false)

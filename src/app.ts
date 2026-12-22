@@ -3,23 +3,28 @@ import { capturePointer, type Frame, type Key, matchesShortcut, type Mouse, widt
 import { messageOf, pair } from "./api.ts"
 import { Aside, type AsideRow } from "./aside.ts"
 import { above, Browser, inside, rooted, type Row, trimmed } from "./browse.ts"
-import { type Attached, type Clip, pastedImages, readClipboard } from "./clipboard.ts"
-import { type Config, rememberServer, saveConfig, type Server } from "./config.ts"
+import { type Attached, type Clip, pastedImages, readClipboard, shelve } from "./clipboard.ts"
+import { type Config, SIDEBAR, rememberServer, saveConfig, type Server } from "./config.ts"
 import { type Diff, readDiff } from "./diff.ts"
 import { Editor } from "./editor.ts"
 import { baseName, clean, plural, score, shortPath } from "./format.ts"
 import { bool, get, isObj, list, type Obj, obj, str } from "./json.ts"
 import { parsePairing } from "./link.ts"
 import { Notices } from "./notice.ts"
-import { editorName, openUrl } from "./open.ts"
+import { editorName, openable, openUrl } from "./open.ts"
 import { ends, partOf, type Pick, plainOf, seamsOf, type Spot, spotAt, wordAt } from "./pick.ts"
 import { isLoopback, pairOverSsh, pairThroughTunnel } from "./remote.ts"
 import { Session, type SessionEvents } from "./session.ts"
 import type { Item, Model, Provider, Queued, ThreadModel, ThreadRow } from "./store.ts"
+import { type Snooze, snoozes } from "./snooze.ts"
 import { swatchesOf } from "./swatch.ts"
 import { Terminal } from "./terminal.ts"
 import { type Block, blockAt, mention, type Shown, Transcript, turnFold } from "./transcript.ts"
 import { PERIODS, Usage } from "./usage.ts"
+
+/** The least columns of the sidebar, and how near the edge its divider hides it. */
+export const NARROWEST = 24
+const HIDES = 12
 
 export interface Choice {
   label: string
@@ -31,6 +36,12 @@ export interface Choice {
   /** Listed last, whatever was typed. */
   stays?: boolean
   run: () => void
+}
+
+/** Whose a model is: the provider's, and the service behind it where the name does not say both. */
+function sourceOf(provider: Provider, model: Model): string {
+  const both = model.from.toLowerCase().startsWith(provider.name.toLowerCase())
+  return model.from === "" ? provider.name : both ? model.from : `${provider.name} · ${model.from}`
 }
 
 /** A list to filter and pick from, or one line of text to give when it has no choices. */
@@ -102,6 +113,8 @@ export interface Hit {
   text: boolean
   /** The address it opens, or "". */
   link: string
+  /** The group of a larger place it lies on, which stays lit with it. */
+  within: string
 }
 
 /** Something to do with a message: a word for the bar below it, and a line for the menu. */
@@ -896,7 +909,13 @@ export class App {
   }
 
   modelLabel(): string {
-    return this.model()?.name || str(this.selection(), "model") || "No model"
+    const model = this.model()
+    if (model === null) {
+      return str(this.selection(), "model") || "No model"
+    }
+    // Two services of one provider can have the same model.
+    const twin = this.provider(str(this.selection(), "instanceId"))?.models.some((other) => other !== model && other.name === model.name)
+    return twin && model.from !== "" ? `${model.name} (${model.from})` : model.name
   }
 
   /** What one of the model's options is set to: a choice's id, or a boolean. */
@@ -1632,6 +1651,7 @@ export class App {
         this.command("Copy your last message", "", () => this.copyPrompt()),
         this.command("Rename thread", "", () => this.rename()),
         this.command(row?.section(Date.now()) === "settled" ? "Unsettle thread" : "Settle thread", "ctrl+s", () => this.toggleSettled(thread.id)),
+        this.command(row?.section(Date.now()) === "snoozed" ? "Wake thread" : "Snooze thread…", "", () => this.pickSnooze(thread.id)),
         this.command(str(row?.raw, "pinnedAt") === "" ? "Pin thread" : "Unpin thread", "", () => this.togglePinned(thread.id)),
         this.command("Archive thread", "", () => this.archive(thread.id)),
       )
@@ -1669,7 +1689,7 @@ export class App {
           const current = provider.id === str(selection, "instanceId") && model.slug === str(selection, "model")
           out.push({
             label: model.name,
-            detail: provider.name,
+            detail: sourceOf(provider, model),
             end: "",
             current,
             run: () => {
@@ -1921,14 +1941,14 @@ export class App {
     }
   }
 
-  rename(): void {
-    const thread = this.thread
-    if (thread === null) {
+  rename(id = this.thread?.id ?? ""): void {
+    if (id === "") {
       return
     }
-    this.openPicker("Rename thread", this.threadTitle(), () => [], (title) => {
+    const title = id === this.thread?.id ? this.threadTitle() : clean(this.titleOf(id))
+    this.openPicker("Rename thread", title, () => [], (next) => {
       if (this.session !== null) {
-        this.report(this.session.command("thread.metadata.update", thread.id, { title }))
+        this.report(this.session.command("thread.metadata.update", id, { title: next }))
       }
     })
   }
@@ -1943,22 +1963,97 @@ export class App {
       this.report(session.command("thread.unsettle", id, { reason: "user" }))
       return
     }
-    // Move on to the next thread, as the list will.
+    this.moveOn(row, session.command("thread.settle", id), "Settled.")
+  }
+
+  /** Moves on from a thread that leaves the list, to the next one there. */
+  private moveOn(row: ThreadRow, done: Promise<unknown>, said: string): void {
     const rows = this.ordered()
-    const at = rows.findIndex((item) => item.id === id)
+    const at = rows.findIndex((item) => item.id === row.id)
     const next = rows[at + 1] ?? rows[at - 1]
     this.report(
-      session.command("thread.settle", id).then(() => {
-        if (this.thread?.id === id) {
+      done.then(() => {
+        if (this.thread?.id === row.id) {
           if (next) {
             this.openThread(next.id)
           } else {
             this.newThread(row.projectId)
           }
         }
-        this.say("Settled.")
+        this.say(said)
       }),
     )
+  }
+
+  /** Puts a thread off until a time. It comes back by itself, or when something happens in it. */
+  private snooze(id: string, to: Snooze): void {
+    const row = this.session?.shell.threads.get(id)
+    if (row && this.session !== null) {
+      const when = to.detail === "" ? "until you wake it" : `until ${to.label.startsWith("In ") ? to.detail : `${to.label.toLowerCase()} ${to.detail}`}`
+      this.moveOn(row, this.session.command("thread.snooze", id, { snoozedUntil: new Date(to.until).toISOString() }), `Snoozed ${when}.`)
+    }
+  }
+
+  wake(id: string): void {
+    if (this.session !== null) {
+      this.report(this.session.command("thread.unsnooze", id, { reason: "user" }))
+    }
+  }
+
+  /** Asks how long to put a thread off for, or takes it back. */
+  pickSnooze(id: string): void {
+    const row = this.session?.shell.threads.get(id)
+    if (!row) {
+      return
+    }
+    if (row.section(Date.now()) === "snoozed") {
+      this.wake(id)
+    } else if (!row.canSnooze()) {
+      this.say("Answer its request first.")
+    } else {
+      this.openPicker("Snooze", "Until when", () =>
+        snoozes(this.session?.settings, new Date()).map((to) => ({ label: to.label, detail: to.detail, end: "", current: false, run: () => this.snooze(id, to) })),
+      )
+    }
+  }
+
+  // The menu of a thread in the sidebar
+
+  menuSnooze(id: string, x: number, y: number): void {
+    const actions = snoozes(this.session?.settings, new Date()).map((to) => ({ short: "", label: to.label, key: to.detail, run: () => this.snooze(id, to) }))
+    this.menu = { x, y, at: -1, actions }
+  }
+
+  private threadMenu(id: string, x: number, y: number): void {
+    const row = this.session?.shell.threads.get(id)
+    if (!row) {
+      return
+    }
+    const actions: Action[] = []
+    const add = (label: string, run: () => void) => actions.push({ short: "", label, key: "", run })
+    const section = row.section(Date.now())
+    if (id !== this.thread?.id) {
+      add("Open", () => this.openThread(id))
+    }
+    add(section === "settled" ? "Unsettle" : "Settle", () => this.toggleSettled(id))
+    if (section === "snoozed") {
+      add("Wake", () => this.wake(id))
+    } else if (section !== "settled" && row.canSnooze()) {
+      add("Snooze…", () => this.menuSnooze(id, x, y))
+    }
+    add(str(row.raw, "pinnedAt") === "" ? "Pin" : "Unpin", () => this.togglePinned(id))
+    // The one on screen would be read again at once.
+    if (id !== this.thread?.id && row.attention() === "idle" && str(row.raw, "latestRunCompletedAt") !== "") {
+      add("Mark unread", () => {
+        if (this.session !== null) {
+          this.report(this.session.command("thread.mark-unread", id))
+        }
+      })
+    }
+    add("Rename…", () => this.rename(id))
+    add(`New thread in ${this.projectName(row.projectId)}`, () => this.newThread(row.projectId))
+    add("Archive", () => this.archive(id))
+    this.menu = { x, y, at: -1, actions }
   }
 
   togglePinned(id: string): void {
@@ -2071,6 +2166,12 @@ export class App {
   /** Opens the menu for what is at a cell of the transcript. */
   private openMenu(x: number, y: number): boolean {
     this.menu = null
+    const tile = this.hitAt(x, y)
+    const side = [tile?.group ?? "", tile?.within ?? ""].find((group) => group.startsWith("side:"))
+    if (side !== undefined) {
+      this.threadMenu(side.slice(5), x, y)
+      return true
+    }
     const layout = this.layout
     if (!this.transcriptShown || x < layout.x || x >= layout.x + layout.columns || y < layout.y || y >= layout.y + layout.rows) {
       return false
@@ -2091,7 +2192,10 @@ export class App {
         })
       }
     }
-    const link = this.hitAt(x, y)?.link ?? ""
+    if (tile?.group.startsWith("image:")) {
+      actions.push({ short: "", label: "Open image", key: "", run: tile.run })
+    }
+    const link = tile?.link ?? ""
     if (link !== "") {
       actions.push(
         { short: "", label: "Open link", key: "", run: () => this.aside.visit(link) },
@@ -2440,6 +2544,46 @@ export class App {
       }
     }
     return false
+  }
+
+  /** Opens an image in what this machine shows images with. */
+  openImage(name: string, bytes: Buffer): void {
+    let path = ""
+    try {
+      path = shelve(name, bytes)
+    } catch (error) {
+      this.say(`Could not open the image: ${messageOf(error)}`, true)
+      return
+    }
+    this.open(openable(path)).then(
+      (opened) => {
+        if (!opened) {
+          this.say(`There is no screen here to show it on. It is at ${path}`, true)
+          this.deps.redraw()
+        }
+      },
+      () => {},
+    )
+  }
+
+  /** Opens an image that was sent. */
+  openSent(id: string, name: string): void {
+    const session = this.session
+    if (session === null) {
+      return
+    }
+    this.say("Opening the image.")
+    session.image(id).then(
+      (bytes) => {
+        this.toast = null
+        this.openImage(name, bytes)
+        this.deps.redraw()
+      },
+      (error: unknown) => {
+        this.say(`Could not open the image: ${messageOf(error)}`, true)
+        this.deps.redraw()
+      },
+    )
   }
 
   /** Asks for the colors of an image in the thread. */
@@ -2956,6 +3100,8 @@ export class App {
       move(at + 1)
     } else if (matchesShortcut(key, "p")) {
       this.togglePinned(this.sidebarAt)
+    } else if (matchesShortcut(key, "z")) {
+      this.pickSnooze(this.sidebarAt)
     }
     return true
   }
@@ -3128,14 +3274,59 @@ export class App {
     return false
   }
 
-  private pointing = false
+  private pointing = "default"
 
-  /** Has the mouse look like a hand, in the terminals that can. The rest ignore it. */
-  point(on: boolean): void {
-    if (on !== this.pointing && process.env.TERM !== "linux") {
-      this.pointing = on
-      this.deps.terminal(`\x1b]22;${on ? "pointer" : "default"}\x1b\\`)
+  /** Has the mouse look like a hand, or as what it is over moves, in the terminals that can. The rest ignore it. */
+  point(shape: "default" | "pointer" | "ew-resize"): void {
+    if (shape !== this.pointing && process.env.TERM !== "linux") {
+      this.pointing = shape
+      this.deps.terminal(`\x1b]22;${shape}\x1b\\`)
     }
+  }
+
+  // The divider at the sidebar
+
+  /** Set while it is dragged. */
+  resizing = false
+  private resized = 0
+
+  /** Moves the divider with the mouse, and hides the sidebar when it is dragged to the edge. */
+  private beginResize(frame: Frame): void {
+    const { config } = this
+    const before = config.sidebarColumns
+    const now = Date.now()
+    if (now - this.resized < 400) {
+      // Two clicks put it back.
+      this.resized = 0
+      config.sidebarColumns = SIDEBAR
+      saveConfig(config)
+      return
+    }
+    this.resized = now
+    this.resizing = true
+    const done = () => {
+      this.resizing = false
+      if (!config.sidebar) {
+        config.sidebarColumns = before
+      }
+      if (!config.sidebar || config.sidebarColumns !== before) {
+        saveConfig(config)
+      }
+    }
+    capturePointer(
+      frame,
+      (next) => {
+        if (next.mouse?.action === "drag") {
+          this.resized = 0
+          config.sidebar = next.mouse.x >= HIDES
+          config.sidebarColumns = Math.max(NARROWEST, Math.min(this.sidebarMost, next.mouse.x + 1))
+        } else if (next.mouse?.action === "release") {
+          done()
+        }
+        return true
+      },
+      { button: "left", onCancel: done },
+    )
   }
 
   /** The place on top at a cell. */
@@ -3167,6 +3358,10 @@ export class App {
     }
     if (mouse.action === "press" && mouse.button === "left") {
       const hit = this.hitAt(mouse.x, mouse.y)
+      if (hit?.group === "divider") {
+        this.beginResize(frame)
+        return true
+      }
       const { x, y, columns, rows } = this.layout
       const inside = this.transcriptShown && mouse.x >= x && mouse.x < x + columns && mouse.y >= y && mouse.y < y + rows
       if (inside && (hit === null || hit.text)) {
@@ -3214,6 +3409,8 @@ export class App {
   }
 
   sidebarColumns = 0
+  /** The most columns there is room for. */
+  sidebarMost = 80
   /** Set while the wheel, not the selection, decides what the sidebar shows. */
   sidebarHeld = false
 

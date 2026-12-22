@@ -5,7 +5,8 @@ import { join } from "node:path"
 import { test } from "node:test"
 import { deflateSync } from "node:zlib"
 import { swatchesOf } from "../src/swatch.ts"
-import { item, snapshot, start, tick } from "./demo.ts"
+import { get, str } from "../src/json.ts"
+import { item, mouse, snapshot, start, tick } from "./demo.ts"
 
 process.env.T3TUI_HOME = mkdtempSync(join(tmpdir(), "t3tui-swatch-"))
 
@@ -89,6 +90,7 @@ test("a broken image, or one of another kind, does no harm", async () => {
 
 test("an image has its colors before its name, in the composer and once it is sent", async () => {
   const t = start(110, 32, { colors: "truecolor" })
+  t.screen.input("\x1b]11;rgb:16/17/1b\x1b\\")
   const colorsAt = (value: string) => {
     const place = t.screen.find(value)
     assert.ok(place, t.text())
@@ -100,6 +102,19 @@ test("an image has its colors before its name, in the composer and once it is se
   t.screen.settle()
   assert.match(t.text(), /■■■■■ image\.png \d+ KB × +notes\.txt/)
   const seen = colorsAt("image.png")
+  // One pill, and a × that lights up by itself.
+  const pill = t.screen.find("image.png") ?? { x: 0, y: 0 }
+  const cross = t.screen.find("×") ?? { x: 0, y: 0 }
+  const backs = () => [pill.x - 7, pill.x - 3, pill.x, cross.x - 1, cross.x].map((x) => t.screen.cell(x, pill.y).bg)
+  const [rest] = backs()
+  assert.notEqual(rest, undefined)
+  assert.equal(new Set(backs()).size, 1)
+  mouse(t, 35, cross.x, cross.y)
+  t.screen.settle()
+  assert.deepEqual(backs().map((back) => back === rest), [true, true, true, true, false])
+  mouse(t, 35, pill.x, pill.y)
+  t.screen.settle()
+  assert.deepEqual(backs().map((back) => back === rest), [false, false, false, false, true])
   assert.equal(new Set(seen).size, 5)
   assert.match(seen.join(), /#f07178/)
   t.session.answers.set("attachments.createUploadUrl", { attachmentId: "a-1", relativeUrl: "/up" })
@@ -114,8 +129,12 @@ test("an image has its colors before its name, in the composer and once it is se
   t.screen.settle()
   assert.match(t.text(), /■■■■■ other\.png/)
   assert.match(t.text(), /\+ notes\.txt/)
+  assert.doesNotMatch(t.text(), /mine\.png.*×/)
+  t.screen.click((t.screen.find("mine.png") ?? pill).x, (t.screen.find("mine.png") ?? pill).y)
+  await tick(20)
+  assert.match(t.log.opened[0] ?? "", /-mine\.png$/)
   assert.match(colorsAt("other.png").join(), /#a5d06a/)
-  assert.deepEqual(t.session.calls.filter((call) => call.tag === "assets.createUrl").map((call) => call.payload), [{ resource: { _tag: "attachment", attachmentId: "a-2" } }])
+  assert.deepEqual(t.session.calls.filter((call) => call.tag === "assets.createUrl").map((call) => str(get(call.payload, "resource"), "attachmentId")), ["a-2", "a-1"])
 })
 
 test("an image that cannot be fetched keeps its plain name, and is not asked for again", async () => {
@@ -128,6 +147,6 @@ test("an image that cannot be fetched keeps its plain name, and is not asked for
     t.screen.frame.redraw()
     t.screen.settle()
   }
-  assert.match(t.text(), /\+ other\.png/)
+  assert.match(t.text(), /┃ {2}other\.png/)
   assert.equal(t.session.calls.filter((call) => call.tag === "assets.createUrl").length, 1)
 })

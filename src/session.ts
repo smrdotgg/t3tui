@@ -448,11 +448,17 @@ export class Session {
   /** Reads the colors of an image that was sent, once. */
   async readSwatches(id: string): Promise<void> {
     this.swatches.set(id, [])
+    this.swatches.set(id, await swatchesOf(await this.image(id)))
+  }
+
+  /** The bytes of an image that was sent. */
+  async image(id: string): Promise<Buffer> {
     const slot = await this.call("assets.createUrl", { resource: { _tag: "attachment", attachmentId: id } })
     const path = str(slot, "relativeUrl")
-    if (path !== "") {
-      this.swatches.set(id, await swatchesOf(await this.fetched(path)))
+    if (path === "") {
+      throw new Error("The server does not have it.")
     }
+    return await this.fetched(path)
   }
 
   protected fetched(path: string): Promise<Buffer> {

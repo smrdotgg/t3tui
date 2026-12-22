@@ -4,14 +4,14 @@ import type { Tone } from "./aside.ts"
 import { type Look, SPIN_MS, SPINNER } from "./look.ts"
 
 /** Makes a place press something. Places of one `group` light up together under the mouse. `text` is on what a drag chooses. */
-export function hit(app: App, x: number, y: number, columns: number, rows: number, run: () => void, group = "", on: { text?: boolean; link?: string } = {}): void {
-  const place: Hit = { x, y, columns, rows, run, group, shows: true, text: on.text === true, link: on.link ?? "" }
+export function hit(app: App, x: number, y: number, columns: number, rows: number, run: () => void, group = "", on: { text?: boolean; link?: string; within?: string } = {}): void {
+  const place: Hit = { x, y, columns, rows, run, group, shows: true, text: on.text === true, link: on.link ?? "", within: on.within ?? "" }
   app.hits.push(place)
 }
 
 /** Takes the presses on what is not a button: the inside of a box, or what is behind one. */
 export function cover(app: App, x: number, y: number, columns: number, rows: number, run: () => void): void {
-  const place: Hit = { x, y, columns, rows, run, group: "", shows: false, text: false, link: "" }
+  const place: Hit = { x, y, columns, rows, run, group: "", shows: false, text: false, link: "", within: "" }
   app.hits.push(place)
 }
 
@@ -39,7 +39,7 @@ const colorOf = (value: number): "default" | number | `#${string}` =>
 export function drawOver(app: App, frame: Frame): void {
   const { x, y } = frame.pointer
   app.over = app.focused ? app.overAt(x, y) : ""
-  app.point(app.over !== "")
+  app.point(app.over === "divider" || app.resizing ? "ew-resize" : app.over === "" ? "default" : "pointer")
   if (app.over === "") {
     return
   }
@@ -49,7 +49,7 @@ export function drawOver(app: App, frame: Frame): void {
   const under = app.hitAt(x, y)
   const lit = new Map<number, number>()
   for (const place of app.hits) {
-    if (place !== under && (place.group === "" || place.group !== app.over)) {
+    if (place !== under && (place.group === "" || (place.group !== app.over && place.group !== under?.within))) {
       continue
     }
     for (let row = Math.max(0, place.y); row < Math.min(cells.rows, place.y + place.rows); row++) {

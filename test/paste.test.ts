@@ -1,9 +1,9 @@
 import assert from "node:assert/strict"
-import { mkdtempSync, writeFileSync } from "node:fs"
+import { existsSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
-import { imageType, localPath, pastedImages, readClip } from "../src/clipboard.ts"
+import { clearShelf, imageType, localPath, pastedImages, readClip } from "../src/clipboard.ts"
 import { list, str } from "../src/json.ts"
 import { at, mouse, snapshot, start, threadRow, tick } from "./demo.ts"
 
@@ -25,7 +25,7 @@ test("an empty paste, as Windows Terminal sends for an image, attaches the clipb
   t.screen.press("ctrl+v")
   await tick()
   t.screen.settle()
-  assert.match(t.text(), /image\.png 1 KB × +(■■■■■ )?image-2\.png 1 KB ×/)
+  assert.match(t.text(), / image\.png 1 KB × +(■■■■■ )?image-2\.png 1 KB ×/)
   t.screen.press("enter")
   await tick()
   await tick()
@@ -67,8 +67,24 @@ test("a click takes a file out, and each thread keeps its own", async () => {
   assert.doesNotMatch(t.text(), /image\.png/)
   t.app.openThread("a")
   t.screen.settle()
+  // On the image itself it opens, from a file only this person can read.
   const place = t.screen.find("image.png")
   t.screen.click(place?.x ?? 0, place?.y ?? 0)
+  await tick()
+  assert.match(t.text(), /image\.png/)
+  assert.equal(t.log.opened.length, 1)
+  const path = t.log.opened[0] ?? ""
+  assert.match(path, /t3tui-\w+[\\/][0-9a-f]{8}-image\.png$/)
+  assert.ok(readFileSync(path).equals(PNG))
+  if (process.platform !== "win32") {
+    assert.equal(statSync(path).mode & 0o777, 0o600)
+  }
+  t.screen.click(place?.x ?? 0, place?.y ?? 0)
+  assert.deepEqual(t.log.opened, [path, path])
+  clearShelf()
+  assert.equal(existsSync(path), false)
+  const cross = t.screen.find("×")
+  t.screen.click(cross?.x ?? 0, cross?.y ?? 0)
   assert.doesNotMatch(t.text(), /image\.png/)
 })
 

@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process"
-import { existsSync, readFileSync, statSync } from "node:fs"
-import { homedir } from "node:os"
+import { createHash } from "node:crypto"
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
+import { homedir, tmpdir } from "node:os"
 import { basename, join } from "node:path"
 
 /** A file to send with a message. */
@@ -40,6 +41,43 @@ export function imageType(bytes: Buffer): string {
     return "image/gif"
   }
   return head.startsWith("RIFF") && head.slice(8) === "WEBP" ? "image/webp" : ""
+}
+
+const ENDINGS: { [mime: string]: string } = { "image/png": ".png", "image/jpeg": ".jpg", "image/gif": ".gif", "image/webp": ".webp" }
+let shelf = ""
+
+/**
+ * Puts an image where another program can open it, and returns its path. It is named for what it
+ * is, whatever it was called, so that nothing but a viewer is asked to open it.
+ */
+export function shelve(name: string, bytes: Buffer): string {
+  const ending = ENDINGS[imageType(bytes)] ?? ""
+  if (ending === "") {
+    throw new Error("It is not an image.")
+  }
+  if (shelf === "") {
+    // Only this person can look in it.
+    shelf = mkdtempSync(join(tmpdir(), "t3tui-"))
+  }
+  const plain = name.replace(/\.\w+$/, "").replace(/[^\w-]+/g, "-").slice(0, 60) || "image"
+  // The same image has one place, however often it is opened.
+  const path = join(shelf, `${createHash("sha256").update(bytes).digest("hex").slice(0, 8)}-${plain}${ending}`)
+  if (!existsSync(path)) {
+    writeFileSync(path, bytes, { mode: 0o600 })
+  }
+  return path
+}
+
+/** Takes away the images that were opened. */
+export function clearShelf(): void {
+  if (shelf !== "") {
+    try {
+      rmSync(shelf, { recursive: true, force: true })
+    } catch {
+      // A viewer can hold on to one.
+    }
+    shelf = ""
+  }
 }
 
 export function sizeOf(bytes: number): string {

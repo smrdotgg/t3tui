@@ -11,6 +11,8 @@ export interface Project {
 export interface Model {
   slug: string
   name: string
+  /** The service behind it, for a provider that has several, such as OpenCode Go. */
+  from: string
   isDefault: boolean
   /** The model's options, such as its reasoning effort: T3 option descriptors. */
   options: unknown[]
@@ -204,6 +206,11 @@ export class ThreadRow {
       return "working"
     }
     return this.lingers(now) ? "working" : "active"
+  }
+
+  /** Not while someone is needed: it would come back at once. */
+  canSnooze(): boolean {
+    return this.attention() !== "approval"
   }
 
   /** Whether it stopped working only just now, with nothing for a person to answer. */
@@ -444,6 +451,7 @@ export function readProviders(raw: unknown[]): Provider[] {
       models.push({
         slug: str(model, "slug"),
         name: str(model, "name") || str(model, "slug"),
+        from: str(model, "subProvider"),
         isDefault: bool(model, "isDefault"),
         options: list(obj(model, "capabilities"), "optionDescriptors"),
       })

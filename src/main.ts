@@ -4,6 +4,7 @@ import { dirname } from "node:path"
 import { colorDepthOf, type Frame, runApp } from "tui"
 import { ApiError, messageOf, pair } from "./api.ts"
 import { App } from "./app.ts"
+import { clearShelf } from "./clipboard.ts"
 import { type Config, configDir, findServer, loadConfig, rememberServer, saveConfig, type Server } from "./config.ts"
 import { own } from "./console.ts"
 import { oneLine } from "./format.ts"
@@ -140,7 +141,8 @@ function open(config: Config, server: Server | null, mouse: boolean): void {
           stopping = true
           app.session?.stop()
           app.aside.stop()
-          app.point(false)
+          app.point("default")
+          clearShelf()
           process.stdout.write("\x1b]0;\x07")
           running.exit(0)
         }
