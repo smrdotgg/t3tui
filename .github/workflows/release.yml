@@ -20,7 +20,7 @@ jobs:
       - run: |
           node scripts/window.mjs windows window/windows
           node scripts/window.mjs macos window/macos
-          lipo -archs window/macos/*/alacritty
+          lipo -info window/macos/*/alacritty
           find window -type f -exec ls -l {} +
       - uses: actions/upload-artifact@v7
         with:
