@@ -43,19 +43,20 @@ test("a title has its whole row, and its age is on the next one", () => {
   assert.match(side(t, y + 1), /^ {3}shop · main +1h $/)
 })
 
-test("the mouse on a thread brings its buttons, which say what they do", async () => {
+test("the mouse on a thread brings its buttons, and changes nothing else", async () => {
   const t = start(110, 32, { threads: threads() })
   const [x, y] = find(t, TITLE)
   move(t, x, y)
   assert.match(side(t, y), /^ {3}A title of many .*… {1,2}zz {2}✓ $/)
-  assert.match(side(t, y + 1), / 1h $/)
+  const below = side(t, y + 1)
+  assert.match(below, / 1h $/)
   assert.doesNotMatch(side(t, y - 3), /✓/)
   const [snooze] = find(t, "zz")
   const [settle] = find(t, "✓")
   move(t, snooze, y)
-  assert.match(side(t, y + 1), / Snooze $/)
+  assert.equal(side(t, y + 1), below)
   move(t, settle, y)
-  assert.match(side(t, y + 1), / Settle $/)
+  assert.equal(side(t, y + 1), below)
   // From the row below it, too.
   move(t, x, y + 1)
   assert.match(side(t, y), /✓/)

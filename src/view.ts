@@ -395,9 +395,6 @@ function drawSideRow(
   const attention = row.attention()
   const right = x + width - 1
   const within = `side:${row.id}`
-  // Two buttons, named below them while the mouse is on one.
-  const settles = right - 2
-  const snoozes = right - 6
   if (line.kind === "detail") {
     const project = app.projectName(row.projectId)
     const branch = str(row.raw, "branch")
@@ -413,8 +410,7 @@ function drawSideRow(
             : attention === "failed"
               ? "Failed"
               : ""
-    const named = overY !== y - 1 || overX < snoozes ? "" : overX >= settles ? "Settle" : row.canSnooze() ? "Snooze" : ""
-    const end = rightText(frame, right, y, named === "" ? ago(row.activity(), now) : named, dim)
+    const end = rightText(frame, right, y, ago(row.activity(), now), dim)
     const room = end - x - 4
     const both = clean(state !== "" ? `${project} · ${state}` : branch === "" ? project : `${project} · ${branch}`)
     // What a thread waits for matters more than where it is.
@@ -441,11 +437,12 @@ function drawSideRow(
       end = rightText(frame, right, y, snoozed > now ? wakesIn(snoozed, now) : ago(row.activity(), now), dim)
     }
   } else if (overX >= 0) {
-    end = settles
-    button(settles, " ✓ ", () => app.toggleSettled(row.id))
+    end = right - 2
+    button(end, " ✓ ", () => app.toggleSettled(row.id))
     if (row.canSnooze()) {
-      end = snoozes
-      button(snoozes, " zz ", () => app.menuSnooze(row.id, snoozes, y))
+      const at = right - 6
+      end = at
+      button(at, " zz ", () => app.menuSnooze(row.id, at, y))
     }
   }
   const strong = attention !== "idle" && plain === look.plain ? look.bold : plain
