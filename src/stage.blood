@@ -363,7 +363,7 @@ priv fn Stage.run(mut s: Stage, desk: net.Desk, shop: worker.Shop)
             if move answer is .Some(answer) { s.told(answer) }
             if move event is .Some(event) { hear(mut s.a, event) }
             s.obey(desk, shop)
-            more = s.a.dirty && std.perf.now_ns() - from > PATIENCE
+            more = s.a.dirty && (s.pace.urgent || std.perf.now_ns() - from > PATIENCE)
         }
         if s.end is .Some(_) { break }
         if s.pace.due(s.a.dirty, s.a.animated()) is .Some(at) && at <= std.perf.now_ns() {
@@ -374,6 +374,12 @@ priv fn Stage.run(mut s: Stage, desk: net.Desk, shop: worker.Shop)
     session.stop(mut s.a)
     aside.stop(mut s.a)
     s.obey(desk, shop)
+}
+
+/// Gives the terminal back, while the tasks still end.
+priv fn Stage.leave(mut s: Stage) needs { terminal.HostSys, std.os.Libc, std.os.ExitCleanup } {
+    let _ = s.h.write("\x1b]0;\x07")
+    s.h.suspend()
 }
 
 priv fn connect(desk: net.Desk, shop: worker.Shop, bell: terminal.Waker)
@@ -407,6 +413,32 @@ pub fn open(move start: Start) -> i64
     }
 }
 
+/// Runs the app with its tasks beside it, until all of them have ended.
+priv fn Stage.perform(mut s: Stage, desk: net.Desk, shop: worker.Shop, bell: terminal.Waker, start: Start, program: str) -> End
+    needs {
+        std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, std.sys.Process,
+        std.os.Libc, std.os.ExitCleanup, std.tasks.Tasks, terminal.HostSys, terminal.TermWakeSys, terminal.TermWakeCtlSys, http.Client
+    } {
+    scope {
+        let server = fork { connect(desk, shop, bell) }
+        let work = fork { shop.run(bell) }
+        if start.mouse { shop.ask_tmux() }
+        s.run(desk, shop)
+        let end = std.mem.replace(mut s.end, .None) ?? .Quit
+        // Before all that can take a moment.
+        s.leave()
+        desk.ask(.Quit)
+        shop.stop()
+        if !shop.rest() {
+            // Whatever still waits for something ends with the program.
+            std.sys.Process.exit(finish(end, start, program).to_u8())
+        }
+        server.join_ok()
+        work.join_ok()
+        end
+    }
+}
+
 /// Runs the app and its tasks, and puts away all they had.
 priv fn play(start: Start, program: str, move h: host.Host, move desk: net.Desk) -> End
     needs {
@@ -420,29 +452,9 @@ priv fn play(start: Start, program: str, move h: host.Host, move desk: net.Desk)
     let s = Stage { h, f, a: new_app(start, program), began: std.perf.now_ns(), zone_at: when.now() + when.HOUR, resumed: start.resumed.clone() }
     s.a.columns = s.f.rect.columns
     s.a.rows = s.f.rect.rows
-    let end: End = .Quit
-    scope {
-        let tasks: Vec<std.tasks.Task<(), std.tasks.NoError>> = Vec.new_linear()
-        tasks.push(fork { connect(desk, shop, bell) })
-        tasks.push(fork { shop.keep(bell) })
-        for _ in 0..worker.NEAR { tasks.push(fork { shop.do_near(bell) }) }
-        for _ in 0..worker.FAR { tasks.push(fork { shop.do_far(bell) }) }
-        tasks.push(fork { shop.do_ways(bell) })
-        tasks.push(fork { shop.do_updates(bell) })
-        if start.mouse { shop.ask_tmux() }
-        s.run(desk, shop)
-        let Stage { h: taken, end: how, .. } = move s
-        // Before all that can take a moment.
-        host.Host.close(move taken)
-        end = how ?? .Quit
-        desk.ask(.Quit)
-        shop.stop()
-        if !shop.rest() {
-            // Whatever still waits for something ends with the program.
-            std.sys.Process.exit(finish(end, start, program).to_u8())
-        }
-        for each in move tasks { each.join_ok() }
-    }
+    let end = s.perform(desk, shop, bell, start, program)
+    let Stage { h: taken, .. } = move s
+    host.Host.close(move taken)
     shop.close()
     desk.close()
     end

@@ -64,7 +64,7 @@ fi
 priv fn run(w: socket.Watch, target: str, script: str) -> (str, i64) needs { std.sys.Clock, std.sys.Process } fails { api.Problem } {
     let cmd = std.sys.command("ssh")
     cmd.args = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=15", target.clone(), "sh", "-s"]
-    let how = std.sys.SpawnOptions { stderr: .MergeStdout, ..std.sys.SpawnOptions.piped() }
+    let how = std.sys.SpawnOptions { stderr: .MergeStdout, own_group: false, ..std.sys.SpawnOptions.piped() }
     let child = std.sys.spawn_io(cmd, how) catch { e => fail tunnel.unstarted(e) }
     let out = std.bytes.Bytes.new()
     let until = socket.after(60_000)

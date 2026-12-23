@@ -557,7 +557,8 @@ pub fn App.tick(mut a: App, now: i64) {
         if a.timers[slot].every > 0 {
             a.timers[slot].at = at + a.timers[slot].every
         } else {
-            let _ = a.timers.try_remove(slot)
+            let id = a.timers[slot].id
+            a.timers.retain(|each| each.id != id)
         }
         let go = run.run
         go(mut a, run.with)
@@ -600,7 +601,7 @@ pub fn App.answer(mut a: App, id: i64, move reply: act.Reply) {
     for i in 0..a.waiting.len() {
         if a.waiting[i].id == id {
             let then = a.waiting[i].then.clone()
-            let _ = a.waiting.try_remove(i)
+            a.waiting.retain(|each| each.id != id)
             let run = then.run
             run(mut a, then.with, reply)
             return
