@@ -9,6 +9,10 @@ const FRAME: u64 = 12 * MS
 /// How long events are taken in before a frame that waits is drawn, in ns.
 const PATIENCE: u64 = 12 * MS
 
+/// How often to look for the background when the terminal does not say, in ms, and how many times.
+const LOOK_EVERY: i64 = 250
+const LOOKS: i64 = 60
+
 /// What a t3tui ends with to be started again, by the one that started it.
 const AGAIN: i64 = 75
 /// What a shell calls the end of a program whose terminal went away.
@@ -140,7 +144,7 @@ priv fn editors_told(mut a: app.App, move _w: act.Args, move reply: act.Reply) {
 }
 
 /// Whatever the time zone says, for the days of the usage view and the hours of a snooze.
-priv fn find_zone(mut a: app.App, now: i64) needs { std.sys.Env, std.sys.Fs, std.sys.Clock } {
+priv fn find_zone(mut a: app.App, now: i64) needs { std.sys.Env, std.sys.Fs, std.sys.Clock, console.ConsoleSys } {
     a.zone = usage.Zone.here(zone.time_zone(), now)
     a.local = zone.Local.here(now)
 }
@@ -152,7 +156,7 @@ priv fn seed() -> u64 needs { std.sys.Random, std.sys.Clock } {
     out
 }
 
-priv fn new_app(s: Start, program: str) -> app.App needs { std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Random } {
+priv fn new_app(s: Start, program: str) -> app.App needs { std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Random, console.ConsoleSys } {
     let now = when.now()
     let a = app.App.new(s.config.clone(), now, seed())
     a.mouse = s.mouse
@@ -186,6 +190,13 @@ priv struct Stage {
     /// The file that says where the app goes on after a restart: the one this t3tui was given, or "".
     resumed: str
     end: Option<End> = .None
+    /// Whether to look if the mouse gets here, and when.
+    watch: mouse.Watch
+    watch_at: i64 = 0
+    /// How many times still to look for the background, when, and what was seen the last time.
+    looks: i64
+    look_at: i64 = 0
+    seen: i64 = -1
 }
 
 /// Does what the app wants done, in its order.
@@ -255,10 +266,34 @@ priv fn Stage.look_at_paste(mut s: Stage, text: str) needs { std.sys.Env, std.sy
     s.a.dropping = if clip.may_be_dropped(text) { clip.dropped_files(text) } else { .None }
 }
 
+/// Looks for what a terminal on Windows does not say: that it keeps the mouse, and its background.
+priv fn Stage.peer(mut s: Stage, now: i64) needs { console.ConsoleSys } {
+    if s.watch.on && now >= s.watch_at {
+        s.watch_at = now + mouse.EVERY
+        if s.watch.look(s.a.heard, console.pointer()) is .Terminal {
+            s.a.no_mouse = .Terminal
+            s.a.redraw()
+        }
+    }
+    if s.looks > 0 && now >= s.look_at {
+        s.look_at = now + LOOK_EVERY
+        s.looks -= 1
+        let color = console.background()
+        // Seen twice, it is not a window that is still opening.
+        if color >= 0 && color == s.seen {
+            s.looks = 0
+            s.f.set_background(color)
+            s.a.redraw()
+        }
+        s.seen = color
+    }
+}
+
 /// Hands over the time.
-priv fn Stage.tick(mut s: Stage) needs { std.sys.Env, std.sys.Fs, std.sys.Clock } {
+priv fn Stage.tick(mut s: Stage) needs { std.sys.Env, std.sys.Fs, std.sys.Clock, console.ConsoleSys } {
     let now = when.now()
     set_clock(mut s.a, now)
+    s.peer(now)
     if now >= s.zone_at || (s.a.local.changes_at > 0 && now >= s.a.local.changes_at) {
         find_zone(mut s.a, now)
         s.zone_at = now + when.HOUR
@@ -303,6 +338,7 @@ priv fn Stage.take(mut s: Stage, move input: host.Input) needs { std.sys.Env, st
             s.pace.urgent = true
         }
         .Background(color) => {
+            s.looks = 0
             s.f.set_background(color)
             s.a.redraw()
         }
@@ -342,7 +378,7 @@ priv fn Stage.rest(s: Stage) -> i64 needs { std.sys.Clock } {
 
 /// Runs the app until it ends.
 priv fn Stage.run(mut s: Stage, desk: net.Desk, shop: worker.Shop)
-    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Clock, terminal.HostSys, terminal.TermWakeCtlSys, std.os.Libc, std.os.ExitCleanup } {
+    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Clock, terminal.HostSys, terminal.TermWakeCtlSys, console.ConsoleSys, std.os.Libc, std.os.ExitCleanup } {
     s.obey(desk, shop)
     // Whether there is more to take in already.
     let more = false
@@ -394,7 +430,7 @@ priv fn connect(desk: net.Desk, shop: worker.Shop, bell: terminal.Waker)
 pub fn open(move start: Start) -> i64
     needs {
         std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, std.sys.Process,
-        std.os.Libc, std.os.ExitCleanup, std.tasks.Tasks, terminal.HostSys, terminal.TermWakeSys, terminal.TermWakeCtlSys, http.Client
+        std.os.Libc, std.os.ExitCleanup, std.tasks.Tasks, terminal.HostSys, terminal.TermWakeSys, terminal.TermWakeCtlSys, console.ConsoleSys, http.Client
     } {
     // Asked now, as an update puts another file in its place.
     let program = disk.program()
@@ -419,7 +455,7 @@ pub fn open(move start: Start) -> i64
 priv fn Stage.perform(mut s: Stage, desk: net.Desk, shop: worker.Shop, bell: terminal.Waker, start: Start, program: str) -> End
     needs {
         std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, std.sys.Process,
-        std.os.Libc, std.os.ExitCleanup, std.tasks.Tasks, terminal.HostSys, terminal.TermWakeSys, terminal.TermWakeCtlSys, http.Client
+        std.os.Libc, std.os.ExitCleanup, std.tasks.Tasks, terminal.HostSys, terminal.TermWakeSys, terminal.TermWakeCtlSys, console.ConsoleSys, http.Client
     } {
     scope {
         let server = fork { connect(desk, shop, bell) }
@@ -445,13 +481,24 @@ priv fn Stage.perform(mut s: Stage, desk: net.Desk, shop: worker.Shop, bell: ter
 priv fn play(start: Start, program: str, move h: host.Host, move desk: net.Desk) -> End
     needs {
         std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, std.sys.Process,
-        std.os.Libc, std.os.ExitCleanup, std.tasks.Tasks, terminal.HostSys, terminal.TermWakeSys, terminal.TermWakeCtlSys, http.Client
+        std.os.Libc, std.os.ExitCleanup, std.tasks.Tasks, terminal.HostSys, terminal.TermWakeSys, terminal.TermWakeCtlSys, console.ConsoleSys, http.Client
     } {
     let shop = worker.open(if disk.is_installed(program) { program } else { "" })
     let bell = h.waker()
     let f = frame.Frame.new(h.columns, h.rows)
     f.truecolor = h.depth is .Truecolor
-    let s = Stage { h, f, a: new_app(start, program), began: std.perf.now_ns(), zone_at: when.now() + when.HOUR, resumed: start.resumed.clone() }
+    // Only Windows tells a program of them, and these terminals tell of them by themselves.
+    let peers = disk.os() == .Windows && !mouse.trusted()
+    let s = Stage {
+        h
+        f
+        a: new_app(start, program)
+        began: std.perf.now_ns()
+        zone_at: when.now() + when.HOUR
+        resumed: start.resumed.clone()
+        watch: mouse.Watch { on: peers && start.mouse }
+        looks: if peers { LOOKS } else { 0 }
+    }
     s.a.columns = s.f.rect.columns
     s.a.rows = s.f.rect.rows
     let end = s.perform(desk, shop, bell, start, program)

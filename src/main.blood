@@ -19,6 +19,7 @@ pub fn main() -> u8 {
         terminal.HostSys,
         terminal.TermWakeSys,
         terminal.TermWakeCtlSys,
+        console.ConsoleSys,
     } {
         // For the updater alone: the server is spoken to by `socket`.
         provide { http.DnsLookup, http.ClientFetch(update.network(update.tried())) } { command.run(std.os.args()).to_u8() }

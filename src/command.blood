@@ -112,7 +112,7 @@ pub fn read(args: Vec<str>) -> Asked {
 pub fn run(args: Vec<str>) -> i64
     needs {
         std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, std.sys.Process,
-        std.os.Libc, std.os.ExitCleanup, std.tasks.Tasks, terminal.HostSys, terminal.TermWakeSys, terminal.TermWakeCtlSys, http.Client
+        std.os.Libc, std.os.ExitCleanup, std.tasks.Tasks, terminal.HostSys, terminal.TermWakeSys, terminal.TermWakeCtlSys, console.ConsoleSys, http.Client
     } {
     let asked = read(args)
     if asked.help {
@@ -130,7 +130,7 @@ pub fn run(args: Vec<str>) -> i64
 priv fn obey(asked: Asked) -> i64
     needs {
         std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, std.sys.Process,
-        std.os.Libc, std.os.ExitCleanup, std.tasks.Tasks, terminal.HostSys, terminal.TermWakeSys, terminal.TermWakeCtlSys, http.Client
+        std.os.Libc, std.os.ExitCleanup, std.tasks.Tasks, terminal.HostSys, terminal.TermWakeSys, terminal.TermWakeCtlSys, console.ConsoleSys, http.Client
     } fails { Refused } {
     let c = disk.load() catch { disk.Failed { why } => fail refused(why) }
     let first = if asked.words.len() > 0 { asked.words[0].clone() } else { "" }

@@ -34,7 +34,7 @@ test "a clock that is set forward or back still says when it is what time" {
 }
 
 test "reads this machine's zone" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, console.ConsoleSys } {
         assert zone.time_zone() != ""
         let l = zone.Local.here(when.now())
         assert l.minutes > -1000 && l.minutes < 1000

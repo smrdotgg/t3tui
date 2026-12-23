@@ -36,6 +36,8 @@ pub struct Said {
     pub told: str = ""
     /// `TZ`.
     pub tz: str = ""
+    /// What Windows calls it.
+    pub windows: str = ""
     /// Where `/etc/localtime` leads.
     pub link: str = ""
     /// What `/etc/timezone` says.
@@ -54,6 +56,8 @@ pub fn choose(s: Said) -> str {
         let named = zone_of(set)
         if named != "" { return named }
     }
+    let named = zone_of(s.windows)
+    if named != "" { return named }
     let link = zone_of(s.link.trim())
     if link != "" { return link }
     let file = zone_of(s.file.trim())
@@ -62,11 +66,12 @@ pub fn choose(s: Said) -> str {
 }
 
 /// This machine's time zone, read from where the system keeps it.
-pub fn time_zone() -> str needs { std.sys.Env, std.sys.Fs, std.sys.Clock } {
+pub fn time_zone() -> str needs { std.sys.Env, std.sys.Fs, std.sys.Clock, console.ConsoleSys } {
     let offset: i64 = std.sys.Clock.zone_offset(std.sys.Clock.wall()) catch { _ => 0 }
     choose(Said {
         told: std.sys.Env.var("T3TUI_ZONE") ?? ""
         tz: std.sys.Env.var("TZ") ?? ""
+        windows: console.zone()
         link: std.sys.Fs.read_link("/etc/localtime") catch { _ => "" }
         file: std.sys.Fs.read_text("/etc/timezone") catch { _ => "" }
         behind: 0 - offset / 60
