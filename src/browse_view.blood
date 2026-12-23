@@ -1,0 +1,4 @@
+/// Draws the browser of the server's folders.
+namespace browse_view
+
+pub fn draw_browser(mut _a: app.App, mut _f: frame.Frame, l: look.Look, rect: cells.Rect) {}
