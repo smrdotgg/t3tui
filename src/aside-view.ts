@@ -1,7 +1,7 @@
 import { fill, type Rect, text, widthOf } from "tui"
 import type { App } from "./app.ts"
 import type { AsideRow } from "./aside.ts"
-import { hit, overlay, rightText, spinner, toneOf } from "./draw.ts"
+import { drawUpdate, hit, overlay, rightText, spinner, toneOf } from "./draw.ts"
 import { clean } from "./format.ts"
 import type { Look } from "./look.ts"
 import { TerminalField, type TerminalRow } from "./terminal.ts"
@@ -12,7 +12,7 @@ export function drawAside(app: App, look: Look, rect: Rect): void {
   const frame = look.frame
   const aside = app.aside
   const rows = aside.rows()
-  const foot = aside.focus ? 2 : 0
+  const foot = aside.focus || (app.updates?.state ?? "") !== "" ? 2 : 0
   const view = { x: rect.x, y: rect.y, columns: rect.columns, rows: Math.max(0, rect.rows - foot) }
   if (aside.focus && !rows.some((row) => row.id !== "" && row.id === aside.at)) {
     aside.at = rows.find((row) => row.id !== "")?.id ?? ""
@@ -38,10 +38,11 @@ export function drawAside(app: App, look: Look, rect: Rect): void {
   if (aside.top < most) {
     text(frame, rect.x + rect.columns - 2, view.y + view.rows - 1, "↓", look.dim)
   }
+  const end = drawUpdate(app, look, rect.x + rect.columns - 1, rect.y + rect.rows - 1)
   if (aside.focus) {
     const row = rows[at]
     const other = row?.other ? `   x ${row.other.word}` : ""
-    text(frame, rect.x + 1, rect.y + rect.rows - 1, cut(`enter ${row?.id.startsWith("script:") ? "run" : "open"}${other}   esc back`, rect.columns - 2), look.dim)
+    text(frame, rect.x + 1, rect.y + rect.rows - 1, cut(`enter ${row?.id.startsWith("script:") ? "run" : "open"}${other}   esc back`, end - rect.x - 2), look.dim)
   }
 }
 
@@ -139,6 +140,7 @@ export function drawTerminal(app: App, look: Look, rect: Rect): void {
       terminal,
       chosen: look.selected,
       onSelect: (value) => {
+        app.saveName()
         if (value !== "") {
           app.copyText(value, "Copied")
         }

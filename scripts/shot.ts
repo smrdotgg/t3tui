@@ -1,6 +1,7 @@
 // Draws the app with made-up threads to an SVG: node scripts/shot.ts <scene> <out.svg> [light]
 import { readFileSync, writeFileSync } from "node:fs"
 import { at, item, limited, mouse, snapshot, start, threadRow, tick, usageOf } from "../test/demo.ts"
+import { Updates } from "../src/update.ts"
 
 const [scene = "thread", out = "docs/t3tui.svg", tone = "dark"] = process.argv.slice(2)
 const light = tone === "light"
@@ -172,6 +173,28 @@ if (scene === "approve") {
   const y = lines.findIndex((line) => line.includes("Why does CI"))
   mouse(t, 2, 12, y)
   t.screen.press("down")
+} else if (scene === "rename" || scene === "carry" || scene === "restart" || scene === "shell") {
+  t.app.pressSidebar("section:working")
+  t.screen.settle()
+  const row = (value: string) => t.screen.screen().findIndex((line) => line.slice(0, 34).includes(value))
+  if (scene === "rename") {
+    t.app.rename("t3")
+  } else if (scene === "carry") {
+    const y = row("Why does CI")
+    mouse(t, 0, 10, y)
+    for (let to = y - 1; to >= y - 4; to--) {
+      mouse(t, 32, 10, to)
+      t.screen.settle()
+    }
+  } else if (scene === "restart") {
+    const updates = new Updates("", () => false, () => {})
+    updates.released = "99.0.0"
+    updates.installed = process.env["AVAILABLE"] === undefined ? "99.0.0" : updates.installed
+    t.app.updates = updates
+    t.screen.frame.redraw()
+  } else {
+    t.screen.type("!npm test -- --watch")
+  }
 } else if (scene === "sent-image") {
   const path = process.env["IMAGES"] ?? ""
   t.session.images = readFileSync(path)
@@ -245,3 +268,4 @@ writeFileSync(
   out,
   `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,'DejaVu Sans Mono',monospace" font-size="14"><rect width="100%" height="100%" rx="10" fill="${back}"/>${parts.join("")}</svg>\n`,
 )
+process.exit(0)

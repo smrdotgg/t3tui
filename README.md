@@ -21,7 +21,9 @@ Windows, in PowerShell:
 irm https://github.com/smrdotgg/t3tui/releases/latest/download/install.ps1 | iex; t3tui
 ```
 
-There is nothing else to install. t3tui itself is one file: 8 to 13 MB. `t3tui update` gets the newest version, if you do not have it yet. The scripts check the download against the release's checksums, install to `~/.local/bin` or `%LOCALAPPDATA%\Programs\t3tui`, and add that folder to your PATH. [install.sh](install.sh) and [install.ps1](install.ps1) list the settings that change this.
+There is nothing else to install. t3tui itself is one file: 8 to 13 MB. The scripts check the download against the release's checksums, install to `~/.local/bin` or `%LOCALAPPDATA%\Programs\t3tui`, and add that folder to your PATH. [install.sh](install.sh) and [install.ps1](install.ps1) list the settings that change this.
+
+**Updates.** While t3tui is open it asks GitHub once an hour for a newer version, and installs it without a word. `Restart to update` then shows in the bottom right corner. Click it, and the new version opens in the same place: the same thread, with everything you had written and attached. Each open t3tui downloads to a folder of its own, checks the download, and only then takes its turn to replace the installed one, if that is still older. So any number of them can be open, and one that crashes or loses its network leaves the installed one as it was. To update by hand, turn this off in `/settings` and run `t3tui update`.
 
 `t3tui uninstall` removes it all: the program, the app, and what the installer added to your PATH. Your saved servers and settings stay, for if you come back; `t3tui uninstall --all` removes those too.
 
@@ -93,7 +95,7 @@ Type and press enter. Everything else is in the palette, on `ctrl+k`.
 | `ctrl+b` | Hide the sidebar, and show it |
 | `ctrl+c` `ctrl+c` | Quit |
 
-`@` mentions a file, `/` lists commands, and `$` lists skills. `?` in an empty message shows every key. The mouse works too.
+`@` mentions a file, `/` lists commands, and `$` lists skills. A message that begins with `!` is a shell command instead, such as `!git status`: it runs in a terminal in the thread's folder on the server, and `ctrl+t` brings you back. `?` in an empty message shows every key. The mouse works too.
 
 **Select and copy.** Drag over any text, in the thread or in the message you are writing. Two clicks take a word, and three a line. A drag that begins in a message takes only messages, and passes over the tool calls between them. To copy what a tool wrote, open it and begin there. Two buttons come up above what you selected: `quote` puts it in your message, and `copy` copies it, as `ctrl+c` does, without the line breaks that only the window made. Below each message you sent are `copy`, `quote`, `fork`, and `reuse`, which puts it in the message box to change and send again. The right button has those for everything in the thread, and more: a command's output, a file's diff, a link's address, or a fork of the thread. To select the terminal's own way, hold shift, or start with `--no-mouse`.
 
@@ -124,11 +126,13 @@ Type and press enter. Everything else is in the palette, on `ctrl+k`.
 
 **Colors.** What the mouse is on lights up in a shade of the terminal's own background, which t3tui asks the terminal for. Where Windows keeps that question from the terminal, as with Alacritty, t3tui looks at three lines of pixels across its own window instead, and keeps only their most common color.
 
-**Settings.** `/settings`, or Settings in the palette, turns off what you do not want: the buttons above selected text, the balloons, the notice about the mouse, folding, the sidebar, and the panel at the right.
+**Settings.** `/settings`, or Settings in the palette, turns off what you do not want: updates by themselves, the buttons above selected text, the balloons, the notice about the mouse, folding, the sidebar, and the panel at the right.
 
 Links open on a click, in messages and in terminals. A web address opens in your browser, one on the server's own `localhost` goes through SSH, and a file opens in your editor at its line.
 
 ### The sidebar
+
+Click a thread to open it. Two clicks rename it right there: enter keeps the new name, and `esc` the old one. Drag a thread up or down to put it where you want it among the pinned, the working, or the other threads. With the keys, `tab` goes to the sidebar, `r` renames, and `shift+↑` and `shift+↓` move the thread. The order is kept on the server, so T3 Code's own apps show the pinned and the other threads the same way. A thread stays where you put it until something new happens in it, and then comes to the top.
 
 Point at a thread for its two buttons: `✓` settles it, and `zz` snoozes it until a time you choose. The right button has the rest: pin, mark unread, rename, move to another project, archive, and a new thread in the same project. Drag the line beside the sidebar to change its width, which t3tui remembers. `«` at its top hides it, as `ctrl+b` does, and `»` brings it back.
 

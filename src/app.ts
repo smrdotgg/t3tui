@@ -9,20 +9,22 @@ import { type Diff, readDiff } from "./diff.ts"
 import { Editor } from "./editor.ts"
 import { endsTurn, forkAfter, forkBefore, forkPlaces, forks, gist } from "./fork.ts"
 import { isWork } from "./fold.ts"
-import { ago, baseName, clean, plural, score, shortPath } from "./format.ts"
+import { ago, baseName, clean, oneLine, plural, score, shortPath } from "./format.ts"
 import { bool, get, isObj, list, type Obj, obj, str, time } from "./json.ts"
 import { parsePairing } from "./link.ts"
 import type { NoMouse } from "./mouse.ts"
 import { Notices } from "./notice.ts"
 import { editorName, openable, openUrl } from "./open.ts"
+import { placeAt, placeBetween, rearranged } from "./order.ts"
 import { ends, partOf, passes, type Pick, plainOf, seamsOf, type Spot, spotAt, wordAt } from "./pick.ts"
 import { isLoopback, pairOverSsh, pairThroughTunnel } from "./remote.ts"
 import { Session, type SessionEvents } from "./session.ts"
-import type { Item, Model, Provider, Queued, ThreadModel, ThreadRow } from "./store.ts"
+import { type Item, type Model, MOVABLE, type Provider, type Queued, type Section, SKEW_MS, type ThreadModel, type ThreadRow } from "./store.ts"
 import { type Snooze, snoozes } from "./snooze.ts"
 import { swatchesOf } from "./swatch.ts"
 import { Terminal } from "./terminal.ts"
 import { type Block, blockAt, mention, type Shown, Transcript, turnFold } from "./transcript.ts"
+import type { Updates } from "./update.ts"
 import { PERIODS, Usage } from "./usage.ts"
 
 /** The least columns of the sidebar, and how near its edge a divider hides what it is of. */
@@ -47,6 +49,18 @@ export interface Choice {
   run: () => void
 }
 
+/** `rows` with one of them moved to right before another, or to the end for "". */
+function movedTo(rows: ThreadRow[], id: string, before: string): ThreadRow[] {
+  const row = rows.find((item) => item.id === id)
+  if (!row || before === id) {
+    return rows
+  }
+  const rest = rows.filter((item) => item !== row)
+  const at = before === "" ? -1 : rest.findIndex((item) => item.id === before)
+  rest.splice(at < 0 ? rest.length : at, 0, row)
+  return rest
+}
+
 /** Whose a model is: the provider's, and the service behind it where the name does not say both. */
 function sourceOf(provider: Provider, model: Model): string {
   const both = model.from.toLowerCase().startsWith(provider.name.toLowerCase())
@@ -63,6 +77,8 @@ export interface Picker {
   choices: () => Choice[]
   /** Takes the typed text when nothing listed is picked. */
   submit: ((text: string) => void) | null
+  /** Holds the text instead of `query`, where it starts with something to change. */
+  editor: Editor | null
 }
 
 /** Whose changes: the last turn's, the whole thread's, or the folder's that are not committed. */
@@ -227,6 +243,8 @@ export interface AppDeps {
   open?: (url: string) => Promise<boolean>
   /** Opens t3tui in its own window. False when it cannot. Not there where t3tui has none. */
   window?: () => boolean
+  /** Starts the installed t3tui in this one's place, with what `resume` takes. Not there for one that is not installed. */
+  restart?: (left: Obj) => void
 }
 
 /** Everything on screen as plain state, and what each key and click does to it. */
@@ -279,6 +297,14 @@ export class App {
   sidebarAt = ""
   sidebarTop = 0
   sidebarRows = 0
+  /** The thread that is dragged there, and the one it would come before: "" at the end of its section. */
+  carried: { id: string; section: Section; before: string } | null = null
+  /** The threads in view there: the section and the row of each of their lines. */
+  tiles: { id: string; section: Section; y: number }[] = []
+  /** The rows the threads are in. */
+  sideView = { y: 0, rows: 0 }
+  /** The thread whose name is being changed there. */
+  renaming: { id: string; editor: Editor; x: number } | null = null
   openSections: Set<string>
   wide = true
   sidebarShown = false
@@ -303,6 +329,8 @@ export class App {
   /** Side chats started here that nothing was sent in yet. */
   private unused = new Set<string>()
 
+  /** Says when there is a newer t3tui, or null where it is run from its source. */
+  updates: Updates | null = null
   toast: { text: string; bad: boolean; until: number } | null = null
   mouse: boolean
   /** Whether the terminal has said anything of the mouse. */
@@ -312,6 +340,8 @@ export class App {
   focused = true
   private escapeAt = 0
   private forking = false
+  /** What to open first, when this t3tui goes on where another was. */
+  private resuming = { thread: "", terminal: "" }
   /** The last files that were dropped, and what the terminal pasted for them. */
   private dropped: { key: string; files: Attached[]; text: string } | null = null
   /** What came too fast to be typed by hand, and where in the message it begins. */
@@ -332,6 +362,7 @@ export class App {
 
   constructor(config: Config, deps: AppDeps, mouse = true) {
     this.config = config
+    this.editor.onPress = () => this.saveName()
     this.openSections = new Set(config.open)
     this.deps = deps
     this.mouse = mouse
@@ -451,8 +482,15 @@ export class App {
     }
     if (this.thread === null && this.draft === null) {
       const now = Date.now()
+      const { thread, terminal } = this.resuming
+      this.resuming = { thread: "", terminal: "" }
       const first = this.ordered()[0]
-      if (first) {
+      if (session.shell.threads.has(thread)) {
+        this.openThread(thread)
+        if (terminal !== "") {
+          this.openTerminal(terminal)
+        }
+      } else if (first) {
         this.openThread(first.id)
       } else {
         this.newThread("")
@@ -686,6 +724,71 @@ export class App {
     return [...shell.section("pinned", now), ...shell.section("active", now), ...shell.section("working", now)]
   }
 
+  /** The threads of a section, with the one that is dragged where it would go. */
+  inSection(section: Section, now: number): ThreadRow[] {
+    const rows = this.session?.shell.section(section, now) ?? []
+    return this.carried === null || this.carried.section !== section ? rows : movedTo(rows, this.carried.id, this.carried.before)
+  }
+
+  /** Puts a thread before another of its section, or at the end for "". The server keeps it, for T3 Code's own apps too. */
+  moveThread(id: string, section: Section, before: string): void {
+    const session = this.session
+    const now = Date.now()
+    if (session === null || session.shell.threads.get(id)?.section(now) !== section) {
+      return
+    }
+    const rows = session.shell.section(section, now)
+    const next = movedTo(rows, id, before)
+    if (next.every((row, index) => row === rows[index])) {
+      return
+    }
+    const pinned = section === "pinned"
+    const places = rearranged(next.map((row) => ({ id: row.id, place: row.place(section) })), id, pinned ? "" : placeAt(now + SKEW_MS))
+    for (const { id: each, place } of places) {
+      const row = session.shell.threads.get(each)
+      if (!row) {
+        continue
+      }
+      const key = pinned ? "pinOrderKey" : "activeOrderKey"
+      const was = { key: row.raw[key] ?? null, at: row.raw["activeOrderAt"] ?? null }
+      // It moves at once. The server says the same a moment later.
+      row.raw[key] = place
+      if (!pinned) {
+        row.raw["activeOrderAt"] = new Date(Math.max(now, row.since(section))).toISOString()
+      }
+      this.report(
+        session.command(pinned ? "thread.pin.reorder" : "thread.active.reorder", each, { orderKey: place }).catch((error: unknown) => {
+          if (row.raw[key] === place) {
+            row.raw[key] = was.key
+            if (!pinned) {
+              row.raw["activeOrderAt"] = was.at
+            }
+          }
+          throw error
+        }),
+      )
+    }
+    this.deps.redraw()
+  }
+
+  /** Moves the thread the sidebar's keys are on up or down in its section. */
+  private nudge(id: string, by: number): void {
+    const now = Date.now()
+    const section = this.session?.shell.threads.get(id)?.section(now)
+    if (section === undefined) {
+      return
+    }
+    if (!MOVABLE.includes(section)) {
+      this.say(`${section === "settled" ? "Settled" : "Snoozed"} threads stay in the order of their time.`)
+      return
+    }
+    const ids = this.inSection(section, now).map((row) => row.id)
+    const at = ids.indexOf(id)
+    if (at + by >= 0 && at + by < ids.length) {
+      this.moveThread(id, section, by < 0 ? (ids[at - 1] ?? "") : (ids[at + 2] ?? ""))
+    }
+  }
+
   step(by: number): void {
     const rows = this.ordered()
     if (rows.length === 0) {
@@ -783,7 +886,11 @@ export class App {
   /** Runs one of the project's scripts, in a terminal where nothing else runs. */
   runScript(command: string): void {
     // The space keeps it out of the shell's history, as T3 Code does.
-    const typed = ` ${command.replaceAll("\n", "\r")}\r`
+    this.runInTerminal(` ${command}`)
+  }
+
+  private runInTerminal(command: string): void {
+    const typed = `${command.replaceAll("\n", "\r")}\r`
     const idle = this.aside.ownTerminals().find((row) => !row.busy && !row.ended)
     if (idle && this.terminal?.id === idle.id) {
       this.terminal.send(typed)
@@ -791,6 +898,22 @@ export class App {
       this.openTerminal(idle.id, typed)
     } else {
       this.newTerminal(typed)
+    }
+  }
+
+  /** Whether what is written is a command for the shell, and not a message. An image in Markdown starts alike. */
+  shelling(): boolean {
+    return this.text().startsWith("!") && !this.text().startsWith("![")
+  }
+
+  /** Runs the command that is written after a "!", in the thread's folder on the server. */
+  private runShell(): void {
+    const command = this.text().slice(1).trim()
+    if (this.thread === null) {
+      this.say("Start the thread first. Its commands run in its folder.")
+    } else if (command !== "") {
+      this.setText("")
+      this.runInTerminal(command)
     }
   }
 
@@ -1215,6 +1338,9 @@ export class App {
   /** Offers what the end of the draft could be: a command, a skill, or a file. */
   private complete(text: string): void {
     this.closeCompletions()
+    if (this.shelling()) {
+      return
+    }
     const command = /^\/(\S*)$/.exec(text)
     const skill = /(?:^|\s)\$([\w:-]*)$/.exec(text)
     const file = /(?:^|\s)@(\S*)$/.exec(text)
@@ -1355,6 +1481,10 @@ export class App {
     }
     if (this.readOnly()) {
       this.say("This agent is run by its provider, and takes no messages.")
+      return
+    }
+    if (this.shelling()) {
+      this.runShell()
       return
     }
     this.anchor = null
@@ -1629,8 +1759,8 @@ export class App {
 
   // Overlays
 
-  openPicker(title: string, placeholder: string, all: () => Choice[], submit: ((text: string) => void) | null = null): void {
-    const picker: Picker = { title, placeholder, query: "", at: 0, choices: all, submit }
+  openPicker(title: string, placeholder: string, all: () => Choice[], submit: ((text: string) => void) | null = null, editor: Editor | null = null): void {
+    const picker: Picker = { title, placeholder, query: "", at: 0, choices: all, submit, editor }
     const choices = all()
     const current = choices.findIndex((choice) => choice.current)
     picker.at = Math.max(0, current)
@@ -1668,16 +1798,91 @@ export class App {
     if (picker === null) {
       return
     }
+    const typed = (picker.editor?.value ?? picker.query).trim()
     if (choice) {
       if (choice.keeps !== true) {
         this.picker = null
       }
       choice.run()
-    } else if (picker.submit !== null && picker.query.trim() !== "") {
+    } else if (picker.submit !== null && typed !== "") {
       this.picker = null
-      picker.submit(picker.query.trim())
+      picker.submit(typed)
     }
     this.deps.redraw()
+  }
+
+  /** Starts t3tui again where it was: the same thread, with everything that was written and not sent. */
+  restart(): void {
+    if (this.deps.restart === undefined) {
+      return
+    }
+    if (this.sending.length > 0 || this.reading > 0) {
+      this.say("Still sending. Try again in a moment.")
+      return
+    }
+    const files: Obj = {}
+    for (const [key, attached] of this.attached) {
+      files[key] = attached.map((file) => ({ name: file.name, mime: file.mime, image: file.image, data: file.bytes.toString("base64") }))
+    }
+    const texts: Obj = {}
+    for (const [key, text] of this.drafts) {
+      if (text !== "") {
+        texts[key] = text
+      }
+    }
+    this.deps.restart({
+      server: this.session?.server.id ?? "",
+      thread: this.thread?.id ?? "",
+      terminal: this.terminal?.id ?? "",
+      draft: this.draft === null ? null : { ...this.draft },
+      unused: [...this.unused],
+      texts,
+      files,
+    })
+  }
+
+  /** Goes on where the t3tui before this one was left by `restart`. */
+  resume(left: Obj): void {
+    const texts = obj(left, "texts")
+    for (const key of Object.keys(texts)) {
+      this.drafts.set(key, str(texts, key))
+    }
+    const files = obj(left, "files")
+    for (const key of Object.keys(files)) {
+      this.attached.set(
+        key,
+        list(files, key).map((file) => ({ name: str(file, "name"), mime: str(file, "mime"), image: bool(file, "image"), bytes: Buffer.from(str(file, "data"), "base64") })),
+      )
+    }
+    for (const id of list(left, "unused")) {
+      if (typeof id === "string") {
+        this.unused.add(id)
+      }
+    }
+    const draft = get(left, "draft")
+    if (isObj(draft)) {
+      this.draft = {
+        projectId: str(draft, "projectId"),
+        worktree: bool(draft, "worktree"),
+        model: obj(draft, "model"),
+        runtimeMode: str(draft, "runtimeMode"),
+        interactionMode: str(draft, "interactionMode"),
+      }
+    } else {
+      this.resuming = { thread: str(left, "thread"), terminal: str(left, "terminal") }
+    }
+    this.editor.load(this.text())
+    this.deps.redraw()
+  }
+
+  /** What the text at the end of the last row is for: a restart, or the command that updates. */
+  pressUpdate(): void {
+    if (this.updates?.state === "restart") {
+      this.restart()
+    } else {
+      this.deps.copy("t3tui update")
+      this.say("Copied: t3tui update. Run it in another terminal.")
+    }
   }
 
   pickSettings(): void {
@@ -1690,6 +1895,11 @@ export class App {
       setting("Descriptions of buttons the mouse rests on", this.config.tips, () => {
         this.config.tips = !this.config.tips
         saveConfig(this.config)
+      }),
+      setting("Install updates automatically", this.config.autoUpdate, () => {
+        this.config.autoUpdate = !this.config.autoUpdate
+        saveConfig(this.config)
+        void this.updates?.install()
       }),
       setting("Notice when the mouse does not work", this.config.mouseNotice, () => {
         this.config.mouseNotice = !this.config.mouseNotice
@@ -1804,6 +2014,7 @@ export class App {
         this.help = true
         this.helpTop = 0
       }),
+      ...(this.deps.restart === undefined ? [] : [this.command("Restart t3tui", "", () => this.restart())]),
       this.command("Quit", "ctrl+c ctrl+c", () => this.deps.quit()),
     )
     return out
@@ -2074,12 +2285,69 @@ export class App {
     if (id === "") {
       return
     }
-    const title = id === this.thread?.id ? this.threadTitle() : clean(this.titleOf(id))
-    this.openPicker("Rename thread", title, () => [], (next) => {
-      if (this.session !== null) {
-        this.report(this.session.command("thread.metadata.update", id, { title: next }))
+    const title = oneLine(clean(id === this.thread?.id ? this.threadTitle() : this.titleOf(id)))
+    const editor = new Editor(() => {})
+    editor.single = true
+    editor.load(title)
+    editor.select(0, title.length)
+    if (this.sidebarShown && !this.usage.open && this.sidebarIds.includes(id)) {
+      this.sidebarHeld = false
+      this.renaming = { id, editor, x: 0 }
+      this.deps.redraw()
+      return
+    }
+    this.openPicker("Rename thread", "", () => [], (next) => this.retitle(id, next), editor)
+  }
+
+  private retitle(id: string, text: string): void {
+    const session = this.session
+    const title = oneLine(clean(text)).trim()
+    const row = session?.shell.threads.get(id)
+    if (!session || title === "" || title === (row?.title ?? "")) {
+      return
+    }
+    const was = row?.raw["title"] ?? null
+    if (row) {
+      row.raw["title"] = title
+    }
+    this.report(
+      session.command("thread.metadata.update", id, { title }).catch((error: unknown) => {
+        if (row && row.raw["title"] === title) {
+          row.raw["title"] = was
+        }
+        throw error
+      }),
+    )
+  }
+
+  /** Keeps the name that is being typed in the sidebar, as enter or a press anywhere else does. */
+  saveName(): void {
+    const renaming = this.renaming
+    this.renaming = null
+    if (renaming !== null) {
+      this.retitle(renaming.id, renaming.editor.value)
+    }
+  }
+
+  /** The keys while a name is changed in the sidebar: they all go there. */
+  private renameKey(editor: Editor, key: Key): boolean {
+    if (key.name === "escape") {
+      this.renaming = null
+    } else if (matchesShortcut(key, "ctrl+c")) {
+      if (editor.value === "") {
+        this.renaming = null
       }
-    })
+      editor.load("")
+    } else if ((key.name === "enter" && key.alone) || key.name === "tab") {
+      this.saveName()
+    } else if (key.name === "paste") {
+      editor.insert(oneLine(key.text))
+    } else if (matchesShortcut(key, "alt+a")) {
+      editor.select(0, editor.value.length)
+    } else if (key.name !== "enter" && key.name !== "newline" && key.name !== "up" && key.name !== "down") {
+      editor.edit(key)
+    }
+    return true
   }
 
   toggleSettled(id: string): void {
@@ -2247,7 +2515,10 @@ export class App {
     const row = this.session?.shell.threads.get(id)
     if (row && this.session !== null) {
       const pinned = str(row.raw, "pinnedAt") !== ""
-      this.report(this.session.command(pinned ? "thread.unpin" : "thread.pin", id))
+      // On top of the others, as T3 Code does it.
+      const first = this.session.shell.section("pinned", Date.now())[0]?.place("pinned") ?? ""
+      const place = placeBetween("", first)
+      this.report(this.session.command(pinned ? "thread.unpin" : "thread.pin", id, pinned || place === "" ? {} : { orderKey: place }))
     }
   }
 
@@ -3052,12 +3323,21 @@ export class App {
       return false
     }
     this.hideTip()
+    if (this.carried !== null) {
+      if (key.name === "escape") {
+        this.carried = null
+      }
+      return true
+    }
     if (this.warns() && this.noMouse === "terminal" && this.hasWindow && matchesShortcut(key, "alt+m")) {
       this.openWindow()
       return true
     }
     if (this.menu !== null) {
       return this.menuKey(this.menu, key)
+    }
+    if (this.renaming !== null && this.connect === null && this.picker === null && this.browser === null) {
+      return this.renameKey(this.renaming.editor, key)
     }
     if (key.name === "escape" && this.warns() && this.picker === null && this.browser === null) {
       this.config.mouseNotice = false
@@ -3206,7 +3486,14 @@ export class App {
 
   private interruptKey(): void {
     if (this.picker !== null) {
-      this.picker = null
+      const { editor, query } = this.picker
+      if (query === "" && (editor === null || editor.value === "")) {
+        this.picker = null
+        return
+      }
+      this.picker.query = ""
+      this.picker.at = 0
+      editor?.load("")
       return
     }
     if (this.browser !== null) {
@@ -3468,9 +3755,9 @@ export class App {
       this.scroll(-Math.max(1, this.layout.rows - 2))
     } else if (key.name === "pagedown") {
       this.scroll(Math.max(1, this.layout.rows - 2))
-    } else if (matchesShortcut(key, "shift+up") && !this.writing()) {
+    } else if (matchesShortcut(key, "shift+up") && !this.writing() && !this.sidebarFocus) {
       this.scroll(-1)
-    } else if (matchesShortcut(key, "shift+down") && !this.writing()) {
+    } else if (matchesShortcut(key, "shift+down") && !this.writing() && !this.sidebarFocus) {
       this.scroll(1)
     } else if (matchesShortcut(key, "ctrl+home")) {
       this.scrollTo(0)
@@ -3498,6 +3785,14 @@ export class App {
     }
     if (key.name === "escape" || key.name === "tab" || key.name === "right" || matchesShortcut(key, "l")) {
       this.sidebarFocus = false
+    } else if (matchesShortcut(key, "shift+up") || matchesShortcut(key, "shift+k")) {
+      this.nudge(this.sidebarAt, -1)
+    } else if (matchesShortcut(key, "shift+down") || matchesShortcut(key, "shift+j")) {
+      this.nudge(this.sidebarAt, 1)
+    } else if (matchesShortcut(key, "r")) {
+      if (this.session?.shell.threads.has(this.sidebarAt)) {
+        this.rename(this.sidebarAt)
+      }
     } else if (key.name === "up" || matchesShortcut(key, "k")) {
       move(at - 1)
     } else if (key.name === "down" || matchesShortcut(key, "j")) {
@@ -3699,7 +3994,7 @@ export class App {
   private pointing = "default"
 
   /** Has the mouse look like a hand, or as what it is over moves, in the terminals that can. The rest ignore it. */
-  point(shape: "default" | "pointer" | "ew-resize"): void {
+  point(shape: "default" | "pointer" | "ew-resize" | "grabbing" | "text"): void {
     if (shape !== this.pointing && process.env.TERM !== "linux") {
       this.pointing = shape
       this.deps.terminal(`\x1b]22;${shape}\x1b\\`)
@@ -3803,6 +4098,108 @@ export class App {
     )
   }
 
+  /** A press on a thread in the sidebar: a click opens it, two rename it, and a drag moves it in its section. */
+  private pressTile(frame: Frame, id: string, y: number): void {
+    if (this.twice(`side:${id}`)) {
+      this.rename(id)
+      return
+    }
+    const section = this.session?.shell.threads.get(id)?.section(Date.now()) ?? "settled"
+    let last = y
+    let away = false
+    let done = false
+    const reach = () => {
+      const own = this.tiles.filter((tile) => tile.section === section)
+      const first = own[0]
+      const end = own.at(-1)
+      if (!first || !end || (this.carried === null && away)) {
+        return
+      }
+      const over = last < first.y ? first : last > end.y ? end : own.find((tile) => tile.y === last)
+      if (!over || over.id === id) {
+        return
+      }
+      away = true
+      this.resized.at = 0
+      const ids = this.inSection(section, Date.now()).map((row) => row.id)
+      const to = ids.indexOf(over.id)
+      this.carried = { id, section, before: to < ids.indexOf(id) ? over.id : (ids[to + 1] ?? "") }
+      // Where they are now is known when they are drawn again.
+      this.tiles = []
+      this.deps.redraw()
+    }
+    // Past an edge the list moves on, for as long as the mouse is held there.
+    const timer = setInterval(() => {
+      if (this.carried === null) {
+        return
+      }
+      const { y: top, rows } = this.sideView
+      const by = last <= top ? -1 : last >= top + rows - 1 ? 1 : 0
+      if (by !== 0) {
+        this.sidebarHeld = true
+        this.sidebarTop = Math.max(0, this.sidebarTop + by)
+        this.deps.redraw()
+      }
+      reach()
+    }, 60)
+    const stop = () => {
+      done = true
+      clearInterval(timer)
+    }
+    capturePointer(
+      frame,
+      (next) => {
+        const point = next.mouse
+        if (!point || done) {
+          return true
+        }
+        last = point.y
+        if (point.action === "drag") {
+          if (MOVABLE.includes(section)) {
+            reach()
+          }
+        } else if (point.action === "release") {
+          stop()
+          const carried = this.carried
+          this.carried = null
+          if (carried !== null) {
+            this.moveThread(id, section, carried.before)
+          } else if (!away) {
+            this.sidebarHeld = false
+            this.pressSidebar(id)
+          }
+        }
+        return true
+      },
+      {
+        button: "left",
+        onCancel: () => {
+          stop()
+          this.carried = null
+        },
+      },
+    )
+  }
+
+  /** The mouse in the name that is being changed. */
+  private pressName(frame: Frame, x: number): void {
+    const renaming = this.renaming
+    if (renaming === null) {
+      return
+    }
+    renaming.editor.press(0, x - renaming.x)
+    capturePointer(
+      frame,
+      (next) => {
+        if (next.mouse?.action === "drag") {
+          renaming.editor.drag(0, next.mouse.x - renaming.x)
+        }
+        return true
+      },
+      { button: "left" },
+    )
+  }
+
   /** The place on top at a cell. */
   hitAt(x: number, y: number): Hit | null {
     for (let index = this.hits.length - 1; index >= 0; index--) {
@@ -3867,6 +4264,9 @@ export class App {
     if (mouse.action !== "move") {
       this.hideTip()
     }
+    if (mouse.action === "press" && this.hitAt(mouse.x, mouse.y)?.group !== "rename") {
+      this.saveName()
+    }
     if (mouse.action === "press" && mouse.button === "right") {
       const open = this.menu !== null
       return (this.picker === null && this.browser === null && this.openMenu(mouse.x, mouse.y)) || open
@@ -3879,6 +4279,15 @@ export class App {
       }
       if (hit?.group === "aside-divider") {
         this.resizeAside(frame)
+        return true
+      }
+      if (hit?.group === "rename") {
+        this.pressName(frame, mouse.x)
+        return true
+      }
+      if (hit?.group.startsWith("side:") === true && !hit.group.startsWith("side:section:")) {
+        this.unpick()
+        this.pressTile(frame, hit.group.slice(5), mouse.y)
         return true
       }
       const { x, y, columns, rows } = this.layout

@@ -5,8 +5,8 @@ import { drawAside, drawTerminal } from "./aside-view.ts"
 import type { Browser, Row } from "./browse.ts"
 import { diffMark, diffStyle } from "./diff.ts"
 import { sizeOf } from "./clipboard.ts"
-import { cover, drawOver, drawTip, hit, overlay, rightText, spinner, spinnerDrawn } from "./draw.ts"
-import { EditorField } from "./editor.ts"
+import { cover, drawOver, drawTip, drawUpdate, hit, overlay, rightText, spinner, spinnerDrawn } from "./draw.ts"
+import { drawLine, EditorField } from "./editor.ts"
 import { editorName } from "./open.ts"
 import { ends, partOf, passes, plainOf } from "./pick.ts"
 import { ASIDE } from "./config.ts"
@@ -15,7 +15,7 @@ import { num, str, time } from "./json.ts"
 import { type Look, lookOf, theme } from "./look.ts"
 import { wakesIn } from "./snooze.ts"
 import { MenuStage, Stage } from "./stage.ts"
-import type { Attention, ThreadRow } from "./store.ts"
+import type { Attention, Section, ThreadRow } from "./store.ts"
 import { type Block, blockAt, boxes, cut, tokens } from "./transcript.ts"
 import { drawUsage, drawUsageButton } from "./usage-view.ts"
 
@@ -187,6 +187,9 @@ function drawMain(app: App, look: Look, rect: Rect): void {
   const beside = app.wide && app.config.sidebar
   const over = !app.wide && app.sidebarFocus
   app.sidebarShown = beside || over
+  if (!app.sidebarShown) {
+    app.renaming = null
+  }
   app.sidebarMost = rect.columns - MAIN
   const wanted = Math.max(NARROWEST, app.config.sidebarColumns)
   const side = beside ? Math.min(wanted, app.sidebarMost) : 0
@@ -255,6 +258,7 @@ interface SideLine {
   id: string
   kind: "heading" | "title" | "detail" | "gap" | "single"
   row: ThreadRow | null
+  section: Section
   label: string
 }
 
@@ -283,6 +287,8 @@ const FOLDS = [
   ["settled", "Settled"],
 ] as const
 
+const GAP: SideLine = { id: "", kind: "gap", row: null, section: "active", label: "" }
+
 /** The sidebar's lines, spread over at least `room` rows. */
 function sideLines(app: App, room: number): SideLine[] {
   const shell = app.session?.shell
@@ -293,28 +299,28 @@ function sideLines(app: App, room: number): SideLine[] {
   const now = Date.now()
   const heading = (label: string, id: string) => {
     if (out.length > 0) {
-      out.push({ id: "", kind: "gap", row: null, label: "" })
+      out.push(GAP)
     }
-    out.push({ id, kind: "heading", row: null, label })
+    out.push({ id, kind: "heading", row: null, section: "active", label })
   }
-  const rows = (threads: ThreadRow[]) => {
+  const rows = (threads: ThreadRow[], section: Section) => {
     threads.forEach((row, index) => {
       if (index > 0) {
-        out.push({ id: "", kind: "gap", row: null, label: "" })
+        out.push(GAP)
       }
-      out.push({ id: row.id, kind: "title", row, label: "" }, { id: row.id, kind: "detail", row, label: "" })
+      out.push({ id: row.id, kind: "title", row, section, label: "" }, { id: row.id, kind: "detail", row, section, label: "" })
     })
   }
-  const pinned = shell.section("pinned", now)
+  const pinned = app.inSection("pinned", now)
   if (pinned.length > 0) {
     heading("Pinned", "")
-    rows(pinned)
+    rows(pinned, "pinned")
   }
   heading("Threads", "")
-  rows(shell.section("active", now))
+  rows(app.inSection("active", now), "active")
   const above = out.length
   for (const [section, name] of FOLDS) {
-    const threads = shell.section(section, now)
+    const threads = app.inSection(section, now)
     if (threads.length === 0) {
       continue
     }
@@ -323,16 +329,16 @@ function sideLines(app: App, room: number): SideLine[] {
     // A folded section keeps the open thread's row, so a person can see where they are.
     const shown = open ? threads : threads.filter((row) => row.id === app.listedId())
     if (section === "working") {
-      rows(shown)
+      rows(shown, section)
     } else {
       for (const row of shown) {
-        out.push({ id: row.id, kind: "single", row, label: "" })
+        out.push({ id: row.id, kind: "single", row, section, label: "" })
       }
     }
   }
   // The folded sections sit at the bottom, as in T3 Code.
   for (let spare = room - out.length; spare > 0 && out.length > above; spare--) {
-    out.splice(above, 0, { id: "", kind: "gap", row: null, label: "" })
+    out.splice(above, 0, GAP)
   }
   return out
 }
@@ -368,9 +374,14 @@ function drawSidebar(app: App, look: Look, rect: Rect): void {
   }
   const view = { x: rect.x, y: rect.y + 2, columns: width, rows: rect.rows - 2 - button }
   app.sidebarRows = view.rows
-  const chosen = app.sidebarFocus ? app.sidebarAt : app.listedId()
+  app.sideView = { y: view.y, rows: view.rows }
+  if (app.renaming !== null && !ids.includes(app.renaming.id)) {
+    app.renaming = null
+  }
+  const carried = app.carried?.id ?? ""
+  const chosen = carried !== "" ? carried : app.renaming !== null ? app.renaming.id : app.sidebarFocus ? app.sidebarAt : app.listedId()
   const most = Math.max(0, lines.length - view.rows)
-  if (app.sidebarFocus || !app.sidebarHeld) {
+  if (carried === "" && (app.sidebarFocus || !app.sidebarHeld)) {
     const at = lines.findIndex((line) => line.id === chosen && chosen !== "")
     if (at >= 0) {
       const end = lines[at + 1]?.kind === "detail" ? at + 1 : at
@@ -385,16 +396,20 @@ function drawSidebar(app: App, look: Look, rect: Rect): void {
   const now = Date.now()
   // The thread under the mouse has buttons in place of the end of its title.
   const { x: pointerX, y: pointerY } = frame.pointer
-  const free = app.mouse && app.focused && app.menu === null && app.picker === null && app.browser === null && !app.choosing() && app.resizing === ""
+  const free = app.mouse && app.focused && app.menu === null && app.picker === null && app.browser === null && !app.choosing() && app.resizing === "" && carried === "" && app.renaming === null
   const under = free && pointerX >= view.x && pointerX < view.x + width && pointerY >= view.y && pointerY < view.y + view.rows ? (lines[app.sidebarTop + pointerY - view.y]?.id ?? "") : ""
+  app.tiles = []
   for (let row = 0; row < view.rows; row++) {
     const line = lines[app.sidebarTop + row]
     if (!line) {
       break
     }
     const y = view.y + row
+    if (line.row !== null) {
+      app.tiles.push({ id: line.id, section: line.section, y })
+    }
     // Without a tint, only an inverse row can show where the keys are: too loud while they are not.
-    const on = line.id !== "" && line.id === chosen && (app.sidebarFocus || look.raised >= 0)
+    const on = line.id !== "" && line.id === chosen && (app.sidebarFocus || carried !== "" || look.raised >= 0)
     const current = line.id !== "" && line.id === app.listedId()
     if (on) {
       fill(frame.cells, { x: view.x, y, columns: width, rows: 1 }, look.chosen)
@@ -408,6 +423,10 @@ function drawSidebar(app: App, look: Look, rect: Rect): void {
     }
     if (current) {
       text(frame, view.x, y, "▌", on ? look.chosen : look.accent)
+    }
+    if (carried !== "" && line.id === carried) {
+      // In the hand of the mouse.
+      text(frame, view.x, y, "▌", overlay(look, look.warn, look.chosen))
     }
     const plain = on ? look.chosen : look.plain
     const dim = on ? look.chosenDim : look.dim
@@ -493,6 +512,15 @@ function drawSideRow(
       end = at
       button(at, " zz ", "Snooze this thread until later", "z", () => app.menuSnooze(row.id, at, y))
     }
+  }
+  const renaming = app.renaming
+  if (renaming !== null && renaming.id === row.id) {
+    const field = { x: x + 3, y, columns: Math.max(1, end - x - 4), rows: 1 }
+    renaming.x = field.x
+    const cursor = drawLine(frame, renaming.editor, field, plain, look.selected)
+    frame.cursor = { x: cursor, y }
+    hit(app, field.x, y, field.columns, 1, () => {}, "rename", { within })
+    return
   }
   const strong = attention !== "idle" && plain === look.plain ? look.bold : plain
   text(frame, x + 3, y, cut(clean(row.title), end - x - (end === right ? 3 : 4)), line.kind === "single" ? dim : strong)
@@ -949,8 +977,9 @@ function drawComposer(app: App, look: Look, rect: Rect): number {
   const most = Math.max(1, Math.min(10, Math.floor(rect.rows / 2) - 2 - head))
   const rows = Math.max(1, Math.min(most, app.editor.rows(columns).length))
   const top = rect.y + rect.rows - rows - head - 2
-  const style = app.sidebarFocus || app.aside.focus || app.readOnly() ? look.faint : planning ? look.warn : look.accent
-  drawBox(frame.cells, { x: rect.x, y: top, columns: rect.columns, rows: rows + head + 2 }, { border: "rounded", style })
+  const shell = app.shelling()
+  const style = app.sidebarFocus || app.aside.focus || app.readOnly() ? look.faint : shell ? look.good : planning ? look.warn : look.accent
+  drawBox(frame.cells, { x: rect.x, y: top, columns: rect.columns, rows: rows + head + 2 }, { border: "rounded", style, ...(shell ? { title: "Shell command", titleStyle: style } : {}) })
   if (head > 0) {
     drawAttached(app, look, { x: rect.x + 4, y: top + 1, columns, rows: 1 })
   }
@@ -1194,6 +1223,11 @@ function drawStatus(app: App, look: Look, x: number, y: number, width: number): 
     return
   }
   let right = x + width
+  // At the end of the panel where that is there: always the corner of the window.
+  if (!app.aside.shown) {
+    const from = drawUpdate(app, look, right, y)
+    right = from < right ? from - 3 : right
+  }
   if (session !== null && session.phase !== "online" && session.shell.ready) {
     const wait = Math.max(0, Math.ceil((session.retryAt - Date.now()) / 1000))
     const label =
@@ -1271,21 +1305,31 @@ function drawPicker(app: App, look: Look, rect: Rect): void {
   cover(app, x, y, width, height, () => {})
   fill(frame.cells, area, look.plain)
   drawBox(frame.cells, area, { border: "rounded", title: picker.title, style: look.accent, titleStyle: look.bold })
-  Input.Root(
-    frame,
-    {
-      id: "picker",
-      autoFocus: true,
-      label: picker.title || "Search",
-      value: picker.query,
-      placeholder: picker.placeholder,
-      onValueChange: (value) => {
-        picker.query = value
-        picker.at = 0
+  const field = { x: x + 3, y: y + 1, columns: width - 6, rows: 1 }
+  const label = picker.title || "Search"
+  if (picker.editor !== null) {
+    EditorField.Root(
+      frame,
+      { id: "picker-text", autoFocus: true, label, editor: picker.editor, placeholder: picker.placeholder, plain: look.plain, dim: look.dim, chosen: look.selected, onSubmit: () => app.choose(0) },
+      (root) => EditorField.Field(root, field),
+    )
+  } else {
+    Input.Root(
+      frame,
+      {
+        id: "picker",
+        autoFocus: true,
+        label,
+        value: picker.query,
+        placeholder: picker.placeholder,
+        onValueChange: (value) => {
+          picker.query = value
+          picker.at = 0
+        },
       },
-    },
-    (root) => Input.Field(root, { x: x + 3, y: y + 1, columns: width - 6, rows: 1 }),
-  )
+      (root) => Input.Field(root, field),
+    )
+  }
   if (free) {
     return
   }
@@ -1550,6 +1594,7 @@ const KEYS: [string, string][] = [
   ["tab", "Queue the message until the agent is done"],
   ["shift+enter", "New line; alt+enter and ctrl+j too"],
   ["@  /  $", "Mention a file, run a command, use a skill"],
+  ["!", "First in a message: run the rest as a shell command, in a terminal"],
   ["ctrl+v", "Paste an image or a file; alt+v where the terminal keeps ctrl+v"],
   ["drop files", "Attach them; ctrl+z right after writes their paths instead"],
   ["shift+arrows", "Select; a drag or a double click does too"],
@@ -1579,6 +1624,8 @@ const KEYS: [string, string][] = [
   ["", "In the sidebar"],
   ["enter", "Open"],
   ["n  s  z  p  m", "New thread, settle, snooze, pin, move to a project"],
+  ["r", "Rename; two clicks do too"],
+  ["shift+↑ shift+↓", "Move the thread up or down; a drag does too"],
   ["right click", "What else can be done with a thread"],
   ["drag", "Its divider or the panel's, for the width; two clicks put it back"],
   ["", ""],

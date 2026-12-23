@@ -125,6 +125,8 @@ export function uninstall(program: string, all: boolean): string {
   const settings = configDir()
   const known = existsSync(join(settings, "config.json"))
   forgetApp(program)
+  // An installation that crashed can leave it.
+  rmSync(join(dir, ".t3tui.lock"), { recursive: true, force: true })
   let alone = true
   if (process.platform === "win32") {
     alone = removeOnWindows(program)
@@ -142,7 +144,7 @@ export function uninstall(program: string, all: boolean): string {
   }
   if (all && existsSync(settings)) {
     for (const name of readdirSync(settings)) {
-      if (name === "app" || name === "window.toml" || /^config\.json(\.\d+\.tmp)?$/.test(name)) {
+      if (name === "app" || name === "window.toml" || /^resume-[\d-]+\.json$/.test(name) || /^config\.json(\.\d+\.tmp)?$/.test(name)) {
         rmSync(join(settings, name))
       }
     }

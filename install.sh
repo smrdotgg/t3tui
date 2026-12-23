@@ -6,6 +6,7 @@
 # T3TUI_INSTALL         the folder to install to (default: ~/.local/bin)
 # T3TUI_NO_MODIFY_PATH  set to 1 to leave your shell's startup file alone
 # T3TUI_NO_APP          set to 1 to not add T3TUI to your applications
+# T3TUI_AUTO            set to 1 by a t3tui that updates by itself: only over an older one
 set -eu
 
 fancy=0
@@ -13,6 +14,8 @@ off= esc= yes= good= dim=
 bar=
 sums=
 work=
+lock=
+fresh=
 
 fail() {
   still
@@ -24,6 +27,8 @@ leave() {
   still
   [ -z "$sums" ] || kill "$sums" 2>/dev/null || true
   [ -z "$work" ] || rm -rf "$work"
+  [ -z "$fresh" ] || rm -f "$fresh"
+  [ -z "$lock" ] || rmdir "$lock" 2>/dev/null || true
 }
 
 has() {
@@ -173,6 +178,29 @@ sum() {
   fi
 }
 
+# Has the folder to itself from here on, among all that install to it at the same time. Everything is
+# downloaded by then, so this never waits for a network. A lock that a crash left behind counts for a
+# minute or two. Even two at once would do no harm: each file is moved into place whole.
+take_turn() {
+  tries=0
+  until mkdir "$dir/.t3tui.lock" 2>/dev/null; do
+    if [ -n "$(find "$dir/.t3tui.lock" -prune -mmin +1 2>/dev/null)" ]; then
+      # By another name first: only one of those that wait can do that.
+      if mv "$dir/.t3tui.lock" "$dir/.t3tui.lock.$$" 2>/dev/null; then rm -rf "$dir/.t3tui.lock.$$"; fi
+      continue
+    fi
+    tries=$((tries + 1))
+    [ "$tries" -lt 180 ] || fail "$dir is in use by another installation."
+    sleep 1
+  done
+  lock="$dir/.t3tui.lock"
+}
+
+# Whether version $1 came before $2. Something that does not say its version did too.
+older() {
+  echo "$1 $2" | awk 'NF < 2 { exit 0 } { split($1, a, "."); split($2, b, "."); for (i = 1; i <= 3; i++) if (a[i] + 0 != b[i] + 0) exit !(a[i] + 0 < b[i] + 0); exit 1 }'
+}
+
 add_to_path() {
   case ":$PATH:" in
     *":$dir:"*) return ;;
@@ -232,6 +260,10 @@ main() {
 
   name="t3tui-$os-$arch.tar.gz"
   dir="${T3TUI_INSTALL:-$HOME/.local/bin}"
+  if [ "${T3TUI_AUTO:-}" = 1 ]; then
+    # Before it downloads anything. One that was uninstalled in the meantime stays so.
+    [ -f "$dir/t3tui" ] && [ -w "$dir" ] || fail "there is no t3tui in $dir that can be updated."
+  fi
   work="$(mktemp -d)"
   trap leave EXIT
   trap 'exit 1' HUP INT TERM
@@ -264,12 +296,21 @@ $(cat "$work/SHA256SUMS.log")"
 
   tar -xzf "$file" -C "$work"
   mkdir -p "$dir"
+  [ -w "$dir" ] || fail "$dir is not yours to write to."
+  take_turn
   before=
   if [ "$fancy" = 1 ] && [ -x "$dir/t3tui" ]; then before="$("$dir/t3tui" --version 2>/dev/null || true)"; fi
   # Moved into place, so a t3tui that is running keeps its own file.
-  cp "$work/t3tui" "$dir/.t3tui.new"
-  chmod 755 "$dir/.t3tui.new"
-  mv -f "$dir/.t3tui.new" "$dir/t3tui"
+  fresh="$dir/.t3tui.$$.new"
+  cp "$work/t3tui" "$fresh"
+  chmod 755 "$fresh"
+  if [ "${T3TUI_AUTO:-}" = 1 ]; then
+    version="$("$fresh" --version)" || fail "the new version does not run here."
+    # Another one may have done all this while this one downloaded.
+    older "$("$dir/t3tui" --version 2>/dev/null || true)" "$version" || exit 0
+  fi
+  mv -f "$fresh" "$dir/t3tui"
+  fresh=
   if [ -d "$work/window" ]; then
     # What draws the app's own window, for `t3tui app`.
     share="${XDG_DATA_HOME:-$HOME/.local/share}/t3tui/window"
@@ -290,6 +331,7 @@ $(cat "$work/SHA256SUMS.log")"
     said="$("$dir/t3tui" app refresh 2>/dev/null || true)"
     if [ -n "$said" ]; then step "In your apps" "as T3TUI" "$said"; fi
   fi
+  [ "${T3TUI_AUTO:-}" != 1 ] || exit 0
   add_to_path
   if [ "$fancy" = 1 ]; then
     if [ -n "$before" ]; then

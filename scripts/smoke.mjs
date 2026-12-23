@@ -4,7 +4,7 @@
 import assert from "node:assert/strict"
 import { spawn, spawnSync } from "node:child_process"
 import { createHash } from "node:crypto"
-import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
+import { chmodSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
 import { createServer } from "node:http"
 import { tmpdir } from "node:os"
 import { delimiter, join, resolve } from "node:path"
@@ -375,6 +375,27 @@ if (pty === null) {
   assert.equal(usage.untilDay, new Intl.DateTimeFormat("sv").format(new Date()))
   console.log(`ok  asks for usage by the days of ${usage.timeZone}, up to ${usage.untilDay}`)
   await type("\x1b")
+  await new Promise((done) => setTimeout(done, 300))
+  // Twice: the second time by the one that started it the first time.
+  await type("not sent")
+  for (let time = 0; time < 2; time++) {
+    await type("\x0b")
+    await type("restart")
+    await new Promise((done) => setTimeout(done, 300))
+    output = ""
+    await type("\r")
+    await until("starts again with what was written", () => output.includes("\x1b[?1049h") && output.includes("Smoke signal") && output.includes("not sent"))
+    await new Promise((done) => setTimeout(done, 500))
+    output = ""
+    await type("!")
+    await until("takes the keys", () => output.includes("!"))
+    terminal.write("\x7f")
+    await new Promise((done) => setTimeout(done, 300))
+  }
+  assert.deepEqual(readdirSync(home).filter((name) => name.startsWith("resume")), [])
+  console.log("ok  starts again where it was")
+  // The first clears the message.
+  await type("\x03")
   await new Promise((done) => setTimeout(done, 300))
   await type("\x03")
   await type("\x03")

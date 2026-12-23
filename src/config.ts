@@ -41,6 +41,8 @@ export interface Config {
   tips: boolean
   /** Whether t3tui says so when the mouse does not reach it. */
   mouseNotice: boolean
+  /** Whether t3tui installs newer versions by itself. */
+  autoUpdate: boolean
   /** The editor that opened a folder last. */
   editor: string
   /** The sidebar's folded sections that were left open. */
@@ -99,6 +101,7 @@ export function loadConfig(): Config {
     popup: get(raw, "popup") !== false,
     tips: get(raw, "tips") !== false,
     mouseNotice: get(raw, "mouseNotice") !== false,
+    autoUpdate: get(raw, "autoUpdate") !== false,
     editor: str(raw, "editor"),
     open,
     usage: str(raw, "usage"),

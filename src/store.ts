@@ -1,5 +1,6 @@
 import { plural } from "./format.ts"
 import { bool, get, isObj, list, num, type Obj, obj, str, time } from "./json.ts"
+import { placeAt } from "./order.ts"
 import { sentMessage } from "./sent.ts"
 
 export interface Project {
@@ -56,6 +57,11 @@ export interface Limit {
 /** `waiting` is between turns: the agent goes on by itself when its background work ends. */
 export type Attention = "approval" | "input" | "working" | "waiting" | "failed" | "done" | "idle"
 export type Section = "pinned" | "active" | "working" | "snoozed" | "settled"
+
+/** The sections a person can arrange. */
+export const MOVABLE: Section[] = ["pinned", "active", "working"]
+/** How far the server's clock may be from this one. T3 Code allows for the same. */
+export const SKEW_MS = 60_000
 
 /** A run can end just before the next one starts, so a thread stays among the working this long. */
 const LINGER_MS = 2_000
@@ -235,6 +241,31 @@ export class ThreadRow {
     )
   }
 
+  /** The time a section goes by where nobody arranged it. */
+  since(section: Section): number {
+    return section === "settled"
+      ? time(this.raw, "settledAt") || this.activity()
+      : section === "working"
+        ? Math.max(time(this.raw, "latestUserMessageAt"), time(this.raw, "createdAt"))
+        : this.activity()
+  }
+
+  /** Where it is in its section: where a person put it, until something new happens in it, and else by time. */
+  place(section: Section): string {
+    if (section === "pinned") {
+      return str(this.raw, "pinOrderKey")
+    }
+    const at = this.since(section)
+    const own = MOVABLE.includes(section) ? str(this.raw, "activeOrderKey") : ""
+    const moved = time(this.raw, "activeOrderAt")
+    if (own === "" || moved === 0 || at > moved) {
+      return placeAt(at)
+    }
+    // One at the top does not stay above what comes later.
+    const top = placeAt(moved + SKEW_MS)
+    return own < top ? top : own
+  }
+
   /** Whether the thread belongs in the list, rather than under the thread that started it. */
   get listed(): boolean {
     const lineage = obj(this.raw, "lineage")
@@ -410,21 +441,16 @@ export class Shell {
     return ""
   }
 
-  /** The listed threads of a section, the one with the newest activity first. */
+  /** The listed threads of a section: as a person arranged them, and else the newest activity first. */
   section(section: Section, now: number): ThreadRow[] {
-    const rows: { row: ThreadRow; at: number }[] = []
+    const rows: { row: ThreadRow; place: string }[] = []
     for (const row of this.threads.values()) {
       if (row.listed && row.section(now) === section) {
-        const at =
-          section === "settled"
-            ? time(row.raw, "settledAt") || row.activity()
-            : section === "working"
-              ? Math.max(time(row.raw, "latestUserMessageAt"), time(row.raw, "createdAt"))
-              : row.activity()
-        rows.push({ row, at })
+        // Pinned threads without a place are below those with one, the newest first.
+        rows.push({ row, place: row.place(section) || `~${placeAt(time(row.raw, "createdAt"))}` })
       }
     }
-    rows.sort((left, right) => right.at - left.at || (left.row.id < right.row.id ? -1 : 1))
+    rows.sort((left, right) => (left.place < right.place ? -1 : left.place > right.place ? 1 : left.row.id < right.row.id ? -1 : 1))
     return rows.map((item) => item.row)
   }
 }

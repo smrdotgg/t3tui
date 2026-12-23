@@ -183,8 +183,8 @@ export function snapshot(id: string, items: Obj[], more: Obj = {}, extra: Obj = 
 }
 
 export function start(columns = 110, rows = 32, options: { threads?: Obj[]; config?: Partial<Config>; colors?: ColorDepth } = {}) {
-  const config: Config = { servers: [server], last: server.id, model: null, sidebar: true, sidebarColumns: 34, aside: true, asideColumns: 38, fold: true, popup: true, tips: true, mouseNotice: true, editor: "", open: [], usage: "", ...options.config }
-  const log = { quit: 0, terminal: [] as string[], copied: [] as string[], opened: [] as string[], opens: true, clip: { files: [], text: "", problem: "" } as Clip }
+  const config: Config = { servers: [server], last: server.id, model: null, sidebar: true, sidebarColumns: 34, aside: true, asideColumns: 38, fold: true, popup: true, tips: true, mouseNotice: true, autoUpdate: true, editor: "", open: [], usage: "", ...options.config }
+  const log = { quit: 0, terminal: [] as string[], copied: [] as string[], opened: [] as string[], restarted: [] as Obj[], opens: true, clip: { files: [], text: "", problem: "" } as Clip }
   let session: FakeSession | null = null
   const app: App = new App(config, {
     redraw: () => screen.frame.redraw(),
@@ -194,6 +194,7 @@ export function start(columns = 110, rows = 32, options: { threads?: Obj[]; conf
     terminal: (sequence) => log.terminal.push(sequence),
     clipboard: () => Promise.resolve(log.clip),
     copy: (value) => log.copied.push(value),
+    restart: (left) => log.restarted.push(left),
     open: (url) => {
       log.opened.push(url)
       return Promise.resolve(log.opens)

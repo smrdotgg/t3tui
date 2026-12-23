@@ -1,4 +1,4 @@
-import { capturePointer, createMultilineEditing, definePrimitive, type Key, type PrimitiveContext, type RootProps, scrollIntoView, text, textIndexAt, textRowOf, type TextRow, widthOf, wrapTextRows } from "tui"
+import { capturePointer, createMultilineEditing, definePrimitive, type Frame, type Key, type PrimitiveContext, type Rect, type RootProps, scrollIntoView, text, textIndexAt, textRowOf, type TextRow, widthOf, wrapTextRows } from "tui"
 
 const editing = createMultilineEditing()
 /** Presses this close together, on one spot, are a double click. */
@@ -24,6 +24,8 @@ export class Editor {
   /** The first row in view, or the first column of a field with a single line. */
   offset = 0
   single = false
+  /** Called when the mouse goes down in it. */
+  onPress: () => void = () => {}
   private changed: (value: string) => void
   private laid: TextRow[] = []
   private laidFor = ""
@@ -155,6 +157,7 @@ export class Editor {
 
   /** The mouse went down: one click puts the cursor, two choose a word, three a line. */
   press(row: number, column: number): void {
+    this.onPress()
     const index = this.indexAt(row, column)
     const now = Date.now()
     this.clicks = index === this.clickIndex && now - this.clickAt < CLICK_MS ? (this.clicks % 3) + 1 : 1
@@ -203,6 +206,20 @@ function sideways(editor: Editor, columns: number): TextRow {
   const start = textIndexAt(value, whole, wanted)
   editor.offset = widthOf(value.slice(0, start))
   return { start, end: textIndexAt(value, whole, editor.offset + columns) }
+}
+
+/** Draws a single line with its selection, and gives the column of the cursor in it. */
+export function drawLine(frame: Frame, editor: Editor, rect: Rect, plain: number, chosen: number): number {
+  const { x, y, columns } = rect
+  const line = sideways(editor, columns)
+  const { from, to } = editor.range()
+  const start = Math.max(line.start, Math.min(line.end, from))
+  const end = Math.max(line.start, Math.min(line.end, to))
+  const value = editor.value
+  let next = text(frame, x, y, value.slice(line.start, start), plain, rect)
+  next = text(frame, next, y, value.slice(start, end), chosen, rect)
+  text(frame, next, y, value.slice(end, line.end), plain, rect)
+  return x + Math.min(Math.max(0, columns - 1), widthOf(value.slice(line.start, editor.cursor)))
 }
 
 function createEditorField() {

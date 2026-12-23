@@ -40,7 +40,7 @@ const colorOf = (value: number): "default" | number | `#${string}` =>
 export function drawOver(app: App, frame: Frame): void {
   const { x, y } = frame.pointer
   app.over = app.focused ? app.overAt(x, y) : ""
-  app.point(app.over === "divider" || app.over === "aside-divider" || app.resizing !== "" ? "ew-resize" : app.over === "" ? "default" : "pointer")
+  app.point(app.over === "divider" || app.over === "aside-divider" || app.resizing !== "" ? "ew-resize" : app.carried !== null ? "grabbing" : app.over === "rename" ? "text" : app.over === "" ? "default" : "pointer")
   if (app.over === "") {
     return
   }
@@ -113,6 +113,20 @@ export function drawTip(app: App, look: Look): void {
   drawBox(frame.cells, area, { border: "rounded", style: look.dim })
   const next = text(frame, x + 2, y + 1, label, look.plain)
   text(frame, next + 3, y + 1, place.keys, look.accent)
+}
+
+/** Says that there is a newer t3tui, at the right end of a row, and gives where that begins. */
+export function drawUpdate(app: App, look: Look, right: number, y: number): number {
+  const state = app.updates?.state ?? ""
+  if (state === "") {
+    return right
+  }
+  const label = state === "restart" ? " Restart to update " : "Update available"
+  const from = rightText(look.frame, right, y, label, state === "restart" ? look.raisedAccent : look.accent)
+  hit(app, from, y, widthOf(label), 1, () => app.pressUpdate(), "", {
+    tip: state === "restart" ? `Open ${app.updates?.installed ?? ""} here, with your thread and what you wrote` : `${app.updates?.released ?? ""} is out. Click to copy the command: t3tui update`,
+  })
+  return from
 }
 
 // How tui keeps a style: traits as bits, a color as its number, and a pair of colors in the id itself.

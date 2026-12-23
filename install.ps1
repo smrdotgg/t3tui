@@ -5,6 +5,7 @@
 # $env:T3TUI_INSTALL         the folder to install to (default: %LOCALAPPDATA%\Programs\t3tui)
 # $env:T3TUI_NO_MODIFY_PATH  set to 1 to leave your PATH alone
 # $env:T3TUI_NO_APP          set to 1 to not add T3TUI to the Start menu
+# $env:T3TUI_AUTO            set to 1 by a t3tui that updates by itself: only over an older one
 & {
   $ErrorActionPreference = "Stop"
   $ProgressPreference = "SilentlyContinue"
@@ -83,6 +84,10 @@
   # Windows on ARM runs the x64 build too.
   $name = "t3tui-windows-x64.zip"
   $dir = if ($env:T3TUI_INSTALL) { $env:T3TUI_INSTALL } else { Join-Path $env:LOCALAPPDATA "Programs\t3tui" }
+  $auto = $env:T3TUI_AUTO -eq "1"
+  # Before it downloads anything. One that was uninstalled in the meantime stays so.
+  if ($auto -and -not (Test-Path (Join-Path $dir "t3tui.exe"))) { throw "There is no t3tui in $dir to update." }
+  $lock = $null
   $work = Join-Path ([IO.Path]::GetTempPath()) ("t3tui-" + [Guid]::NewGuid())
   New-Item -ItemType Directory -Path $work | Out-Null
   try {
@@ -136,6 +141,23 @@
     [IO.Compression.ZipFile]::ExtractToDirectory($file, "$work\out")
     New-Item -ItemType Directory -Force -Path $dir | Out-Null
     $exe = Join-Path $dir "t3tui.exe"
+    # Has the folder to itself from here on, among all that install to it at the same time. Everything
+    # is downloaded by then, so this never waits for a network. Windows lets go of it after a crash.
+    $held = Join-Path $dir ".t3tui.lock"
+    for ($tries = 0; -not $lock; $tries++) {
+      try { $lock = [IO.File]::Open($held, "OpenOrCreate", "ReadWrite", "None") } catch {
+        # One that may not write there at all does not have to wait for it.
+        $most = if ($_.Exception.InnerException -is [UnauthorizedAccessException]) { 25 } else { 600 }
+        if ($tries -ge $most) { throw "$dir is in use by another installation, or not yours to write to." }
+        Start-Sleep -Milliseconds 200
+      }
+    }
+    if ($auto) {
+      # Another one may have done all this while this one downloaded.
+      $next = [Version](& "$work\out\t3tui.exe" --version)
+      $there = try { [Version](& $exe --version) } catch { $null }
+      if ($there -and $there -ge $next) { return }
+    }
     $before = if ($fancy -and (Test-Path $exe)) { try { & $exe --version } catch {} }
     # The folder "window" has what draws the app's own window. Versions before 0.5.0 have none.
     $names = @("t3tui.exe") + @(Get-ChildItem "$work\out\window" -ErrorAction SilentlyContinue | ForEach-Object { "window\$($_.Name)" })
@@ -143,14 +165,27 @@
     foreach ($name in $names) {
       $to = Join-Path $dir $name
       # Windows will not replace a program that is running, but it will rename it.
-      if (Test-Path $to) { Move-Item $to "$to.old-$([Guid]::NewGuid())" }
-      Copy-Item "$work\out\$name" $to
+      # The new one is there whole before the old one goes, and the old one comes back if it has to.
+      $new = "$to.new-$([Guid]::NewGuid())"
+      $old = "$to.old-$([Guid]::NewGuid())"
+      Copy-Item "$work\out\$name" $new
+      if (Test-Path $to) { Move-Item $to $old }
+      try { Move-Item $new $to } catch {
+        if (Test-Path $old) { Move-Item $old $to }
+        Remove-Item $new -Force -ErrorAction SilentlyContinue
+        throw
+      }
       Remove-Item "$to.old-*" -Force -ErrorAction SilentlyContinue
     }
     # As versions before 0.5.0 named them.
     Remove-Item (Join-Path $dir "t3tui.old-*.exe") -Force -ErrorAction SilentlyContinue
   } finally {
     Remove-Item -Recurse -Force $work
+    if ($lock) {
+      $lock.Dispose()
+      # Where another one waits, that has it by now, and Windows leaves it.
+      Remove-Item $held -Force -ErrorAction SilentlyContinue
+    }
   }
 
   $version = & $exe --version
@@ -170,6 +205,7 @@
     $global:LASTEXITCODE = 0
   }
 
+  if ($auto) { return }
   if ($env:T3TUI_NO_MODIFY_PATH -ne "1") {
     # Read and written unexpanded, so entries such as %USERPROFILE%\bin stay as they are.
     $key = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey("Environment")

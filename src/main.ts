@@ -1,5 +1,5 @@
 import { spawn, spawnSync } from "node:child_process"
-import { mkdtempSync, readSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { colorDepthOf, type Frame, runApp } from "tui"
@@ -9,6 +9,7 @@ import { clearShelf } from "./clipboard.ts"
 import { type Config, configDir, findServer, loadConfig, rememberServer, saveConfig, type Server } from "./config.ts"
 import { own } from "./console.ts"
 import { oneLine } from "./format.ts"
+import { isObj, type Obj, parse, str } from "./json.ts"
 import { parsePairing } from "./link.ts"
 import { SPIN_MS, theme } from "./look.ts"
 import { watchMouse } from "./mouse.ts"
@@ -16,8 +17,8 @@ import { isLoopback, pairOverSsh, pairThroughTunnel } from "./remote.ts"
 import { Session } from "./session.ts"
 import { addApp, isInstalled, openWindow, refreshApp, removeApp } from "./shortcut.ts"
 import { uninstall } from "./uninstall.ts"
-import { during, hasUpdate, installer } from "./update.ts"
-import { REPO, VERSION } from "./version.ts"
+import { during, FILES, hasUpdate, INSTALLER, installer, TRIED, Updates } from "./update.ts"
+import { VERSION } from "./version.ts"
 import { draw } from "./view.ts"
 
 const HELP = `t3tui ${VERSION}, a terminal client for T3 Code
@@ -58,12 +59,10 @@ function fail(message: string): never {
 }
 
 async function update(): Promise<never> {
-  const given = process.env.T3TUI_BASE_URL ?? ""
   const windows = process.platform === "win32"
-  const base = given || `https://github.com/${REPO}/releases/latest/download`
   // Asked for at once with whether there is a newer version: there mostly is when somebody asks.
-  const script = installer(windows ? "install.ps1" : "install.sh", base).catch((error: unknown) => messageOf(error))
-  const both = Promise.all([given === "" ? hasUpdate() : Promise.resolve(true), script])
+  const script = installer(INSTALLER, FILES).catch((error: unknown) => messageOf(error))
+  const both = Promise.all([TRIED === "" ? hasUpdate() : Promise.resolve(true), script])
   const [has, text] = process.stdout.isTTY === true ? await during("Looking for a newer version", both, (part) => process.stdout.write(part)) : await both
   if (!has) {
     process.stdout.write(`t3tui ${VERSION} is the newest version.\n`)
@@ -153,24 +152,77 @@ function printThreads(server: Server): Promise<number> {
   })
 }
 
-function open(config: Config, server: Server | null, mouse: boolean): void {
+/** What a t3tui ends with to be started again, by the one that started it. */
+const AGAIN = 75
+/** Given to a t3tui that takes over from another one, with the file that says where that left off. */
+const RESUME = "--resume"
+
+/** Starts the t3tui that is installed now, in this one's place and terminal, for as long as it is asked to. */
+function startAgain(program: string, file: string, mouse: boolean): never {
+  // No program can turn into another one here, so this one waits for it.
+  let status: number | null = AGAIN
+  while (status === AGAIN) {
+    status = spawnSync(program, [RESUME, file, ...(mouse ? [] : ["--no-mouse"])], { stdio: "inherit" }).status
+  }
+  if (status !== 0 && existsSync(file)) {
+    fail(`The new version did not start. What you had written is in ${file}`)
+  }
+  process.exit(status ?? 1)
+}
+
+/** What the t3tui before this one had open, or null. */
+function leftOff(file: string): Obj | null {
+  if (!existsSync(file)) {
+    return null
+  }
+  const left = parse(readFileSync(file, "utf8"))
+  rmSync(file, { force: true })
+  return isObj(left) ? left : null
+}
+
+/** `resumed` is the file of the t3tui that started this one and waits for it, or "". */
+function open(config: Config, server: Server | null, mouse: boolean, resumed: string, left: Obj | null): void {
+  const program = process.execPath
   let frameNow: Frame | null = null
   let stopping = false
+  const close = () => {
+    stopping = true
+    app.session?.stop()
+    app.aside.stop()
+    app.point("default")
+    clearShelf()
+  }
   const app = new App(
     config,
     {
       redraw: () => running.redraw(),
       quit: () => {
         if (!stopping) {
-          stopping = true
-          app.session?.stop()
-          app.aside.stop()
-          app.point("default")
-          clearShelf()
+          close()
           process.stdout.write("\x1b]0;\x07")
           running.exit(0)
         }
       },
+      ...(isInstalled(program)
+        ? {
+            restart: (left: Obj) => {
+              if (stopping) {
+                return
+              }
+              // It has messages in it, so only its owner can read it.
+              mkdirSync(configDir(), { recursive: true, mode: 0o700 })
+              const file = resumed || join(configDir(), `resume-${process.pid}-${Date.now()}.json`)
+              writeFileSync(file, JSON.stringify(left), { mode: 0o600 })
+              close()
+              if (resumed !== "") {
+                running.exit(AGAIN)
+              } else {
+                running.stop()
+                startAgain(program, file, mouse)
+              }
+            },
+          }
+        : {}),
       terminal: (sequence) => {
         process.stdout.write(sequence)
       },
@@ -215,6 +267,13 @@ function open(config: Config, server: Server | null, mouse: boolean): void {
       running.redraw()
     }
   }, 1000)
+  if (isInstalled(program)) {
+    const updates = new Updates(program, () => config.autoUpdate, () => running.redraw())
+    app.updates = updates
+    void updates.ask()
+    setInterval(() => void updates.ask(), 60 * 60_000)
+    setInterval(() => void updates.look(), 10_000)
+  }
   if (mouse) {
     watchMouse(
       () => app.heard,
@@ -225,6 +284,9 @@ function open(config: Config, server: Server | null, mouse: boolean): void {
     )
   }
   app.start(server)
+  if (left !== null) {
+    app.resume(left)
+  }
 }
 
 function lastServer(config: Config): Server | null {
@@ -236,6 +298,7 @@ async function main(): Promise<void> {
   let ssh = ""
   let mouse = true
   let all = false
+  let resumed = ""
   const args = process.argv.slice(2)
   for (let index = 0; index < args.length; index++) {
     const arg = args[index] ?? ""
@@ -249,6 +312,8 @@ async function main(): Promise<void> {
     }
     if (arg === "--no-mouse") {
       mouse = false
+    } else if (arg === RESUME) {
+      resumed = args[++index] ?? ""
     } else if (arg === "--all" && words[0] === "uninstall") {
       all = true
     } else if (arg === "--ssh") {
@@ -346,7 +411,8 @@ async function main(): Promise<void> {
   if (process.stdin.isTTY !== true || process.stdout.isTTY !== true) {
     fail("t3tui needs a terminal.")
   }
-  open(config, server, mouse)
+  const left = resumed === "" ? null : leftOff(resumed)
+  open(config, findServer(config, str(left, "server")) ?? server, mouse, resumed, left)
 }
 
 main().catch((error: unknown) => {

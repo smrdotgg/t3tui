@@ -2,7 +2,7 @@
 // It needs node-pty.
 import assert from "node:assert/strict"
 import { spawn, spawnSync } from "node:child_process"
-import { mkdtempSync, rmSync } from "node:fs"
+import { chmodSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs"
 import { homedir, tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -78,6 +78,36 @@ async function check(name, title, file, args, more) {
   return spent
 }
 
+/** A t3tui that is open puts the newest version in the place of what is installed, without a word. */
+async function updatesItself() {
+  const whole = readFileSync(program)
+  const terminal = pty.spawn(program, [], { name: "xterm-256color", cols: 100, rows: 30, env: { ...env, T3TUI_HOME: join(work, "home") }, cwd: process.cwd() })
+  let raw = ""
+  terminal.onData((data) => (raw += data))
+  await new Promise((done) => setTimeout(done, 1500))
+  // It is open, and has not heard of a newer version yet. Something else takes its place, as a program that does not run.
+  renameSync(program, `${program}.old-try`)
+  writeFileSync(program, "nothing\n")
+  chmodSync(program, 0o755)
+  const end = Date.now() + 45_000
+  while (!same(whole)) {
+    assert.ok(Date.now() < end, `It did not update by itself.\n${JSON.stringify(raw.slice(-2000))}`)
+    await new Promise((done) => setTimeout(done, 200))
+  }
+  assert.ok(!/Downloading|install/i.test(raw), raw)
+  terminal.kill()
+  console.log("ok  t3tui updates by itself")
+}
+
+function same(whole) {
+  try {
+    return readFileSync(program).equals(whole)
+  } catch {
+    // Windows is still busy with it.
+    return false
+  }
+}
+
 try {
   const shells = windows ? ["powershell.exe", "pwsh.exe"] : ["sh"]
   for (const shell of shells) {
@@ -93,10 +123,16 @@ try {
     assert.ok(!narrow.raw.includes("%"), narrow.raw)
     console.log(`--- ${shell} with no room for a bar: ${narrow.spent} ms`)
     rmSync(dir, { recursive: true, force: true })
-    const seen = await check(`a first install in ${shell}`, "Installing t3tui", shell, command, windows && shell === "pwsh.exe" ? { WT_SESSION: "made-up" } : {})
+    let seen = await check(`a first install in ${shell}`, "Installing t3tui", shell, command, windows && shell === "pwsh.exe" ? { WT_SESSION: "made-up" } : {})
+    if (seen >= narrow.spent + 1000) {
+      // A busy machine can hold up one of them. A bar that takes time does so again.
+      rmSync(dir, { recursive: true, force: true })
+      seen = await check(`a first install in ${shell}, again`, "Installing t3tui", shell, command, {})
+    }
     assert.ok(seen < narrow.spent + 1000, `The bar takes time of its own: ${seen} ms with it, and ${narrow.spent} ms without.`)
     if (only === "" && shell === shells[0]) {
       await check("t3tui update", "Updating t3tui", program, ["update"])
+      await updatesItself()
     }
     rmSync(dir, { recursive: true, force: true })
   }
