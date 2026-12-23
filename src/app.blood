@@ -281,6 +281,12 @@ pub struct Burst {
     pub at: i64 = 0
 }
 
+/// Where a text field was last drawn: "composer", "query", "connect", "custom", "rename" or "browser".
+pub struct FieldArea {
+    pub what: str
+    pub rect: cells.Rect
+}
+
 pub struct Timer {
     pub id: i64
     pub at: i64
@@ -365,6 +371,7 @@ pub struct App {
     pub help_top: i64 = 0
     pub panel: Panel = Panel {}
     pub hits: Vec<draw.Hit> = []
+    pub fields: Vec<FieldArea> = []
     /// What the mouse was over when the screen was last drawn, as `over_at` names it.
     pub over: str = ""
     /// Where the mouse rests on a button that has something to say, and which one that is.
