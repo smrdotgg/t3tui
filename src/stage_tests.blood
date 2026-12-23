@@ -48,3 +48,14 @@ test "the shape of the pointer is read from its sequence" {
     assert stage.shape_in("\x1b]22;text\x07") == .Some("text")
     assert stage.shape_in("\x1b]0;title\x07") == .None
 }
+
+priv fn ended_as(mut a: app.App, move _w: act.Args, move reply: act.Reply) { a.say("${reply.failed} ${reply.problem}", false) }
+
+test "a stream that ends without a reason did what it was to do" {
+    let a = small(1_000)
+    for (reason, said) in [("", "false "), ("Gone.", "true Gone.")] {
+        let id = a.stream("x", js.empty(), act.Take { run: |_a, move _w, move _i| {}, with: act.Args {} }, act.Then { run: ended_as, with: act.Args {} })
+        stage.hear(mut a, .Ended { id, reason: reason.clone() })
+        assert a.toast.text == said
+    }
+}

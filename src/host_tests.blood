@@ -169,7 +169,8 @@ test "the first frame is whole and the next has only what changed" {
     sample(mut f)
     f.cursor = .Some(frame.Point { x: 2, y: 0 })
     assert shown(mut p, f) == "$ESC[0m$ESC[2J$ESC[1;1H$ESC[0;1;38;2;255;100;50mab$GO$ESC[1;3H$ESC[?25h"
-    assert shown(mut p, f) == "$ESC[?25h"
+    p.paint(f)
+    assert p.out.len() == 0
     let _ = f.text(1, 0, "X", 0)
     f.cursor = .Some(frame.Point { x: 3, y: 1 })
     assert shown(mut p, f) == "$ESC[1;2H$ESC[0mX$ESC[2;4H$ESC[?25h"

@@ -642,6 +642,8 @@ struct Painter {
     /// Whether the cursor is where `x` and `y` say: a wide character or a cluster may have been
     /// drawn in a width of the terminal's own.
     placed: bool = false
+    /// Where the last frame left the cursor.
+    cursor: Option<frame.Point> = .None
 }
 
 /// Draws everything next time.
@@ -758,8 +760,13 @@ priv fn Painter.row(mut p: Painter, f: frame.Frame, y: i64) {
             let char: u32 = f.cells.chars[at]
             let style: i64 = f.cells.styles[at]
             if !p.known && char == 0x20 && style == 0 {
-                x += 1
-                continue
+                let blank: u64 = 1
+                while x + blank < columns && f.cells.chars[at + blank] == 0x20 && f.cells.styles[at + blank] == 0 { blank += 1 }
+                // The space between two words is written: a move of the cursor is longer.
+                if blank >= GAP || x + blank >= columns || p.y != y || p.x != x.to_i64() || !p.placed {
+                    x += blank
+                    continue
+                }
             }
             if width != 0 {
                 p.move_to(x.to_i64(), y)
@@ -797,7 +804,14 @@ fn Painter.paint(mut p: Painter, f: frame.Frame) {
         p.placed = false
         p.out.push_str("\u{1b}[0m\u{1b}[2J")
     }
+    let start = p.out.len()
     for y in 0..p.rows { p.row(f, y) }
+    // A frame that is the same as the last one writes nothing.
+    if p.known && p.out.len() == start && f.cursor == p.cursor {
+        p.out.clear()
+        return
+    }
+    p.cursor = f.cursor
     if !p.link.is_empty() {
         p.set_link("")
         // The style written next writes its link again.
@@ -1088,7 +1102,7 @@ pub fn Host.read(mut h: Host, ms: i64) -> Read needs { terminal.HostSys, termina
 /// Shows a frame: only what changed is written. Returns false when the terminal is gone.
 pub fn Host.show(mut h: Host, f: frame.Frame) -> bool needs { terminal.HostSys, std.os.Libc, std.os.ExitCleanup } {
     h.painter.paint(f)
-    h.term.write(h.painter.out.view_of())
+    h.painter.out.len() == 0 || h.term.write(h.painter.out.view_of())
 }
 
 /// Writes a control sequence as it is, such as the window's title or the bell.

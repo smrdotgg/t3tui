@@ -146,7 +146,7 @@ test "a Git action goes on in its folder, and says how it went" {
     let asked = wanted(mut a)
     assert asked.len() == 1
     assert asked[0].starts_with("stream git.runStackedAction {\"actionId\":\"")
-    assert asked[0].ends_with("\",\"cwd\":\"/home/dev/shop\",\"action\":\"push\",\"expectedBranch\":\"port-env\",\"threadId\":\"t1\",\"projectId\":\"\"}")
+    assert asked[0].ends_with("\",\"cwd\":\"/home/dev/shop\",\"action\":\"push\",\"expectedBranch\":\"port-env\",\"threadId\":\"t1\",\"projectId\":\"p1\"}")
     // One at a time in a folder.
     a.run(all[0].run.clone())
     assert wanted(mut a).len() == 0
@@ -214,7 +214,7 @@ test "shows this thread's terminals, servers and automations" {
     sent(mut a, "servers", "{'servers':[{'port':3000,'processName':'node','pid':9,'url':'http://localhost:3000','terminal':{'threadId':'t1'}},{'port':4000,'processName':'other','agent':{'threadId':'t2'}}]}")
     sent(mut a, "automations", "{'tasks':[{'id':'x','threadId':'t1','title':'Check CI','enabled':true,'nextRunAt':'${at(-30)}'},{'id':'y','threadId':'t2','title':'Not here','enabled':true},{'id':'z','threadId':'t1','title':'Weekly','enabled':false}]}")
     assert said(a) == [
-        "Side chats", "New side chat", "Terminals", "Terminal 2 | ended", "vim", "New terminal", "Servers", ":3000 | node", "Automations", "Check CI | in 30m", "Weekly | paused",
+        "Open in VS Code | alt+o", "shop", "Side chats", "New side chat", "Terminals", "Terminal 2 | ended", "vim", "New terminal", "Servers", ":3000 | node", "Automations", "Check CI | in 30m", "Weekly | paused",
     ]
     sent(mut a, "terminals", "{'type':'remove','threadId':'t1','terminalId':'term-2'}")
     assert aside.own_terminals(a).len() == 1
@@ -231,8 +231,8 @@ test "asks the server for less while the panel is hidden" {
     let shown = a.session.watches.len()
     a.aside.shown = false
     aside.follow(mut a)
-    assert shown == 3
-    assert a.session.watches.len() == 1
+    assert shown == 4
+    assert a.session.watches.len() == 2
 }
 
 test "what a server names cannot send escapes to the terminal" {
@@ -327,7 +327,7 @@ test "the panel draws in any size, and keeps what is chosen in view" {
     let f = frame.Frame.new(40, 20)
     let l = look.of(mut f)
     aside_view.draw_aside(mut a, mut f, l, f.rect)
-    assert a.aside.at == "side+"
+    assert a.aside.at == "editor"
     assert a.aside.top == 0
 }
 
