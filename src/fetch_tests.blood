@@ -1,0 +1,57 @@
+namespace fetch_tests
+
+priv fn read(text: str, step: u64) -> fetch.Reader fails { socket.Fault } {
+    let r = fetch.Reader {}
+    let from: u64 = 0
+    while from < text.len() {
+        let to = std.num.min<u64>(text.len(), from + step)
+        r.push(std.bytes.of_str(text)[from..to])?
+        from = to
+    }
+    r
+}
+
+priv fn body(r: fetch.Reader) -> str { std.text.from_utf8_lossy(r.body) }
+
+test "reads an answer however the network splits it" {
+    for step in [1u64, 3, 1000] {
+        let a = read("HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 200 OK\r\nContent-Length: 5\r\nX: y\r\n\r\nhello, more", step)?
+        assert a.done && a.status == 200 && body(a) == "hello"
+        let b = read("HTTP/1.1 401 No\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n2;x=y\r\nde\r\n0\r\n\r\n", step)?
+        assert b.done && b.status == 401 && body(b) == "abcde"
+        let c = read("HTTP/1.0 200 OK\r\n\r\nall of it", step)?
+        assert !c.done
+        c.end()?
+        assert c.done && body(c) == "all of it"
+        let d = read("HTTP/1.1 302 Found\r\nlocation: /there\r\ncontent-length: 0\r\n\r\n", step)?
+        assert d.done && d.location == "/there"
+        let e = read("HTTP/1.1 204 No Content\r\n\r\n", step)?
+        assert e.done && body(e) == ""
+    }
+}
+
+test "does not take half an answer for a whole one" {
+    let a = read("HTTP/1.1 200 OK\r\ncontent-length: 10\r\n\r\nhalf", 1000)?
+    assert (try a.end()) is .Err(.Failed("the server ended the connection early"))
+    let b = read("HTTP/1.1 200 OK\r\ntransfer-encoding: chunked\r\n\r\n5\r\nha", 1000)?
+    assert (try b.end()).is_err()
+    assert (try read("SSH-2.0-OpenSSH_9.6\r\n\r\n", 1000)).is_err()
+}
+
+test "asks as a web server expects" {
+    let at = socket.address("http://box:3773/a?b=c") ?? socket.Address {}
+    let get = std.text.from_utf8_lossy(fetch.wire(fetch.Ask { url: "", headers: [("authorization", "Bearer x\r\ny: z")] }, at))
+    assert get.starts_with("GET /a?b=c HTTP/1.1\r\nhost: box:3773\r\n")
+    assert get.contains("\r\nauthorization: Bearer xy: z\r\n") && !get.contains("content-length") && get.ends_with("\r\n\r\n")
+    let post = std.text.from_utf8_lossy(fetch.wire(fetch.Ask { method: "POST", url: "", body: std.bytes.of_str("hi") }, at))
+    assert post.contains("\r\ncontent-length: 2\r\n") && post.ends_with("\r\n\r\nhi")
+    assert std.text.from_utf8_lossy(fetch.wire(fetch.Ask { method: "POST", url: "" }, at)).contains("content-length: 0")
+}
+
+test "follows to where the answer is" {
+    let from = socket.address("https://box:1/a/b?c=/d") ?? socket.Address {}
+    assert fetch.follow(from, "/x") == "https://box:1/x"
+    assert fetch.follow(from, "x") == "https://box:1/a/x"
+    assert fetch.follow(from, "//other/x") == "https://other/x"
+    assert fetch.follow(from, "http://other/x") == "http://other/x"
+}

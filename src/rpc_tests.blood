@@ -1,0 +1,110 @@
+namespace rpc_tests
+
+priv fn shown(mut r: rpc.Rpc) -> str {
+    let out: Vec<str> = []
+    for each in move std.mem.replace(mut r.news, []) {
+        out.push(match each {
+            .Reply { id, reply } => "$id ${if reply.failed { "no ${reply.problem} ${reply.sent.encode()}" } else { reply.json.encode() }}"
+            .Item { id, value } => "$id: ${value.encode()}"
+            .Ended { id, reason } => "$id ended $reason"
+        })
+    }
+    std.text.join(out, "|")
+}
+
+priv fn said(mut r: rpc.Rpc) -> str { std.text.join(std.mem.replace(mut r.out, []), "|") }
+
+test "calls, and hears the answer" {
+    let r = rpc.Rpc.new(0)
+    r.call(1, "echo", js.object([("a", js.n(1))]))
+    assert said(mut r) == "{\"_tag\":\"Request\",\"id\":\"1\",\"tag\":\"echo\",\"payload\":{\"a\":1},\"headers\":[]}"
+    r.receive("{\"_tag\":\"Exit\",\"requestId\":\"1\",\"exit\":{\"_tag\":\"Success\",\"value\":{\"b\":[1]}}}", 1)
+    assert shown(mut r) == "1 {\"b\":[1]}"
+    // A second answer is to nothing.
+    r.receive("{\"_tag\":\"Exit\",\"requestId\":\"1\",\"exit\":{\"_tag\":\"Success\",\"value\":2}}", 1)
+    assert shown(mut r) == "" && said(mut r) == ""
+}
+
+test "hears a refusal, with the error that was sent" {
+    let r = rpc.Rpc.new(0)
+    r.call(1, "bad", js.empty())
+    r.receive("{\"_tag\":\"Exit\",\"requestId\":\"1\",\"exit\":{\"_tag\":\"Failure\",\"cause\":[{\"_tag\":\"Fail\",\"error\":{\"_tag\":\"Nope\",\"message\":\"Not that.\"}}]}}", 1)
+    assert shown(mut r) == "1 no Not that. {\"_tag\":\"Nope\",\"message\":\"Not that.\"}"
+}
+
+test "takes a stream a chunk at a time, and says so" {
+    let r = rpc.Rpc.new(0)
+    r.stream(7, "s", js.empty())
+    let _ = said(mut r)
+    r.receive("[{\"_tag\":\"Chunk\",\"requestId\":\"7\",\"values\":[1,{\"a\":2}]}]", 1)
+    r.receive("{\"_tag\":\"Chunk\",\"requestId\":\"7\",\"values\":[3]}", 1)
+    assert shown(mut r) == "7: 1|7: {\"a\":2}|7: 3"
+    assert said(mut r) == "{\"_tag\":\"Ack\",\"requestId\":\"7\"}|{\"_tag\":\"Ack\",\"requestId\":\"7\"}"
+    r.receive("{\"_tag\":\"Exit\",\"requestId\":\"7\",\"exit\":{\"_tag\":\"Success\"}}", 1)
+    assert shown(mut r) == "7 ended "
+}
+
+test "a stream that is ended here says no more, but its chunks are still acknowledged" {
+    let r = rpc.Rpc.new(0)
+    r.stream(7, "s", js.empty())
+    let _ = said(mut r)
+    r.cancel(7)
+    r.cancel(7)
+    r.receive("{\"_tag\":\"Chunk\",\"requestId\":\"7\",\"values\":[3]}", 1)
+    r.receive("{\"_tag\":\"Exit\",\"requestId\":\"7\",\"exit\":{\"_tag\":\"Failure\",\"cause\":[]}}", 1)
+    assert shown(mut r) == ""
+    assert said(mut r) == "{\"_tag\":\"Interrupt\",\"requestId\":\"7\"}|{\"_tag\":\"Ack\",\"requestId\":\"7\"}"
+}
+
+test "says what went wrong as the server put it" {
+    let of = [
+        ("[{\"_tag\":\"Fail\",\"error\":{\"message\":\"No.\",\"detail\":\"Why.\"}}]", "No. Why."),
+        ("[{\"_tag\":\"Fail\",\"error\":{\"message\":\"No: why\",\"detail\":\"why\"}}]", "No: why"),
+        ("[{\"_tag\":\"Fail\",\"error\":{\"detail\":\"Why.\"}}]", "Why."),
+        ("[{\"_tag\":\"Fail\",\"error\":{\"_tag\":\"Nope\"}}]", "Nope"),
+        ("[{\"_tag\":\"Fail\"}]", "The request failed."),
+        ("[{\"_tag\":\"Interrupt\"},{\"_tag\":\"Die\",\"defect\":\"boom\"}]", "boom"),
+        ("[{\"_tag\":\"Die\",\"defect\":{\"message\":\"bad\"}}]", "bad"),
+        ("[{\"_tag\":\"Die\"}]", "The server hit an error."),
+        ("[]", "The request was interrupted."),
+        ("4", "The request was interrupted."),
+    ]
+    for each in of {
+        let (cause, want): (str, str) = each
+        assert rpc.failure_of(js.parse("{\"cause\":$cause}")) == want
+    }
+}
+
+test "asks a quiet server whether it is there, and gives up on it" {
+    let r = rpc.Rpc.new(1_000)
+    r.check(16_000)
+    assert said(mut r) == ""
+    r.check(16_001)
+    r.check(21_000)
+    assert said(mut r) == "{\"_tag\":\"Ping\"}"
+    r.receive("{\"_tag\":\"Pong\"}", 22_000)
+    r.check(37_000)
+    assert said(mut r) == "" && r.broken == ""
+    r.check(52_001)
+    assert r.broken == "The server stopped answering."
+}
+
+test "answers the server's own question, and notices that it is refused" {
+    let r = rpc.Rpc.new(0)
+    r.receive("{\"_tag\":\"Ping\"}", 1)
+    assert said(mut r) == "{\"_tag\":\"Pong\"}"
+    r.receive("not json", 1)
+    r.receive("[1,null]", 1)
+    assert r.broken == ""
+    r.receive("{\"_tag\":\"Defect\"}", 1)
+    assert r.broken == "The server rejected this client's messages."
+}
+
+test "all that goes on fails with the connection" {
+    let r = rpc.Rpc.new(0)
+    r.call(1, "a", js.empty())
+    r.stream(2, "b", js.empty())
+    r.fail("The connection closed.")
+    r.fail("Again.")
+    assert shown(mut r) == "1 no The connection closed. null|2 ended The connection closed."
+}
