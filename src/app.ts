@@ -3186,7 +3186,9 @@ export class App {
 
   private browserKey(browser: Browser, key: Key): boolean {
     if (key.name === "escape") {
-      this.browser = null
+      if (browser.busy || !browser.unname()) {
+        this.browser = null
+      }
       return true
     }
     if (matchesShortcut(key, "ctrl+v") || matchesShortcut(key, "alt+v") || (key.name === "paste" && key.text.trim() === "")) {

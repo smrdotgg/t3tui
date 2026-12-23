@@ -129,6 +129,7 @@ if (scene === "approve") {
     t.screen.type("admin")
     t.screen.press("enter")
   } else if (scene === "browse-new") {
+    t.screen.press("alt+n")
     t.screen.type("shop-api")
   } else if (scene === "browse-places") {
     t.screen.press("ctrl+u")

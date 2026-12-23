@@ -1336,7 +1336,7 @@ function drawBrowser(app: App, look: Look, rect: Rect): void {
   })
   cover(app, x, y, width, area.rows, () => {})
   fill(frame.cells, area, look.plain)
-  drawBox(frame.cells, area, { border: "rounded", title: cut(`Add a project on ${app.session?.server.name ?? ""}`, width - 6), style: look.accent, titleStyle: look.bold })
+  drawBox(frame.cells, area, { border: "rounded", title: cut(`${browser.naming ? "New folder" : "Add a project"} on ${app.session?.server.name ?? ""}`, width - 6), style: look.accent, titleStyle: look.bold })
   EditorField.Root(
     frame,
     {
@@ -1399,6 +1399,10 @@ function drawFolder(app: App, browser: Browser, look: Look, item: Row, rect: Rec
     text(frame, rect.x + 2, rect.y, cut(item.kind === "folder" ? `${clean(item.label)}/` : clean(item.label), end - rect.x - 2), plain)
     return
   }
+  if (item.kind === "new") {
+    text(frame, text(frame, rect.x, rect.y, "+ ", on ? look.chosen : look.accent), rect.y, cut(item.label, right - rect.x - 2), plain)
+    return
+  }
   const label = known !== "" ? `New thread in ${clean(app.projectName(known))}` : item.kind === "create" ? `Create ${name}` : `Add ${name}`
   text(frame, rect.x, rect.y, "+", on ? look.chosen : look.accent)
   const next = text(frame, rect.x + 2, rect.y, cut(label, right - rect.x - 2), on ? look.chosen : look.bold)
@@ -1424,7 +1428,7 @@ function drawBrowserKeys(app: App, browser: Browser, look: Look, rect: Rect): vo
   }
   if (row) {
     const known = row.kind === "add" && app.projectAt(row.path) !== ""
-    const does = row.kind === "folder" || row.kind === "place" ? "open" : known ? "start a thread" : row.kind === "create" ? "create and add" : "add"
+    const does = row.kind === "new" ? "name it" : row.kind === "folder" || row.kind === "place" ? "open" : known ? "start a thread" : row.kind === "create" ? "create and add" : "add"
     add("enter", does, () => browser.choose(browser.at))
   } else if (browser.failed) {
     add("enter", "try again", () => browser.choose(browser.at))
@@ -1432,9 +1436,16 @@ function drawBrowserKeys(app: App, browser: Browser, look: Look, rect: Rect): vo
   if (browser.canRise) {
     add("←", "up", () => browser.rise())
   }
-  add("esc", "close", () => {
-    app.browser = null
-  })
+  if (browser.canCreate) {
+    add("alt+n", "new folder", () => browser.name())
+  }
+  if (browser.naming) {
+    add("esc", "back", () => browser.unname())
+  } else {
+    add("esc", "close", () => {
+      app.browser = null
+    })
+  }
   const folders = browser.rows.filter((item) => item.kind === "folder").length
   const count = folders > 0 ? plural(folders, "folder") : ""
   if (count !== "" && at + count.length <= right) {
@@ -1564,6 +1575,7 @@ const KEYS: [string, string][] = [
   ["type", "Narrow the folders; / goes in, // and ~ start over"],
   ["enter  →", "Open a folder; on the first row, enter adds this one"],
   ["←", "Up a folder; backspace too"],
+  ["alt+n", "Create a folder in the open one, and add it"],
   ["", "In the sidebar"],
   ["enter", "Open"],
   ["n  s  z  p  m", "New thread, settle, snooze, pin, move to a project"],

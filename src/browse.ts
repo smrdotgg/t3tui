@@ -17,7 +17,7 @@ export interface Found {
 }
 
 export interface Row {
-  kind: "add" | "create" | "folder" | "place"
+  kind: "add" | "create" | "new" | "folder" | "place"
   label: string
   path: string
   detail: string
@@ -105,6 +105,8 @@ export class Browser {
   rows: Row[] = []
   at = 0
   busy = false
+  /** While a new folder is given its name: what is typed is only that, and finds nothing. */
+  naming = false
   /** Why the server did not add the folder, or "". */
   error = ""
   repositories = new Set<string>()
@@ -146,6 +148,10 @@ export class Browser {
   /** What to say in place of rows. */
   note(): string {
     const found = this.found()
+    if (this.naming && found !== null && found.state !== "failed") {
+      const { leaf } = parts(this.editor.value)
+      return leaf.trim() === "" ? "Type a name for the new folder." : this.rows[0]?.kind === "folder" ? "This folder is already there." : ""
+    }
     if (found === null || found.state === "missing") {
       return ""
     }
@@ -164,6 +170,7 @@ export class Browser {
 
   /** Shows a folder, or whatever path is given, with the cursor after it. */
   go(path: string, seek: string | null = null): void {
+    this.naming = false
     this.editor.load(path)
     this.show(seek)
   }
@@ -244,6 +251,9 @@ export class Browser {
     if (found === null || found.state === "failed") {
       return []
     }
+    if (this.naming) {
+      return this.named(found, folder, leaf.trim())
+    }
     const typed = under(folder, leaf)
     const create: Row = { kind: "create", label: trimmed(typed), path: trimmed(typed), detail: "new folder" }
     if (found.state === "missing") {
@@ -251,7 +261,7 @@ export class Browser {
     }
     if (leaf === "") {
       const shown = found.folders.filter((item) => !item.name.startsWith("."))
-      return [{ kind: "add", label: found.path, path: found.path, detail: "" }, ...shown.map((item) => this.folder(item))]
+      return [{ kind: "add", label: found.path, path: found.path, detail: "" }, ...shown.map((item) => this.folder(item)), { kind: "new", label: "New folder…", path: found.path, detail: "" }]
     }
     const matches: { item: Folder; score: number }[] = []
     let exact: Folder | null = null
@@ -272,14 +282,50 @@ export class Browser {
     return leaf === "." || leaf.trim() !== leaf ? rows : [...rows, { ...create, label: under(found.path, leaf), path: under(found.path, leaf) }]
   }
 
+  /** The one row for a name that is typed: to make the folder, or to open the one that has it. */
+  private named(found: Found, folder: string, name: string): Row[] {
+    const there = found.folders.find((item) => item.name === name)
+    if (there) {
+      return [this.folder(there)]
+    }
+    if (name === "" || name === ".") {
+      return []
+    }
+    const path = under(found.state === "missing" ? folder : found.path, name)
+    return [{ kind: "create", label: path, path, detail: "new folder" }]
+  }
+
   private folder(item: Folder): Row {
     return { kind: "folder", label: item.name, path: item.path, detail: "" }
+  }
+
+  /** Whether a folder can be made where it is. */
+  get canCreate(): boolean {
+    return !this.naming && this.found()?.state === "ready"
+  }
+
+  /** Asks for the name of a new folder in the open one, and takes what is typed already for it. */
+  name(): void {
+    if (this.canCreate && !this.busy) {
+      this.naming = true
+      this.editor.load(this.editor.value)
+      this.show(null)
+    }
+  }
+
+  /** Goes back to the folders. False when it was not naming one. */
+  unname(): boolean {
+    if (!this.naming) {
+      return false
+    }
+    this.go(parts(this.editor.value).folder)
+    return true
   }
 
   /** Whether left goes up a folder. */
   get canRise(): boolean {
     const { folder, leaf } = parts(this.editor.value)
-    return folder !== "" && leaf === "" && above(this.found()?.path || folder) !== ""
+    return !this.naming && folder !== "" && leaf === "" && above(this.found()?.path || folder) !== ""
   }
 
   /** Goes up a folder, and keeps the one it came from highlighted. */
@@ -320,6 +366,8 @@ export class Browser {
       this.enterFolder(row.label)
     } else if (row.kind === "place") {
       this.go(row.path, "")
+    } else if (row.kind === "new") {
+      this.name()
     } else {
       this.busy = true
       this.error = ""
@@ -348,7 +396,7 @@ export class Browser {
   private complete(): void {
     const row = this.rows[this.at]
     const { leaf } = parts(this.editor.value)
-    if (row?.kind === "folder" || row?.kind === "place") {
+    if (row?.kind === "folder" || row?.kind === "place" || row?.kind === "new") {
       this.choose(this.at)
     } else if (row?.kind === "add" && leaf !== "") {
       this.enterFolder(leaf)
@@ -385,6 +433,10 @@ export class Browser {
       if (key.alone) {
         this.choose(this.at)
       }
+    } else if (matchesShortcut(key, "alt+n")) {
+      this.name()
+    } else if (key.name === "backspace" && plain && atEnd && leaf === "" && this.naming) {
+      this.unname()
     } else if (key.name === "tab" && !key.shift) {
       this.complete()
     } else if (key.name === "tab" || matchesShortcut(key, "alt+up")) {

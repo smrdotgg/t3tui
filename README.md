@@ -138,7 +138,7 @@ At the bottom is how much is used of the limits of the current thread's provider
 
 Threads the agent is working in fold away under Working at the bottom of the sidebar, as in T3 Code. Click it, or press enter on it, to keep it open. A thread that ended its turn but waits for its agents or a command stays there too, marked `○`. The terminal bell rings when a thread is done, has failed, or needs you, and not while it waits.
 
-To add a project, pick `Add project…` from the palette. It opens the server's folders where your other projects are: type to narrow them, press enter to go into one, and enter again to add it. `←` goes up. A pasted path works, and so does the name of a folder that is still to be made.
+To add a project, pick `Add project…` from the palette. It opens the server's folders where your other projects are: type to narrow them, press enter to go into one, and enter again to add it. `←` goes up. A pasted path works. To make a folder, choose `New folder…` at the end of the list or press `alt+n`, and type its name: it is created on the server and added as a project.
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="docs/browse-light.svg">
