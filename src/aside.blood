@@ -798,7 +798,9 @@ priv fn delete_side_chat(mut a: app.App, move with: act.Args) {
     a.open_picker(title, "Search", delete_choices, with)
 }
 
-priv fn delete_choices(_a: app.App, with: act.Args) -> Vec<app.Choice> {
+priv fn delete_choices(mut a: app.App, move with: act.Args) { a.picker.found = delete_choices_of(a, with) }
+
+priv fn delete_choices_of(_a: app.App, with: act.Args) -> Vec<app.Choice> {
     [choice("Keep it", act.of(nothing)), choice("Delete it and what was said in it", act.text(delete_thread, with.a))]
 }
 
@@ -860,7 +862,9 @@ priv fn pick_automation(mut a: app.App, move with: act.Args) {
     a.open_picker(title, "Search", automation_choices, with)
 }
 
-priv fn automation_choices(_a: app.App, with: act.Args) -> Vec<app.Choice> {
+priv fn automation_choices(mut a: app.App, move with: act.Args) { a.picker.found = automation_choices_of(a, with) }
+
+priv fn automation_choices_of(_a: app.App, with: act.Args) -> Vec<app.Choice> {
     let turn = act.Act { run: turn_automation, with: act.Args { a: with.a.clone(), on: !with.on } }
     [choice("Run now", act.text(run_automation, with.a)), choice(if with.on { "Pause" } else { "Resume" }, turn)]
 }

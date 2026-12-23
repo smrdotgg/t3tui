@@ -357,7 +357,7 @@ pub fn App.pick_effort(mut a: App) {
 pub fn App.pick_mode(mut a: App) {
     let offered: Vec<std.json.Value> = []
     if a.provider(js.str(a.selection(), "instanceId")) is .Some(provider) {
-        for mode in provider.modes { offered.push(js.s(mode)) }
+        for mode in provider.modes { offered.push(js.s("$mode")) }
     }
     a.open_picker("Permissions", "Search", mode_choices, act.Args { json: js.items(offered) })
 }

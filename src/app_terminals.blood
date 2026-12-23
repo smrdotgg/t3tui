@@ -234,7 +234,9 @@ pub fn App.close_terminal(mut a: App, id: str) {
     a.open_picker("${own[at.to_u64()].label} is still running", "Search", ending_choices, act.Args { a: id.clone(), b: a.thread.clone() })
 }
 
-priv fn ending_choices(_a: App, with: act.Args) -> Vec<Choice> {
+priv fn ending_choices(mut a: App, move with: act.Args) { a.picker.found = ending_choices_of(a, with) }
+
+priv fn ending_choices_of(_a: App, with: act.Args) -> Vec<Choice> {
     [
         Choice { label: "Stop it and close the terminal", run: act.Act { run: end_picked, with: act.Args { a: with.a.clone(), b: with.b.clone() } } }
         Choice { label: "Leave it running", run: act.none() }

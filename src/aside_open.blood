@@ -131,11 +131,11 @@ priv fn keep_route(mut a: app.App, target: str) -> bool {
     true
 }
 
-priv fn open_routed(mut a: app.App, move with: act.Args, target: str) {
+priv fn open_routed(mut a: app.App, move with: act.Args, move target: str) {
     if keep_route(mut a, target) { open_editor(mut a, with.a) }
 }
 
-priv fn open_file_routed(mut a: app.App, move with: act.Args, target: str) {
+priv fn open_file_routed(mut a: app.App, move with: act.Args, move target: str) {
     if keep_route(mut a, target) { open_file(mut a, with.a, with.n, with.m) }
 }
 
@@ -212,7 +212,9 @@ priv fn choose_editor(mut a: app.App, move _with: act.Args) { pick_editor(mut a)
 
 pub fn pick_editor(mut a: app.App) { a.open_picker("Open in", "Search editors", editor_choices, act.Args {}) }
 
-priv fn editor_choices(a: app.App, _with: act.Args) -> Vec<app.Choice> {
+priv fn editor_choices(mut a: app.App, move with: act.Args) { a.picker.found = editor_choices_of(a, with) }
+
+priv fn editor_choices_of(a: app.App, _with: act.Args) -> Vec<app.Choice> {
     let near = here(a)
     let now = editor(a)
     let out: Vec<app.Choice> = []

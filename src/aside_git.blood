@@ -101,7 +101,9 @@ pub fn pick_git(mut a: app.App) {
 }
 
 /// `json` has what there was to do when the list was opened.
-priv fn git_choices(a: app.App, with: act.Args) -> Vec<app.Choice> {
+priv fn git_choices(mut a: app.App, move with: act.Args) { a.picker.found = git_choices_of(a, with) }
+
+priv fn git_choices_of(a: app.App, with: act.Args) -> Vec<app.Choice> {
     let out: Vec<app.Choice> = []
     let at = js.get(with.json, "place")
     for each in js.list(with.json, "offers") { out.push(offered(js.str(each, "action"), js.str(each, "label"), at)) }
@@ -125,7 +127,9 @@ priv fn ask_message(mut a: app.App, move with: act.Args) {
     a.open_picker(title, "Type a message, or press enter", message_choices, with)
 }
 
-priv fn message_choices(a: app.App, with: act.Args) -> Vec<app.Choice> {
+priv fn message_choices(mut a: app.App, move with: act.Args) { a.picker.found = message_choices_of(a, with) }
+
+priv fn message_choices_of(a: app.App, with: act.Args) -> Vec<app.Choice> {
     let message = format.trimmed(a.picker.query.value).to_owned()
     // A pull request needs a branch of its own.
     if !js.bool(with.json, "isDefault") { return [with_message(with, message, false)] }
@@ -290,7 +294,9 @@ priv fn dashed(text: str) -> str {
 }
 
 /// `a` is the folder, and `b` the thread that works in it.
-priv fn branch_choices(a: app.App, with: act.Args) -> Vec<app.Choice> {
+priv fn branch_choices(mut a: app.App, move with: act.Args) { a.picker.found = branch_choices_of(a, with) }
+
+priv fn branch_choices_of(a: app.App, with: act.Args) -> Vec<app.Choice> {
     let out: Vec<app.Choice> = []
     for each in a.aside.refs {
         let go = if each.current { act.of(nothing) } else { act.Act { run: switch_branch, with: act.Args { c: each.name.clone(), ..with.clone() } } }
