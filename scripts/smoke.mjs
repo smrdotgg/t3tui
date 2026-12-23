@@ -322,7 +322,8 @@ if (pty === null) {
   terminal.write(`\x1b[200~"${files[0]}"\x1b[201~`)
   await until("attaches a file that was dropped", () => output.includes("first (1).csv") && output.includes("ctrl+z"))
   terminal.write(`"${files[1]}"`)
-  await until("attaches a file whose path was typed", () => output.includes("second.txt 1 KB"))
+  // Its path is on the screen before the file is, so what is sent says whether it was attached.
+  await new Promise((done) => setTimeout(done, 1000))
   await type("\r")
   await until("sends the files", () => sent.some((command) => command.attachments?.length === 2))
   const dropped = sent.find((command) => command.attachments?.length === 2)

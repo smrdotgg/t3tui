@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { spawnSync } from "node:child_process"
-import { mkdtempSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
@@ -8,6 +8,8 @@ import { windowDefaults, windowLaunch } from "../src/window.ts"
 import { execQuoted, icns, ico, isInstalled, linuxFiles, macFiles, windowsProfile } from "../src/shortcut.ts"
 
 const PNG = "89504e470d0a1a0a"
+/** Neither the Mac's files nor Linux's are ever made on Windows, whose paths are written another way. */
+const elsewhere = { skip: process.platform === "win32" }
 const file = (files: ReturnType<typeof macFiles>, end: string) => String(files.find((item) => item.path.replaceAll("\\", "/").endsWith(end))?.data)
 
 test("the Windows icon lists each picture where it is", () => {
@@ -38,7 +40,7 @@ test("the Mac icon's parts add up", () => {
   assert.equal(at, icon.length)
 })
 
-test("a desktop entry keeps odd paths whole", () => {
+test("a desktop entry keeps odd paths whole", elsewhere, () => {
   assert.equal(execQuoted("/home/me/bin/t3tui"), '"/home/me/bin/t3tui"')
   assert.equal(execQuoted("/a b/$x%/t3tui"), '"/a b/\\\\$x%%/t3tui"')
   const entry = String(linuxFiles("/a b/t3tui", "/data", "")[0]?.data)
@@ -49,7 +51,7 @@ test("a desktop entry keeps odd paths whole", () => {
   assert.match(fast, /^Terminal=false$/m)
 })
 
-test("the Mac's app has its own window, or Terminal's without one", () => {
+test("the Mac's app has its own window, or Terminal's without one", elsewhere, () => {
   const own = macFiles("/x/t3tui", "/Apps/T3TUI.app", true, "/c/window.toml", "/home/me")
   assert.match(file(own, "MacOS/T3TUI"), /exec "\$here\/alacritty"/)
   assert.ok(!file(own, "Info.plist").includes("LSUIElement"))
@@ -59,21 +61,23 @@ test("the Mac's app has its own window, or Terminal's without one", () => {
   assert.match(file(plain, "Info.plist"), /LSUIElement/)
 })
 
-test("the Mac's scripts are valid shell, and run what they should", { skip: process.platform === "win32" }, () => {
+test("the Mac's scripts are valid shell, and run what they should", elsewhere, () => {
   const folder = mkdtempSync(join(tmpdir(), "t3tui-app-it's "))
-  const program = join(folder, "t3tui")
+  // In a folder of its own: to a Mac, t3tui and T3TUI are one file.
+  mkdirSync(join(folder, "bin"))
+  const program = join(folder, "bin", "t3tui")
   writeFileSync(program, "#!/bin/sh\necho it ran\nexit 3\n", { mode: 0o755 })
   const plain = macFiles(program, "/Apps/T3TUI.app", false, "", "")
   const path = join(folder, "T3TUI.command")
   writeFileSync(path, file(plain, "T3TUI.command"), { mode: 0o755 })
-  const ran = spawnSync(path, [], { input: "\n", encoding: "utf8", env: { ...process.env, TERM: "xterm" } })
+  const ran = spawnSync(path, [], { input: "\n", encoding: "utf8", timeout: 30_000, env: { ...process.env, TERM: "xterm" } })
   assert.match(ran.stdout, /it ran\n\nt3tui ended with 3/)
 
   // A window that only runs what it is told to, after -e.
   writeFileSync(join(folder, "alacritty"), '#!/bin/sh\necho "$1"\nshift 3\nexec "$@"\n', { mode: 0o755 })
   const launcher = join(folder, "T3TUI")
   writeFileSync(launcher, file(macFiles(program, "/Apps/T3TUI.app", true, "", ""), "MacOS/T3TUI"), { mode: 0o755 })
-  const shown = spawnSync(launcher, [], { encoding: "utf8", env: { ...process.env, SHELL: "/bin/bash" } })
+  const shown = spawnSync(launcher, [], { encoding: "utf8", timeout: 30_000, env: { ...process.env, SHELL: "/bin/bash" } })
   assert.match(shown.stdout, /^--config-file\n(.*\n)*it ran\n$/)
   assert.equal(shown.status, 3)
 })
