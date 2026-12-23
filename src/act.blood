@@ -80,7 +80,7 @@ pub struct Say {
 
 /// What hears of the mouse while its button is held, wherever it is, until it goes up.
 pub struct Hold {
-    pub run: fn(mut app.App, move Args, keys.Mouse) -> ()
+    pub run: fn(mut app.App, move Args, move keys.Mouse) -> ()
     pub with: Args
 }
 

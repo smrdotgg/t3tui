@@ -164,6 +164,7 @@ priv fn notices_due(mut a: App, move _with: act.Args) {
 }
 
 pub fn App.set_focused(mut a: App, focused: bool) {
+    if !focused { a.let_go() }
     a.focused = focused
     if !focused || a.thread == "" { return }
     let at = a.session.shell.row_at(a.thread)

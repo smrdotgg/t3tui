@@ -387,6 +387,9 @@ pub struct App {
     /// The timer that goes while the button is down over the transcript, or 0.
     pub picking: i64 = 0
     pub pressed: Pressed = Pressed {}
+    /// What goes on while the button is down, and what it went down on: one act, or none.
+    pub drag: Drag = Drag {}
+    pub under: Vec<act.Act> = []
     /// Holds the view still under a choice made while the agent writes.
     pub held: Anchor = Anchor {}
     pub transcript: transcript.Transcript = transcript.Transcript.new()
@@ -468,6 +471,7 @@ pub struct App {
     pub focused: bool = true
     pub escape_at: i64 = 0
     pub forking: bool = false
+    pub forked: Forked = Forked {}
     /// What to open first, when this t3tui goes on where another was.
     pub resuming_thread: str = ""
     pub resuming_terminal: str = ""

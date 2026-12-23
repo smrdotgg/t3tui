@@ -309,7 +309,7 @@ pub fn App.terminal_mouse(mut a: App, mouse: keys.Mouse) -> bool {
     took
 }
 
-priv fn terminal_held(mut a: App, move with: act.Args, mouse: keys.Mouse) {
+priv fn terminal_held(mut a: App, move with: act.Args, move mouse: keys.Mouse) {
     if a.shows_terminal(with.b, with.a) { let _ = a.point_terminal(mouse, with.on) }
 }
 

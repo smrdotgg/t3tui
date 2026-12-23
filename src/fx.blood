@@ -4,6 +4,8 @@ namespace fx
 
 pub enum Effect {
     Quit
+    /// Stops the program as the shell's ctrl+z does, until it is continued.
+    Suspend
     /// Writes a control sequence to the terminal: its title, or the bell.
     Terminal(str)
     /// Puts text on the clipboard.

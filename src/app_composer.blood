@@ -321,7 +321,10 @@ priv fn run_command(mut a: App, move with: act.Args) {
         "/permissions" => a.pick_mode()
         "/plan" => a.set_planning(true)
         "/build" => a.set_planning(false)
-        "/usage" => usage.show(mut a, a.usage.metric)
+        "/usage" => {
+            let metric = a.usage.metric
+            usage.show(mut a, metric)
+        }
         "/settings" => a.pick_settings()
         "/diff" => a.show_diff(.Thread)
         "/side" => a.side_chat()

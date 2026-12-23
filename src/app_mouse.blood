@@ -1,12 +1,441 @@
 /// What the mouse does.
 namespace app
 
-pub fn App.point(mut _a: App, shape: str) {}
+/// The margin before the text, where a drag of whole lines begins.
+const MARGIN: i64 = 2
+/// How often a list moves on while a thread is held at its edge.
+const CARRY_MS: i64 = 60
 
-pub fn App.hit_at(a: App, x: i64, y: i64) -> i64 { -1 }
+/// What goes on while a button is held: text is chosen in the transcript, a divider is moved, or a
+/// thread is dragged in the sidebar.
+pub struct Drag {
+    /// The button that ends it.
+    pub button: keys.Button = .Left
+    /// Where it went down, and where the mouse was last.
+    pub x: i64 = 0
+    pub y: i64 = 0
+    pub last_x: i64 = 0
+    pub last_y: i64 = 0
+    /// Whether the mouse left the cell it went down on, or the thread its place.
+    pub moved: bool = false
+    /// Where the choice began in the transcript, and whether it is of messages only.
+    pub spot: pick.Spot = pick.Spot {}
+    pub said: bool = false
+    /// How wide what the divider is of was, and whether it is dragged out of sight.
+    pub before: i64 = 0
+    pub hidden: bool = false
+    /// Whether the panel was beside the thread, and whether it had the keys.
+    pub beside: bool = false
+    pub focus: bool = false
+    /// The thread, its section, and the timer that goes until it is let go.
+    pub id: str = ""
+    pub section: store.Section = .Settled
+    pub timer: i64 = 0
+}
 
-pub fn App.over_at(a: App, x: i64, y: i64) -> str { "" }
+/// Has the mouse look like a hand, or as what it is over moves, in the terminals that can. The rest ignore it.
+pub fn App.point(mut a: App, shape: str) {
+    if shape == a.shape { return }
+    a.shape = shape.clone()
+    a.out.push(.Terminal("\x1b]22;$shape\x1b\\"))
+}
 
-pub fn App.hide_tip(mut _a: App) {}
+/// Ends what goes on while a button is held, as when the terminal loses the focus: nothing says
+/// then when it goes up.
+pub fn App.let_go(mut a: App) {
+    a.capture = []
+    a.under = []
+    a.stop_picking()
+    if a.resizing != "" { a.end_resize() }
+    if a.drag.timer != 0 {
+        a.stop_carrying()
+        a.carried = Carried {}
+    }
+}
 
-pub fn App.pointed(mut _a: App, key: keys.Key) -> bool { false }
+// The dividers at the sidebar and at the panel
+
+/// Whether a click there was the second of two.
+priv fn App.twice(mut a: App, group: str) -> bool {
+    let again = a.resized.group == group && a.now - a.resized.at < CLICK_MS
+    a.resized = Clicked { at: if again { 0 } else { a.now }, group: group.clone() }
+    again
+}
+
+/// Moves a divider with the mouse, and hides what it is of when it is dragged to the edge.
+priv fn App.press_divider(mut a: App, group: str) {
+    let side = group == "divider"
+    if a.twice(group) {
+        // Two clicks put it back.
+        if side { a.config.sidebar_columns = config.SIDEBAR } else { a.config.aside_columns = config.ASIDE }
+        a.save()
+        return
+    }
+    a.let_go()
+    let before: i64 = if side { a.config.sidebar_columns } else { a.config.aside_columns }
+    // Over the thread the panel shows only while it has the keys.
+    a.drag = Drag { before, beside: a.aside.beside, focus: a.aside.focus }
+    a.resizing = group.clone()
+    a.capture = [act.Hold { run: resize, with: act.Args {} }]
+}
+
+priv fn resize(mut a: App, move _with: act.Args, move mouse: keys.Mouse) {
+    if mouse.action is .Release {
+        a.end_resize()
+        return
+    }
+    if !(mouse.action is .Drag) { return }
+    a.resized.at = 0
+    if a.resizing == "divider" {
+        a.config.sidebar = mouse.x >= HIDES
+        a.config.sidebar_columns = std.num.max(NARROWEST, std.num.min(a.sidebar_most, mouse.x + 1))
+    } else {
+        let columns: i64 = a.columns - mouse.x
+        a.drag.hidden = columns <= HIDES
+        a.aside.focus = a.drag.focus && !a.drag.hidden
+        if a.drag.beside { a.config.aside = !a.drag.hidden }
+        a.config.aside_columns = std.num.max(LEAST_ASIDE, std.num.min(a.aside.most, columns))
+    }
+}
+
+/// The divider stays where it is. What was hidden is as wide as before when it shows again.
+priv fn App.end_resize(mut a: App) {
+    let group = std.mem.replace(mut a.resizing, "")
+    let changed = false
+    if group == "divider" {
+        if !a.config.sidebar { a.config.sidebar_columns = a.drag.before }
+        changed = !a.config.sidebar || a.config.sidebar_columns != a.drag.before
+    } else if group != "" {
+        if a.drag.hidden { a.config.aside_columns = a.drag.before }
+        changed = (a.drag.hidden && a.drag.beside) || a.config.aside_columns != a.drag.before
+    }
+    if changed { a.save() }
+}
+
+// The threads in the sidebar
+
+/// A press on a thread in the sidebar: a click opens it, two rename it, and a drag moves it in its section.
+priv fn App.press_tile(mut a: App, id: str, y: i64) {
+    if a.twice("side:$id") {
+        a.rename(id)
+        return
+    }
+    a.let_go()
+    let at = a.session.shell.row_at(id)
+    let section: store.Section = if at < 0 { .Settled } else { a.session.shell.threads[at.to_u64()].section(a.now) }
+    a.drag = Drag { id: id.clone(), section, last_y: y }
+    // Past an edge the list moves on, for as long as the mouse is held there.
+    a.drag.timer = a.every(CARRY_MS, act.of(carry_on))
+    a.capture = [act.Hold { run: carrying, with: act.Args {} }]
+}
+
+priv fn App.stop_carrying(mut a: App) {
+    a.cancel(a.drag.timer)
+    a.drag.timer = 0
+}
+
+/// Takes the thread to the place the mouse is at.
+priv fn App.carry(mut a: App) {
+    if !a.carried.on && a.drag.moved { return }
+    // The lines of its section, the first and the last, and the one the mouse is on.
+    let first: i64 = -1
+    let end: i64 = -1
+    let on: i64 = -1
+    for i in 0..a.tiles.len() {
+        if a.tiles[i].section != a.drag.section { continue }
+        if first < 0 { first = i.to_i64() }
+        end = i.to_i64()
+        if on < 0 && a.tiles[i].y == a.drag.last_y { on = i.to_i64() }
+    }
+    if first < 0 { return }
+    if a.drag.last_y < a.tiles[first.to_u64()].y {
+        on = first
+    } else if a.drag.last_y > a.tiles[end.to_u64()].y {
+        on = end
+    }
+    if on < 0 || a.tiles[on.to_u64()].id == a.drag.id { return }
+    let over = a.tiles[on.to_u64()].id.clone()
+    a.drag.moved = true
+    a.resized.at = 0
+    let ids: Vec<str> = []
+    for row in a.in_section(a.drag.section, a.now) { ids.push(a.session.shell.threads[row.to_u64()].id().to_owned()) }
+    let to: i64 = place_of(ids, over)
+    let before = if to < place_of(ids, a.drag.id) {
+        over
+    } else if to + 1 < ids.len().to_i64() {
+        ids[(to + 1).to_u64()].clone()
+    } else {
+        ""
+    }
+    a.carried = Carried { on: true, id: a.drag.id.clone(), section: a.drag.section, before }
+    // Where they are now is known when they are drawn again.
+    a.tiles = []
+    a.redraw()
+}
+
+/// Where a text is in a list, or -1.
+priv fn place_of(all: Vec<str>, one: str) -> i64 {
+    for i in 0..all.len() {
+        if all[i] == one { return i.to_i64() }
+    }
+    -1
+}
+
+priv fn carry_on(mut a: App, move _with: act.Args) {
+    if !a.carried.on { return }
+    let by: i64 = if a.drag.last_y <= a.side_y { -1 } else if a.drag.last_y >= a.side_y + a.side_rows - 1 { 1 } else { 0 }
+    if by != 0 {
+        a.sidebar_held = true
+        a.sidebar_top = std.num.max(0, a.sidebar_top + by)
+        a.redraw()
+    }
+    a.carry()
+}
+
+priv fn carrying(mut a: App, move _with: act.Args, move mouse: keys.Mouse) {
+    // It is over once the button went up, whatever another button does.
+    if a.drag.timer == 0 { return }
+    a.drag.last_y = mouse.y
+    if mouse.action is .Drag {
+        if a.drag.section is .Pinned | .Active | .Working { a.carry() }
+    } else if mouse.action is .Release {
+        a.stop_carrying()
+        let carried = std.mem.replace(mut a.carried, Carried {})
+        let id = a.drag.id.clone()
+        if carried.on {
+            a.move_thread(id, a.drag.section, carried.before)
+        } else if !a.drag.moved {
+            a.sidebar_held = false
+            a.press_sidebar(id)
+        }
+    }
+}
+
+// The fields
+
+/// The mouse went down in a field that text can be chosen in: the button chooses until it is let go.
+priv fn App.hold_field(mut a: App, what: str, x: i64, y: i64) {
+    a.let_go()
+    a.capture = [act.Hold { run: field_dragged, with: act.Args { a: what.clone(), n: x, m: y } }]
+}
+
+priv fn field_dragged(mut a: App, move with: act.Args, move mouse: keys.Mouse) {
+    if !(mouse.action is .Drag) { return }
+    let row: i64 = mouse.y - with.m
+    let column: i64 = mouse.x - with.n
+    if with.a == "composer" {
+        a.editor.drag(row, column)
+    } else if with.a == "query" {
+        a.picker.editor.drag(row, column)
+    } else if with.a == "browser" {
+        a.browser.editor.drag(row, column)
+    } else if a.renaming.on {
+        a.renaming.editor.drag(0, column)
+    }
+}
+
+/// The mouse in the name that is being changed.
+priv fn App.press_name(mut a: App, x: i64) {
+    if !a.renaming.on { return }
+    let from = a.renaming.x
+    a.renaming.editor.press(0, x - from, a.now)
+    a.hold_field("rename", from, 0)
+}
+
+/// A press of the left button on a field. False when there is none at that cell.
+priv fn App.press_field(mut a: App, mouse: keys.Mouse) -> bool {
+    if a.menu.on { return false }
+    let at: i64 = a.fields.len().to_i64() - 1
+    while at >= 0 {
+        let slot = at.to_u64()
+        let area = a.fields[slot].rect
+        at -= 1
+        // A name is pressed as the buttons are.
+        if a.fields[slot].what == "rename" { continue }
+        if mouse.x < area.x || mouse.x >= area.x + area.columns || mouse.y < area.y || mouse.y >= area.y + area.rows { continue }
+        let what = a.fields[slot].what.clone()
+        let row: i64 = mouse.y - area.y
+        let column: i64 = mouse.x - area.x
+        if what == "connect" {
+            a.connect.text.press(column)
+        } else if what == "custom" {
+            a.panel.custom.press(column)
+        } else if what == "query" && !a.picker.edits {
+            a.picker.query.press(column)
+        } else {
+            if what == "composer" {
+                a.save_name()
+                a.editor.press(row, column, a.now)
+            } else if what == "query" {
+                a.picker.editor.press(row, column, a.now)
+            } else {
+                a.browser.editor.press(row, column, a.now)
+            }
+            a.hold_field(what, area.x, area.y)
+        }
+        return true
+    }
+    false
+}
+
+// What is under the mouse
+
+/// The place on top at a cell, or -1.
+pub fn App.hit_at(a: App, x: i64, y: i64) -> i64 { draw.hit_at(a.hits, x, y) }
+
+/// A name for what can be pressed at a cell, or "".
+pub fn App.over_at(a: App, x: i64, y: i64) -> str { if a.mouse && a.picking == 0 { draw.over_at(a.hits, x, y) } else { "" } }
+
+pub fn App.hide_tip(mut a: App) {
+    a.tip = Tip {}
+    a.cancel(a.tip_timer)
+    a.tip_timer = 0
+}
+
+/// The mouse moved to `over`. What it is on says what it does after a while, and once until the mouse leaves.
+priv fn App.rest(mut a: App, x: i64, y: i64, over: str) {
+    if over == a.rested {
+        if a.tip_timer == 0 { return }
+    } else {
+        a.rested = over.clone()
+    }
+    a.hide_tip()
+    let hit = a.hit_at(x, y)
+    if over == "" || !a.config.tips || hit < 0 || a.hits[hit.to_u64()].tip == "" { return }
+    a.tip_timer = a.after(TIP_MS, act.Act { run: tip_due, with: act.Args { a: over.clone(), n: x, m: y } })
+}
+
+priv fn tip_due(mut a: App, move with: act.Args) {
+    a.tip_timer = 0
+    a.tip = Tip { on: true, x: with.n, y: with.m, over: with.a }
+    a.redraw()
+}
+
+/// A press or a turn of the wheel that no field took.
+pub fn App.pointed(mut a: App, key: keys.Key) -> bool {
+    let .Some(mouse) = key.mouse else { return false }
+    let warned = a.warns()
+    a.heard = true
+    if warned { a.redraw() }
+    if !(mouse.action is .Move) { a.hide_tip() }
+    if mouse.action is .Press {
+        let hit = a.hit_at(mouse.x, mouse.y)
+        if hit < 0 || a.hits[hit.to_u64()].group != "rename" { a.save_name() }
+        if mouse.button is .Right {
+            let open = a.menu.on
+            return (!a.picker.on && !a.browser.on && a.open_menu(mouse.x, mouse.y)) || open
+        }
+        if mouse.button is .Left { return a.pressed_at(mouse) }
+        return false
+    }
+    if mouse.action is .Move {
+        let over = a.over_at(mouse.x, mouse.y)
+        let changed = over != a.over
+        a.over = over.clone()
+        let said = a.tip.on
+        a.rest(mouse.x, mouse.y, over)
+        return changed || (said && !a.tip.on)
+    }
+    let by: i64 = if mouse.action is .ScrollUp { -3 } else if mouse.action is .ScrollDown { 3 } else { 0 }
+    if by == 0 { return false }
+    a.wheel(mouse.x, by)
+    true
+}
+
+/// The left button went down where no field is.
+priv fn App.pressed_at(mut a: App, mouse: keys.Mouse) -> bool {
+    let hit = a.hit_at(mouse.x, mouse.y)
+    let group = if hit < 0 { "" } else { a.hits[hit.to_u64()].group.clone() }
+    if group == "divider" || group == "aside-divider" {
+        a.press_divider(group)
+        return true
+    }
+    if group == "rename" {
+        a.press_name(mouse.x)
+        return true
+    }
+    if group.starts_with("side:") && !group.starts_with("side:section:") {
+        let _ = a.unpick()
+        let id = group[5..].clone()
+        a.press_tile(id, mouse.y)
+        return true
+    }
+    let left: i64 = if hit < 0 { a.layout.x - MARGIN } else { a.layout.x }
+    let inside = a.transcript_shown && mouse.x >= left && mouse.x < a.layout.x + a.layout.columns && mouse.y >= a.layout.y && mouse.y < a.layout.y + a.layout.rows
+    if inside && (hit < 0 || a.hits[hit.to_u64()].text) {
+        a.begin_pick(mouse, hit)
+        return true
+    }
+    // The buttons above chosen text still need it.
+    if !group.starts_with("popup:") { let _ = a.unpick() }
+    if hit < 0 { return false }
+    let run = a.hits[hit.to_u64()].run.run
+    let with = a.hits[hit.to_u64()].run.with.clone()
+    run(mut a, with)
+    true
+}
+
+/// The wheel turned: what is on top there moves by some rows.
+priv fn App.wheel(mut a: App, x: i64, by: i64) {
+    let one: i64 = if by < 0 { -1 } else { 1 }
+    a.menu = Menu {}
+    if a.picker.on {
+        let count = a.picked().len().to_i64()
+        a.picker.at = std.num.max(0, std.num.min(count - 1, a.picker.at + one))
+    } else if a.browser.on {
+        a.browser.move_by(one, false)
+    } else if a.usage.open {
+        a.usage.top = std.num.max(0, std.num.min(a.usage.most, a.usage.top + by))
+    } else if a.help {
+        a.help_top = std.num.max(0, a.help_top + by)
+    } else if a.viewer.on {
+        a.viewer.top = std.num.max(0, a.viewer.top + by)
+    } else if a.aside.shown && x >= a.aside.x {
+        a.aside.top = std.num.max(0, a.aside.top + by)
+        a.aside.held = true
+    } else if a.sidebar_shown && x < a.sidebar_columns {
+        a.sidebar_top = std.num.max(0, a.sidebar_top + by)
+        a.sidebar_held = true
+    } else if !a.connect.on && !a.terminal.on {
+        a.scroll(by)
+    }
+}
+
+/// Whether the terminal is on screen, and nothing over it.
+priv fn App.shows_shell(a: App) -> bool {
+    a.terminal.on && !a.connect.on && !a.usage.open && !a.viewer.on && !a.help && !a.picker.on && !a.browser.on && !a.menu.on
+}
+
+/// All that comes of the mouse: for what holds its button, for the terminal or the field under it,
+/// and else for `pointed`. False when it changed nothing.
+pub fn App.mouse_in(mut a: App, key: keys.Key) -> bool {
+    let .Some(mouse) = key.mouse else { return false }
+    if a.capture.len() > 0 && (mouse.action is .Drag | .Move | .Release) {
+        let run = a.capture[0].run
+        let with = a.capture[0].with.clone()
+        // Before the last call, which can start something that holds it again.
+        if mouse.action is .Release && mouse.button == a.drag.button { a.capture = [] }
+        run(mut a, with, mouse)
+        return true
+    }
+    // With the mouse left to the terminal, nothing takes what still comes of it.
+    if !a.mouse { return false }
+    if a.capture.len() == 0 {
+        let took = a.mouse_to(key, mouse)
+        if a.capture.len() > 0 { a.drag.button = mouse.button }
+        return took
+    }
+    // Another button, while the first is held: that one stays, but for what holds the mouse now.
+    let run = a.capture[0].run
+    let with = a.capture[0].with.clone()
+    a.capture = []
+    let took = a.mouse_to(key, mouse)
+    if a.capture.len() > 0 { a.drag.button = mouse.button } else { a.capture = [act.Hold { run, with }] }
+    took
+}
+
+priv fn App.mouse_to(mut a: App, key: keys.Key, mouse: keys.Mouse) -> bool {
+    (a.shows_shell() && a.terminal_mouse(mouse))
+        || (mouse.action is .Press && mouse.button is .Left && a.press_field(mouse))
+        || a.pointed(key)
+}
