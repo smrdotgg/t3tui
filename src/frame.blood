@@ -41,7 +41,7 @@ pub fn Frame.begin(mut f: Frame) {
     f.cells.clear()
     f.cursor = .None
     f.animating = false
-    if f.styles.full() { f.styles = ink.Styles.new() }
+    if f.styles.full() { f.styles.start_over() }
 }
 
 /// Takes what the terminal said its background is.

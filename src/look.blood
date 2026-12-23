@@ -35,6 +35,8 @@ pub struct Look {
     pub chosen_dim: i64
     /// Selected text in the composer.
     pub selected: i64
+    /// The terminal's background, once it has said, or `ink.DEFAULT`: a color, and no style.
+    pub background: i64
 }
 
 pub fn of(mut f: frame.Frame) -> Look {
@@ -60,6 +62,7 @@ pub fn of(mut f: frame.Frame) -> Look {
         chosen: f.styles.id(ink.Style { bg: tint, traits: turned | ink.BOLD })
         chosen_dim: f.styles.id(ink.Style { bg: tint, traits: if has { ink.DIM } else { ink.INVERSE } })
         selected: f.styles.plain(-1, ink.INVERSE)
+        background: f.background
     }
 }
 
