@@ -557,7 +557,8 @@ pub fn App.tick(mut a: App, now: i64) {
         if a.timers[slot].every > 0 {
             a.timers[slot].at = at + a.timers[slot].every
         } else {
-            let _ = a.timers.try_remove(slot)
+            let id = a.timers[slot].id
+            a.timers.retain(|each| each.id != id)
         }
         let go = run.run
         go(mut a, run.with)
@@ -583,7 +584,7 @@ pub fn App.soon(mut a: App, move then: act.Then, move reply: act.Reply) {
 pub fn App.settle_ready(mut a: App) {
     while a.ready.len() > 0 {
         let next = a.ready[0].clone()
-        let _ = a.ready.try_remove(0)
+        a.ready.retain(|each| each.id != next.id)
         a.answer(next.id, next.reply)
     }
 }
@@ -600,7 +601,7 @@ pub fn App.answer(mut a: App, id: i64, move reply: act.Reply) {
     for i in 0..a.waiting.len() {
         if a.waiting[i].id == id {
             let then = a.waiting[i].then.clone()
-            let _ = a.waiting.try_remove(i)
+            a.waiting.retain(|each| each.id != id)
             let run = then.run
             run(mut a, then.with, reply)
             return
