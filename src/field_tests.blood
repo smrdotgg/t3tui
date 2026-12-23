@@ -1,0 +1,66 @@
+namespace field_tests
+
+priv fn named(name: keys.Name) -> keys.Key { keys.Key { name, alone: true } }
+
+priv fn area(columns: i64) -> cells.Rect { cells.Rect { x: 1, y: 0, columns, rows: 1 } }
+
+priv fn drawn(mut l: field.Field, columns: i64) -> frame.Frame {
+    let f = frame.Frame.new(12, 1)
+    let _ = l.draw(mut f, area(columns), "Search", 0, 1, true)
+    f
+}
+
+test "typing changes it, and enter is for whoever holds it" {
+    let l = field.Field.new()
+    assert l.key(keys.char("a")) == editor.Did { took: true, changed: true }
+    assert l.key(keys.Key { name: .Paste, text: "b\nc" }).changed
+    assert l.value == "ab c"
+    assert l.key(named(.Left)) == editor.Did { took: true }
+    assert l.key(named(.Enter)) == editor.Did { submit: true }
+    // In a burst it is a part of a paste.
+    assert l.key(keys.Key { name: .Enter }) == editor.Did {}
+    assert l.key(named(.Up)) == editor.Did {}
+    assert l.key(named(.Escape)) == editor.Did {}
+}
+
+test "it shows what to type, and then what is typed" {
+    let l = field.Field.new()
+    let f = drawn(mut l, 8)
+    assert f.cells.row_text(0) == " Search     "
+    assert f.cells.styles[1] == 1
+    assert f.cursor == .Some(frame.Point { x: 1, y: 0 })
+    l.load("0123456789")
+    let more = drawn(mut l, 6)
+    assert more.cells.row_text(0) == " 56789      "
+    assert more.cursor == .Some(frame.Point { x: 6, y: 0 })
+    l.press(1)
+    assert l.cursor == 6
+    let _ = l.key(named(.Home))
+    assert drawn(mut l, 6).cells.row_text(0) == " 012345     "
+    // Past the text the cursor goes to its end.
+    l.load("ab")
+    l.press(9)
+    assert l.cursor == 2
+}
+
+test "a wide character at the edge is whole or not there" {
+    let l = field.Field.new()
+    l.load("漢字漢字")
+    let f = drawn(mut l, 6)
+    assert f.cells.row_text(0) == " 漢字       "
+    assert f.cursor == .Some(frame.Point { x: 5, y: 0 })
+    l.press(2)
+    assert l.cursor == 9
+}
+
+test "it draws in no room" {
+    for text in ["", "漢字漢字"] {
+        for size in 0..5 {
+            let columns: i64 = size.to_i64()
+            let l = field.Field.new()
+            l.load(text)
+            let _ = drawn(mut l, columns - 2)
+            assert l.cursor == text.len().to_i64()
+        }
+    }
+}

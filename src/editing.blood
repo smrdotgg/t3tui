@@ -1,0 +1,215 @@
+/// What a key does to text that is being written, the way a shell does it: the arrows and Home and
+/// End, Alt or Ctrl with the arrows by word, Ctrl+A, E, U, K, W and D, Alt+Backspace and Alt+D.
+/// A cursor is in bytes, and always between two characters as a person sees them.
+namespace editing
+
+@derive(Copy, Eq, Show)
+pub enum Did {
+    /// The key does nothing to text.
+    Nothing
+    /// It took the key, and the text is as it was.
+    Moved
+    Changed
+}
+
+/// Puts `text` in the place of `from` to `to`, with the cursor after it.
+pub fn replace(mut value: str, mut cursor: i64, from: i64, to: i64, text: str) -> Did {
+    if from == to && text.is_empty() { return .Moved }
+    let next: str = value[0..from.to_u64()].clone()
+    next.push(text)
+    let end: u64 = next.len()
+    next.push(value[to.to_u64()..])
+    // What is put in can become one character with what follows it.
+    cursor = glyph.boundary(next, end).to_i64()
+    value = next
+    .Changed
+}
+
+/// `at` inside the text, and on a character's edge.
+pub fn inside(value: str, at: i64) -> i64 {
+    if at <= 0 { return 0 }
+    glyph.boundary(value, at.to_u64()).to_i64()
+}
+
+priv fn after(value: str, at: i64) -> i64 { glyph.after(value, at.to_u64()).to_i64() }
+
+/// The start of the character before `at`, in the line that starts at `from`.
+priv fn before(value: str, from: i64, at: i64) -> i64 {
+    let line: view str = value[from.to_u64()..]
+    from + glyph.before(line, (at - from).to_u64()).to_i64()
+}
+
+const PUNCTUATION: str = ".,;:!?'\"()[]{}<>/\\|`~@#$%^&*+=-"
+
+/// Whether the character at `at` is a part of a word.
+priv fn is_word(value: str, at: i64) -> bool {
+    let (c, _): (u32, u64) = glyph.point_at(value, at.to_u64())
+    if glyph.is_space(c) { return false }
+    if c >= 0x80 { return true }
+    for each in PUNCTUATION.chars() {
+        if each == c { return false }
+    }
+    true
+}
+
+priv fn word_after(value: str, from: i64, to: i64) -> i64 {
+    let at: i64 = from
+    while at < to && !is_word(value, at) { at = after(value, at) }
+    while at < to && is_word(value, at) { at = after(value, at) }
+    at
+}
+
+/// The start of the word before `at`, in one walk of the line that starts at `from`.
+priv fn word_before(value: str, from: i64, at: i64) -> i64 {
+    let here: i64 = from
+    let start: i64 = from
+    let ended: i64 = from
+    let word = false
+    while here < at {
+        let next = is_word(value, here)
+        if next && !word {
+            start = here
+        } else if !next && word {
+            ended = start
+        }
+        word = next
+        here = after(value, here)
+    }
+    if word { start } else { ended }
+}
+
+/// Whether a key is this letter with Ctrl, or with Alt.
+priv fn ctrl(key: keys.Key, letter: str) -> bool { key.ctrl && !key.alt && key.name is .Char && key.text == letter }
+
+priv fn alt(key: keys.Key, letter: str) -> bool { key.alt && !key.ctrl && key.name is .Char && key.text == letter }
+
+/// Pasted text with each line break as `line` and each tab as `tab`.
+pub fn pasted(text: str, line: str, tab: str) -> str {
+    let out = ""
+    let from: u64 = 0
+    for at in 0..text.len() {
+        let b = text.byte(at)
+        if b != '\r' && b != '\n' && b != '\t' { continue }
+        out.push(text[from..at])
+        from = at + 1
+        if b == '\t' {
+            out.push(tab)
+        } else if !(b == '\n' && at > 0 && text.byte(at - 1) == '\r') {
+            out.push(line)
+        }
+    }
+    out.push(text[from..])
+    out
+}
+
+priv fn move_to(mut cursor: i64, to: i64) -> Did {
+    cursor = to
+    .Moved
+}
+
+priv fn cut(mut value: str, mut cursor: i64, from: i64, to: i64) -> Did {
+    if from == to { .Nothing } else { replace(mut value, mut cursor, from, to, "") }
+}
+
+/// The same for the line from `from` to `to`, which the cursor is in.
+priv fn within(mut value: str, mut cursor: i64, from: i64, to: i64, key: keys.Key) -> Did {
+    let at: i64 = cursor
+    let by_word = key.alt || key.ctrl
+    if key.name is .Paste { return replace(mut value, mut cursor, at, at, pasted(key.text, " ", " ")) }
+    if key.types() { return replace(mut value, mut cursor, at, at, key.text) }
+    if key.name is .Left {
+        let to = if by_word { word_before(value, from, at) } else { before(value, from, at) }
+        return move_to(mut cursor, to)
+    }
+    if key.name is .Right {
+        let end = if at >= to { to } else if by_word { word_after(value, at, to) } else { after(value, at) }
+        return move_to(mut cursor, end)
+    }
+    if key.name is .Home || ctrl(key, "a") { return move_to(mut cursor, from) }
+    if key.name is .End || ctrl(key, "e") { return move_to(mut cursor, to) }
+    if alt(key, "b") {
+        let start = word_before(value, from, at)
+        return move_to(mut cursor, start)
+    }
+    if alt(key, "f") {
+        let end = word_after(value, at, to)
+        return move_to(mut cursor, end)
+    }
+    if key.name is .Backspace {
+        let start = if by_word { word_before(value, from, at) } else { before(value, from, at) }
+        return cut(mut value, mut cursor, start, at)
+    }
+    if ctrl(key, "w") {
+        let start = word_before(value, from, at)
+        return cut(mut value, mut cursor, start, at)
+    }
+    if key.name is .Delete || ctrl(key, "d") {
+        let end = if at >= to { to } else { after(value, at) }
+        return cut(mut value, mut cursor, at, end)
+    }
+    if alt(key, "d") {
+        let end = word_after(value, at, to)
+        return cut(mut value, mut cursor, at, end)
+    }
+    if ctrl(key, "u") { return cut(mut value, mut cursor, from, at) }
+    if ctrl(key, "k") { return cut(mut value, mut cursor, at, to) }
+    .Nothing
+}
+
+/// Edits a single line. A paste lands whole, with its line breaks as spaces.
+pub fn line(mut value: str, mut cursor: i64, key: keys.Key) -> Did {
+    cursor = inside(value, cursor)
+    let end = value.len().to_i64()
+    within(mut value, mut cursor, 0, end, key)
+}
+
+/// Where the line starts that `at` is in.
+pub fn line_start(value: str, at: i64) -> i64 {
+    let back: i64 = at
+    while back > 0 && value.byte((back - 1).to_u64()) != '\n' { back -= 1 }
+    back
+}
+
+/// Where the line ends that `at` is in, before its line break.
+pub fn line_end(value: str, at: i64) -> i64 { (value.find_from("\n", at.to_u64()) ?? value.len()).to_i64() }
+
+/// Edits text that is drawn `columns` wide: Up and Down keep a column over rows and line breaks,
+/// the arrows, Backspace and Delete cross line breaks, Enter starts a line, a paste keeps its
+/// breaks, and the rest works inside a line. `goal` is the column that Up and Down keep to, or -1
+/// to take it from the cursor at the next of them.
+pub fn lines(mut value: str, mut cursor: i64, mut goal: i64, rows: Vec<glyph.Row>, key: keys.Key) -> Did {
+    cursor = inside(value, cursor)
+    let at: i64 = cursor
+    let plain = !key.ctrl && !key.alt && !key.shift
+    if (key.name is .Up | .Down) && plain {
+        let row = glyph.row_of(rows, at.to_u64())
+        let target: i64 = if key.name is .Up { row - 1 } else { row + 1 }
+        if target < 0 || target >= rows.len().to_i64() { return .Nothing }
+        if goal < 0 {
+            goal = glyph.width(value[rows[row.to_u64()].start..at.to_u64()])
+        }
+        cursor = glyph.index_at(value, rows[target.to_u64()], goal).to_i64()
+        return .Moved
+    }
+    let did = broken(mut value, mut cursor, key)
+    if !(did is .Nothing) { goal = -1 }
+    did
+}
+
+/// What crosses or makes a line break, and else what a key does in its line.
+priv fn broken(mut value: str, mut cursor: i64, key: keys.Key) -> Did {
+    let at: i64 = cursor
+    if (key.name is .Enter | .Newline) || key.is("ctrl+j") { return replace(mut value, mut cursor, at, at, "\n") }
+    if key.name is .Paste { return replace(mut value, mut cursor, at, at, pasted(key.text, "\n", "  ")) }
+    let start = line_start(value, at)
+    let end = line_end(value, at)
+    if at == start && at > 0 {
+        if key.name is .Left { return move_to(mut cursor, at - 1) }
+        if key.name is .Backspace || ctrl(key, "w") { return cut(mut value, mut cursor, at - 1, at) }
+    }
+    if at == end && at < value.len().to_i64() {
+        if key.name is .Right { return move_to(mut cursor, at + 1) }
+        if key.name is .Delete || ctrl(key, "d") { return cut(mut value, mut cursor, at, at + 1) }
+    }
+    within(mut value, mut cursor, start, end, key)
+}
