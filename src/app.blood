@@ -275,6 +275,12 @@ pub struct Burst {
     pub at: i64 = 0
 }
 
+/// Where a text field was last drawn: "composer", "query", "connect", "custom", "rename" or "browser".
+pub struct FieldArea {
+    pub what: str
+    pub rect: cells.Rect
+}
+
 pub struct Timer {
     pub id: i64
     pub at: i64
@@ -357,6 +363,7 @@ pub struct App {
     pub help_top: i64 = 0
     pub panel: Panel = Panel {}
     pub hits: Vec<draw.Hit> = []
+    pub fields: Vec<FieldArea> = []
     /// What the mouse was over when the screen was last drawn, as `over_at` names it.
     pub over: str = ""
     /// Where the mouse rests on a button that has something to say, and which one that is.
@@ -372,6 +379,9 @@ pub struct App {
     /// The timer that goes while the button is down over the transcript, or 0.
     pub picking: i64 = 0
     pub pressed: Pressed = Pressed {}
+    /// What goes on while the button is down, and what it went down on: one act, or none.
+    pub drag: Drag = Drag {}
+    pub under: Vec<act.Act> = []
     /// Holds the view still under a choice made while the agent writes.
     pub held: Anchor = Anchor {}
     pub transcript: transcript.Transcript = transcript.Transcript.new()
@@ -451,6 +461,7 @@ pub struct App {
     pub focused: bool = true
     pub escape_at: i64 = 0
     pub forking: bool = false
+    pub forked: Forked = Forked {}
     /// What to open first, when this t3tui goes on where another was.
     pub resuming_thread: str = ""
     pub resuming_terminal: str = ""
@@ -557,7 +568,8 @@ pub fn App.tick(mut a: App, now: i64) {
         if a.timers[slot].every > 0 {
             a.timers[slot].at = at + a.timers[slot].every
         } else {
-            let _ = a.timers.try_remove(slot)
+            let id = a.timers[slot].id
+            a.timers.retain(|each| each.id != id)
         }
         let go = run.run
         go(mut a, run.with)
@@ -583,7 +595,7 @@ pub fn App.soon(mut a: App, move then: act.Then, move reply: act.Reply) {
 pub fn App.settle_ready(mut a: App) {
     while a.ready.len() > 0 {
         let next = a.ready[0].clone()
-        let _ = a.ready.try_remove(0)
+        a.ready.retain(|each| each.id != next.id)
         a.answer(next.id, next.reply)
     }
 }
@@ -600,7 +612,7 @@ pub fn App.answer(mut a: App, id: i64, move reply: act.Reply) {
     for i in 0..a.waiting.len() {
         if a.waiting[i].id == id {
             let then = a.waiting[i].then.clone()
-            let _ = a.waiting.try_remove(i)
+            a.waiting.retain(|each| each.id != id)
             let run = then.run
             run(mut a, then.with, reply)
             return

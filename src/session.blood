@@ -274,7 +274,7 @@ pub fn unwatch(mut a: app.App, name: str) {
     if at < 0 { return }
     let stream = a.session.watches[at.to_u64()].stream
     if stream != 0 { a.end_stream(stream) }
-    let _ = a.session.watches.try_remove(at.to_u64())
+    a.session.watches.retain(|each| each.name != name)
 }
 
 priv fn watch_at(s: Session, name: str) -> i64 {
@@ -767,7 +767,7 @@ priv fn earlier_wait(mut a: app.App, move with: act.Args) {
     }
     let slot = at.to_u64()
     if a.session.kept[slot].loading_history {
-        let _ = a.after(50, act.Act { run: earlier_wait, with })
+        let _ = a.after(50, act.Act { run: earlier_again, with })
         return
     }
     if !(a.session.kept[slot].has_more && a.session.kept[slot].cursor == with.b) {
@@ -777,6 +777,9 @@ priv fn earlier_wait(mut a: app.App, move with: act.Args) {
     let id = with.a.clone()
     load_page(mut a, id, act.Then { run: earlier_loaded, with })
 }
+
+/// The same once more. The compiler does not build a function that hands on itself.
+priv fn earlier_again(mut a: app.App, move with: act.Args) { earlier_wait(mut a, with) }
 
 priv fn earlier_loaded(mut a: app.App, move with: act.Args, move _reply: act.Reply) {
     let at = a.session.kept_at(with.a)

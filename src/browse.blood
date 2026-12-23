@@ -46,6 +46,9 @@ pub fn Browser.move_by(mut _b: Browser, by: i64, around: bool) {}
 
 pub fn key(mut _a: app.App, key: keys.Key) -> bool { false }
 
+/// The text of the field is another one.
+pub fn typed(mut _a: app.App) {}
+
 pub fn rooted(value: str) -> bool { false }
 
 pub fn under(folder: str, name: str) -> str { "" }
