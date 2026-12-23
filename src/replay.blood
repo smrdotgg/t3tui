@@ -66,6 +66,8 @@ pub struct Run {
     files: std.json.Value
     /// Whether the app asked to be drawn in this step.
     asked: bool = false
+    /// Whether a test changed the app by hand since it was drawn.
+    touched: bool = false
     /// What differs in this step.
     pub faults: Vec<str> = []
 }
@@ -166,11 +168,11 @@ priv fn Run.start_work(mut r: Run, id: i64, move job: fx.Job) {
 /// The path an image is put at to be opened, as `clip.Shelf` names it.
 priv fn shelved(name: str, bytes: [u8]) -> str {
     let mark = std.enc.hex_str(std.crypto.sha256(bytes))
-    let dot = name.rfind(".") ?? name.len()
     let plain = ""
-    for c in name[0..dot].chars() {
-        let kept = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-'
-        plain.push_char(std.text.Char(if kept { c } else { '_' }))
+    for i in 0..name.rfind(".") ?? name.len() {
+        let c = name.byte(i)
+        let kept = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_'
+        if kept { plain.push_byte(c) } else if !plain.ends_with("-") { plain.push("-") }
     }
     "$SHELF/${mark[0..8]}-$plain.png"
 }
@@ -273,7 +275,9 @@ priv fn Run.done(mut r: Run, job: fx.Job, reply: std.json.Value) -> act.Reply {
             if image.is_null() { act.failure("HTTP 404") } else { act.Reply { bytes: decoded(js.text(image)) } }
         }
         .Upload { path, .. } => {
-            let differs = r.ids.differs(js.get(reply, "path"), js.s(path))
+            // The trace has what the server said, and the app may put its address before that.
+            let own = if path.starts_with(r.a.session.base) { path[r.a.session.base.len()..].clone() } else { path.clone() }
+            let differs = r.ids.differs(js.get(reply, "path"), js.s(own))
             if differs != "" { r.faults.push("another path to upload to: $differs") }
             act.Reply {}
         }
@@ -359,7 +363,8 @@ priv fn dropped(files: std.json.Value, text: str) -> Option<clip.Clip> {
     provide { std.sys.MemFs, std.sys.Env.Fixed(move none) } {
         for path in js.keys(files) {
             let data = js.str(files, path)
-            if data == "" { let _ = try disk.make_folder(path) } else { let _ = try disk.put(path, decoded(data), 0o644) }
+            let _ = try std.sys.Fs.make_dir_all(if data == "" { path.clone() } else { disk.dirname(path) })
+            if data != "" { let _ = try std.sys.Fs.write(path, decoded(data)) }
         }
         clip.dropped_files(text)
     }
@@ -526,8 +531,8 @@ priv fn Run.watched(mut r: Run, name: str, move item: std.json.Value) {
     r.a.changed()
 }
 
-/// The recorded screen after the step that follows, where that only waits. What the TypeScript app did after a
-/// promise shows there, and this one may have done it already.
+/// The recorded screen after the next step that waits, where nothing else is on it before that. What the
+/// TypeScript app did after a promise shows there, and this one may have done it already.
 priv struct Soon {
     on: bool = false
     screen: Vec<Line> = []
@@ -609,10 +614,14 @@ pub fn Run.step(mut r: Run, mut p: Packed, step: std.json.Value, soon: Soon) {
     let unseen = js.bool(step, "unseen")
     // Only what comes from outside has to say itself that the screen is another.
     let outside = op == "keys" || op == "stream" || op == "event" || op == "shell" || op == "patch" || op == "watched"
-    if js.has(step, "rows") && drew && !unseen && !r.asked && outside {
+    if op == "app" || op == "set" || op == "run" { r.touched = true }
+    if js.has(step, "rows") && drew && !unseen && !r.asked && !r.touched && outside {
         r.faults.push("the app did not ask to be drawn, and the screen is another")
     }
-    if drew || (r.a.dirty && !unseen) { r.draw() }
+    if drew || (r.a.dirty && !unseen) {
+        r.draw()
+        r.touched = false
+    }
     if !unseen { r.compare_screen(mut p, soon) }
     r.pair(true)
     r.compare_told(js.list(step, "out"), op == "tick" || op == "flush")
@@ -632,8 +641,8 @@ priv fn Run.compare_values(mut r: Run, step: std.json.Value, op: str, result: Op
     }
     if js.has(step, "config") {
         r.config = js.get(step, "config")
-        if r.saves == 0 { r.faults.push("the settings were not saved") }
     }
+    if js.int(step, "saved") > 0 && r.saves == 0 && op != "start" { r.faults.push("the settings were not saved") }
     if js.has(step, "config") || op == "end" {
         let now = js.parse(config.write(r.a.config))
         for name in js.keys(r.config) {
@@ -641,6 +650,27 @@ priv fn Run.compare_values(mut r: Run, step: std.json.Value, op: str, result: Op
             if differs != "" { r.faults.push("the setting $name: $differs") }
         }
     }
+}
+
+/// `at` is the step that is done next, and `step` what it has.
+priv fn Run.soon(r: Run, p: Packed, part: Part, at: u64, step: std.json.Value) -> Soon {
+    for i in at + 1..std.num.min(part.steps, at + 4) {
+        let next = p.step(part, i)
+        let op = js.str(next, "op")
+        let changes = js.has(next, "rows") || js.has(next, "cursor")
+        if op == "flush" || op == "tick" {
+            if !changes { continue }
+            let out = Soon { on: true, screen: r.screen.clone(), cursor: r.cursor.clone() }
+            if js.has(step, "rows") { p.put(mut out.screen, js.get(step, "rows")) }
+            if js.has(next, "rows") { p.put(mut out.screen, js.get(next, "rows")) }
+            for each in [js.get(step, "cursor"), js.get(next, "cursor")] {
+                if each.is_array() { out.cursor = if each.len() == 0 { .Null } else { each.clone() } }
+            }
+            return out
+        }
+        if changes { break }
+    }
+    Soon {}
 }
 
 /// Goes through a trace. Where it is `loud` it says each step before it does it, to know where the app stops.
@@ -653,23 +683,10 @@ pub fn play(mut p: Packed, trace: Trace, full: bool, loud: bool) -> Report needs
         let lead = if trace.parts.len() > 1 { "app ${n + 1}, " } else { "" }
         if loud { std.sys.Stdio.eprintln("${lead}start") }
         let r = Run.new(part.setup)
-        let next = p.step(part, 0)
         for i in 0..part.steps {
-            let step = next
-            next = if i + 1 < part.steps { p.step(part, i + 1) } else { .Null }
+            let step = p.step(part, i)
             if loud { std.sys.Stdio.eprintln("${lead}step $i, ${js.str(step, "said")}") }
-            let soon = Soon {}
-            let coming = js.str(next, "op")
-            if (coming == "flush" || coming == "tick") && (js.has(next, "rows") || js.has(next, "cursor")) {
-                soon.screen = r.screen.clone()
-                if js.has(step, "rows") { p.put(mut soon.screen, js.get(step, "rows")) }
-                if js.has(next, "rows") { p.put(mut soon.screen, js.get(next, "rows")) }
-                soon.cursor = r.cursor.clone()
-                for each in [js.get(step, "cursor"), js.get(next, "cursor")] {
-                    if each.is_array() { soon.cursor = if each.len() == 0 { .Null } else { each.clone() } }
-                }
-                soon.on = true
-            }
+            let soon = r.soon(p, part, i, step)
             r.step(mut p, step, soon)
             out.steps += 1
             if r.faults.is_empty() {

@@ -384,7 +384,7 @@ trace 56 paste-16 the button that removes an image takes in the space on both it
 10 [-1,12]
 [24,"start","start",null,true,[-1,13],[0,[0,[-1,14],[25,"thread.visit","<<u3>>","t1",[-1,15]]]],[-1,17],[0,40,29]]
 [27,"keys","press ctrl+v",[0,[0,"char","v",4,1]],true,[0,27,1,6,28,1,11]]
-[28,"tick","tick 0",0,true,[0,28,1,12],[0,[29,0,[15]],[-1,18],[-1,19],[34,"time"]]]
+[28,"tick","tick 0",0,true,[0,28,1,12],[0,[29,0,[15]],[-1,18],[34,"time"],[-1,19]]]
 [49,"keys","input \"\\u001b[<35;58;29M\"",[0,[0,"mouse","move","none",57,28,0]],true,[0,28,1,75],[-1,39]]
 [51,"app","hitAt(57,28)",[0,"hitAt",57,28],[-1,40]]
 [49,"keys","click 57 28",[0,[0,"mouse","press","left",57,28,0],[0,"mouse","release","left",57,28,0]],true,[0,27,1,1,28,1,6],[-1,34]]
