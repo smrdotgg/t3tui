@@ -1,0 +1,1146 @@
+styles 13
+-1,-1,0,
+-1,-1,1,
+2,-1,0,
+-1,-1,2,
+8,-1,0,
+5,-1,0,
+-1,-1,17,
+-1,-1,16,
+-1,-1,8,
+1,-1,0,
+5,-1,1,
+-1,-1,9,
+2,-1,8,
+rows 282
+ devbox                     ●  « │  Read the port                                VS Code ↗   shop · main   «	1-7:1 28-29:2 31-32:3 33-34:4 36-49:1 81-88:3 89-90:3 93-104:3 107-108:3
+                                 │	33-34:4
+ Threads                         │	1-8:3 33-34:4
+▌  Read the port                 │	0-1:5 33-34:4
+▌  shop · main                3h │	0-1:5 3-14:3 30-32:3 33-34:4
+                                 │                                 ⠋ Loading	33-34:4 67-76:3
+                                 │  ╭──────────────────────────────────────────────────────────────────────╮	33-34:4 36-108:5
+                                 │  │ › Reply, @ for files, / for commands                                 │	33-34:4 36-37:5 38-39:5 40-74:3 107-108:5
+                                 │  ╰──────────────────────────────────────────────────────────────────────╯	33-34:4 36-108:5
+ Usage                     alt+s │  Claude Opus 5.6 · High · Full access · ? help	27-32:3 33-34:4 36-51:3 52-53:4 54-58:3 59-60:4 61-72:3 73-74:4 75-81:4
+ devbox                     ●  « │  Read the port from the environment           VS Code ↗   Shop · main   «	1-7:1 28-29:2 31-32:3 33-34:4 36-70:1 81-88:3 89-90:3 93-104:3 107-108:3
+▌  Shop · main                3h │	0-1:5 3-14:3 30-32:3 33-34:4
+▌  Shop · main   ╭ Add a project on devbox ─────────────────────────────────────────────────╮	0-1:5 3-14:3 17-18:5 18-43:1 43-93:5
+                 │  /home/dev/code/                                                         │	17-18:5 92-93:5
+                 │                                                                          │	17-18:5 92-93:5
+                 │  ← up   esc close                                                        │	17-18:5 22-24:3 31-36:3 92-93:5
+                 ╰──────────────────────────────────────────────────────────────────────────╯	17-93:5
+                 │+ Add code  /home/dev/code                                                │	17-19:5 20-28:1 30-44:3 92-93:5
+                 │  blog/                                                                   │	17-18:5 18-92:6 92-93:5
+                 │  photos/                                                                 │	17-18:5 92-93:5
+                 │  shop/                                                          project  │	17-18:5 83-90:3 92-93:5
+                 │  shop-admin/                                                             │	17-18:5 92-93:5
+                 │+ New folder…                                                             │	17-20:5 92-93:5
+                 │  enter open   ← up   alt+n new folder   esc close             4 folders  │	17-18:5 26-30:3 35-37:3 46-56:3 63-68:3 81-90:4 92-93:5
+                 │  blog/                                                              git  │	17-18:5 18-87:6 87-90:7 90-92:6 92-93:5
+                 │  /home/dev/code/admin                                                    │	17-18:5 92-93:5
+                 │  shop-admin/                                                             │	17-18:5 18-92:6 92-93:5
+                 │+ Create admin  /home/dev/code/admin                                      │	17-19:5 20-32:1 34-54:3 92-93:5
+                 │  enter open   alt+n new folder   esc close                     1 folder  │	17-18:5 26-30:3 39-49:3 56-61:3 82-90:4 92-93:5
+                 │  /home/dev/code/shop-admin/                                              │	17-18:5 92-93:5
+                 │+ Add shop-admin  /home/dev/code/shop-admin                               │	17-18:5 18-36:6 36-61:7 61-92:6 92-93:5
+                 │  No folders in here.                                                     │	17-18:5 20-39:3 92-93:5
+                 │  enter add   ← up   alt+n new folder   esc close                         │	17-18:5 26-29:3 34-36:3 45-55:3 62-67:3 92-93:5
+                 │  ⠋ Adding                                                                │	17-18:5 20-28:3 92-93:5
+ devbox                     ●  « │  New thread                                                             «	1-7:1 28-29:2 31-32:3 33-34:4 36-46:1 107-108:3
+   Read the port                 │	33-34:4
+   Shop · main                3h │	3-14:3 30-32:3 33-34:4
+                                 │  Project    Choose a project   ctrl+n	33-34:4 36-43:3 66-72:4
+                                 │  Workspace  Current checkout   alt+w	33-34:4 36-45:3 66-71:4
+                                 │  │ › What should the agent do?                                          │	33-34:4 36-37:5 38-39:5 40-65:3 107-108:5
+ Usage                     alt+s │  Added shop-admin.	27-32:3 33-34:4
+                 │  blog/                                                                   │	17-18:5 92-93:5
+                 │  photos/                                                                 │	17-18:5 18-92:6 92-93:5
+                 │  shop/                                                          project  │	17-18:5 18-83:6 83-90:7 90-92:6 92-93:5
+                 │  /home/dev/code/shop/                                                    │	17-18:5 92-93:5
+                 │+ New thread in Shop  already a project                                   │	17-18:5 18-40:6 40-57:7 57-92:6 92-93:5
+                 │  enter start a thread   ← up   alt+n new folder   esc close              │	17-18:5 26-40:3 45-47:3 56-66:3 73-78:3 92-93:5
+                 │  /home/dev/code/sop                                                      │	17-18:5 92-93:5
+                 │+ Create sop  /home/dev/code/sop                                          │	17-19:5 20-30:1 32-50:3 92-93:5
+                 │  enter open   alt+n new folder   esc close                    2 folders  │	17-18:5 26-30:3 39-49:3 56-61:3 81-90:4 92-93:5
+                 │  /home/dev/code/shop                                                     │	17-18:5 92-93:5
+                 │  enter start a thread   alt+n new folder   esc close          2 folders  │	17-18:5 26-40:3 49-59:3 66-71:3 81-90:4 92-93:5
+ devbox                     ●  « │  Read the port from the environment                              main   «	1-7:1 28-29:2 31-32:3 33-34:4 36-70:1 100-104:3 107-108:3
+▌   · main                    3h │	0-1:5 3-10:3 30-32:3 33-34:4
+▌   · main       ╭ Add a project on devbox ─────────────────────────────────────────────────╮	0-1:5 3-10:3 17-18:5 18-43:1 43-93:5
+                 │  ~/                                                                      │	17-18:5 92-93:5
+                 │  esc close                                                               │	17-18:5 24-29:3 92-93:5
+                 │+ Add dev  /home/dev                                                      │	17-19:5 20-27:1 29-38:3 92-93:5
+                 │  code/                                                                   │	17-18:5 18-92:6 92-93:5
+                 │  Downloads/                                                              │	17-18:5 92-93:5
+                 │  enter open   ← up   alt+n new folder   esc close             2 folders  │	17-18:5 26-30:3 35-37:3 46-56:3 63-68:3 81-90:4 92-93:5
+                 │  /home/                                                                  │	17-18:5 92-93:5
+                 │+ Add home  /home                                                         │	17-19:5 20-28:1 30-35:3 92-93:5
+                 │  dev/                                                                    │	17-18:5 18-92:6 92-93:5
+                 │  enter open   ← up   alt+n new folder   esc close              1 folder  │	17-18:5 26-30:3 35-37:3 46-56:3 63-68:3 82-90:4 92-93:5
+                 │  /                                                                       │	17-18:5 92-93:5
+                 │+ Add /  /                                                                │	17-19:5 20-25:1 27-28:3 92-93:5
+                 │  home/                                                                   │	17-18:5 18-92:6 92-93:5
+                 │  srv/                                                                    │	17-18:5 92-93:5
+                 │  Pick a place to start, or type a path                                   │	17-18:5 20-57:3 92-93:5
+                 │  ~/                                                                home  │	17-18:5 18-86:6 86-90:7 90-92:6 92-93:5
+                 │  /                                                           everything  │	17-18:5 80-90:3 92-93:5
+                 │  enter open   esc close                                                  │	17-18:5 26-30:3 37-42:3 92-93:5
+                 │  ~/                                                                home  │	17-18:5 86-90:3 92-93:5
+                 │  /                                                           everything  │	17-18:5 18-80:6 80-90:7 90-92:6 92-93:5
+                 │  /home/dev/code/blog                                                     │	17-18:5 92-93:5
+ Usage                     alt+s │  Added blog.	27-32:3 33-34:4
+                 │  /home/dev/code/blog/                                                    │	17-18:5 92-93:5
+                 │  /srv/                                                                   │	17-18:5 92-93:5
+                 │+ Add srv  /srv                                                           │	17-18:5 18-29:6 29-33:7 33-92:6 92-93:5
+                 │  www/                                                                    │	17-18:5 92-93:5
+                 │  enter add   ← up   alt+n new folder   esc close               1 folder  │	17-18:5 26-29:3 34-36:3 45-55:3 62-67:3 82-90:4 92-93:5
+                 │+ Add dev  /home/dev                                                      │	17-18:5 18-29:6 29-38:7 38-92:6 92-93:5
+                 │  code/                                                                   │	17-18:5 92-93:5
+                 │  enter add   ← up   alt+n new folder   esc close              2 folders  │	17-18:5 26-29:3 34-36:3 45-55:3 62-67:3 81-90:4 92-93:5
+                 │  /home/dev/code/                                              1 project  │	17-18:5 18-81:6 81-90:7 90-92:6 92-93:5
+                 │+ Add code  /home/dev/code                                                │	17-18:5 18-30:6 30-44:7 44-92:6 92-93:5
+                 │  enter add   ← up   alt+n new folder   esc close              4 folders  │	17-18:5 26-29:3 34-36:3 45-55:3 62-67:3 81-90:4 92-93:5
+                 │  /home/dev/code/new                                                      │	17-18:5 92-93:5
+                 │+ Create new  /home/dev/code/new                                          │	17-18:5 18-32:6 32-50:7 50-92:6 92-93:5
+                 │  enter create and add   alt+n new folder   esc close                     │	17-18:5 26-40:3 49-59:3 66-71:3 92-93:5
+                 │  /srv/a/b                                                                │	17-18:5 92-93:5
+                 │+ Create b  /srv/a/b                                                      │	17-18:5 18-30:6 30-38:7 38-92:6 92-93:5
+                 │  enter create and add   esc close                                        │	17-18:5 26-40:3 47-52:3 92-93:5
+ Usage                     alt+s │  Added b.	27-32:3 33-34:4
+                 │+ New folder…                                                             │	17-18:5 18-92:6 92-93:5
+                 │  enter name it   ← up   alt+n new folder   esc close          4 folders  │	17-18:5 26-33:3 38-40:3 49-59:3 66-71:3 81-90:4 92-93:5
+▌  Shop · main   ╭ New folder on devbox ────────────────────────────────────────────────────╮	0-1:5 3-14:3 17-18:5 18-40:1 40-93:5
+                 │  Type a name for the new folder.                                         │	17-18:5 20-51:3 92-93:5
+                 │  esc back                                                                │	17-18:5 24-28:3 92-93:5
+                 │  /home/dev/code/sho                                                      │	17-18:5 92-93:5
+                 │+ Create sho  /home/dev/code/sho                                          │	17-18:5 18-32:6 32-50:7 50-92:6 92-93:5
+                 │  enter create and add   esc back                                         │	17-18:5 26-40:3 47-51:3 92-93:5
+                 │  This folder is already there.                                           │	17-18:5 20-49:3 92-93:5
+                 │  enter open   esc back                                         1 folder  │	17-18:5 26-30:3 37-41:3 82-90:4 92-93:5
+                 │  /home/dev/code/shop two                                                 │	17-18:5 92-93:5
+                 │+ Create shop two  /home/dev/code/shop two                                │	17-18:5 18-37:6 37-60:7 60-92:6 92-93:5
+ Usage                     alt+s │  Added shop two.	27-32:3 33-34:4
+                 │+ Add blog  /home/dev/code/blog                                           │	17-18:5 18-30:6 30-49:7 49-92:6 92-93:5
+                 │  src/                                                                    │	17-18:5 92-93:5
+                 │  /home/dev/code/blog/trip                                                │	17-18:5 92-93:5
+                 │+ Create trip  /home/dev/code/blog/trip                                   │	17-18:5 18-33:6 33-57:7 57-92:6 92-93:5
+                 │  enter add   ← up   alt+n new folder   esc close               1 folder  │	17-18:5 26-29:3 34-36:3 39-44:8 45-48:8 48-49:3 49-55:8 62-67:3 82-90:4 92-93:5
+                 │  /home/dev/code/blo                                                      │	17-18:5 92-93:5
+                 │+ Create blo  /home/dev/code/blo                                          │	17-19:5 20-30:1 32-50:3 92-93:5
+                 │+ Create blo  /home/dev/code/blo                                          │	17-18:5 18-32:6 32-50:7 50-92:6 92-93:5
+                 │  /home/dev/code/blo/deep                                                 │	17-18:5 92-93:5
+                 │+ Create deep  /home/dev/code/blo/deep                                    │	17-18:5 18-33:6 33-56:7 56-92:6 92-93:5
+ Usage                     alt+s │  Added deep.	27-32:3 33-34:4
+ devbox                     ●  « │  New thread                                          VS Code ↗   Shop   «	1-7:1 28-29:2 31-32:3 33-34:4 36-46:1 88-95:3 96-97:3 100-104:3 107-108:3
+                                 │  Project    Shop  ~/code/shop   ctrl+n	33-34:4 36-43:3 53-64:3 67-73:4
+                 │  ~/Downloads/                                                            │	17-18:5 92-93:5
+                 │+ Add Downloads  /home/dev/Downloads                                      │	17-18:5 18-35:6 35-54:7 54-92:6 92-93:5
+                 │  1 hidden folder. Type . to see it.                                      │	17-18:5 20-54:3 92-93:5
+                 │  ~/Downloads/.                                                           │	17-18:5 92-93:5
+                 │  .trash/                                                                 │	17-18:5 18-92:6 92-93:5
+                 │  /srv/file.txt/                                                          │	17-18:5 92-93:5
+                 │  That is a file, not a folder.                                           │	17-18:5 20-49:9 92-93:5
+                 │  enter try again   ← up   esc close                                      │	17-18:5 26-35:3 40-42:3 49-54:3 92-93:5
+                 │  /srv/www/                                                               │	17-18:5 92-93:5
+                 │+ Add www  /srv/www                                                       │	17-18:5 18-29:6 29-37:7 37-92:6 92-93:5
+                 │  Workspace /srv/www is a worktree.                                       │	17-18:5 20-53:9 92-93:5
+                 │  enter try again   esc close                                             │	17-18:5 26-35:3 42-47:3 92-93:5
+                 │  src/                                                                    │	17-18:10 20-24:8 92-93:10
+                 │  enter open   ← up   alt+n new folder   esc close             4 folders  │	17-18:5 26-30:3 33-34:8 35-37:8 46-56:3 63-68:3 81-90:4 92-93:5
+                 │  /home/dev/code/photos/                                                  │	17-18:5 92-93:5
+                 │+ Create photos  /home/dev/code/photos                                    │	17-18:5 18-35:6 35-56:7 56-92:6 92-93:5
+                 │  enter create and add   ← up   esc close                                 │	17-18:5 26-40:3 45-47:3 54-59:3 92-93:5
+ devbox                     ●  « │  Read the port from the environment           VS Code ↗   Shop · main   «	1-7:11 28-29:12 31-32:3 33-34:4 36-70:1 81-88:3 89-90:3 93-104:3 107-108:3
+ Usage                     alt+s │  Claude Opus 5.6 · High · Full access · ? help	1-6:8 27-32:8 33-34:4 36-51:3 52-53:4 54-58:3 59-60:4 61-72:3 73-74:4 75-81:4
+                 │  ~/code/                                                                 │	17-18:5 92-93:5
+                 │  d-folder/nested-folder/nested-folder/nested-folder/nested-folder/last   │	17-18:5 92-93:5
+                 │+ Create last  …ed-folder/nested-folder/nested-folder/nested-folder/last  │	17-18:5 18-33:6 33-90:7 90-92:6 92-93:5
+                 │  /home/dev/code/nested-folder/nested-folder/nested-folder/nested-folder  │	17-18:5 92-93:5
+  » Read the port                                  VS Code ↗   shop · main   «	2-3:3 4-17:1 51-58:3 59-60:3 63-74:3 77-78:3
+	
+                                   ⠋ Loading	35-44:3
+  ╭──────────────────────────────────────────────────────────────────────────╮	2-78:5
+  │ › Reply, @ for files, / for commands                                     │	2-3:5 4-5:5 6-40:3 77-78:5
+  ╰──────────────────────────────────────────────────────────────────────────╯	2-78:5
+  Claude Opus 5.6 · High · Full access · ? help	2-17:3 18-19:4 20-24:3 25-26:4 27-38:3 39-40:4 41-47:4
+  » Read the port from the environment             VS Code ↗   Shop · main   «	2-3:3 4-38:1 51-58:3 59-60:3 63-74:3 77-78:3
+  ╭ Add a project on devbox ─────────────────────────────────────────────────╮	2-3:5 3-28:1 28-78:5
+  │  /home/dev/code/                                                         │	2-3:5 77-78:5
+  │                                                                          │	2-3:5 77-78:5
+  │  ← up   esc close                                                        │	2-3:5 7-9:3 16-21:3 77-78:5
+  │+ Add code  /home/dev/code                                                │	2-4:5 5-13:1 15-29:3 77-78:5
+  │  blog/                                                                   │	2-3:5 3-77:6 77-78:5
+  │  photos/                                                                 │	2-3:5 77-78:5
+  │  shop/                                                          project  │	2-3:5 68-75:3 77-78:5
+  │  shop-admin/                                                             │	2-3:5 77-78:5
+  │+ New folder…                                                             │	2-5:5 77-78:5
+  │  enter open   ← up   alt+n new folder   esc close             4 folders  │	2-3:5 11-15:3 20-22:3 31-41:3 48-53:3 66-75:4 77-78:5
+  │  blog/                                                                   │	2-3:5 77-78:5
+  │  photos/                                                                 │	2-3:5 3-77:6 77-78:5
+  │  /home/dev/code/photos/                                                  │	2-3:5 77-78:5
+  │+ Create photos  /home/dev/code/photos                                    │	2-3:5 3-20:6 20-41:7 41-77:6 77-78:5
+  │  enter create and add   ← up   esc close                                 │	2-3:5 11-25:3 30-32:3 39-44:3 77-78:5
+  │  Pick a place to start, or type a path                                   │	2-3:5 5-42:3 77-78:5
+  │  /home/dev/code/                                              1 project  │	2-3:5 3-66:6 66-75:7 75-77:6 77-78:5
+  │  ~/                                                                home  │	2-3:5 71-75:3 77-78:5
+  │  /                                                           everything  │	2-3:5 65-75:3 77-78:5
+  │  enter open   esc close                                                  │	2-3:5 11-15:3 22-27:3 77-78:5
+ » Read the port      VS Code ↗   shop · main   «	1-2:3 3-16:1 22-29:3 30-31:3 34-45:3 48-49:3
+                    ⠋ Loading	20-29:3
+ ╭──────────────────────────────────────────────╮	1-49:5
+ │ › Reply, @ for files, / for commands         │	1-2:5 3-4:5 5-39:3 48-49:5
+ ╰──────────────────────────────────────────────╯	1-49:5
+ Claude Opus 5.6 · High · Full access	1-16:3 17-18:4 19-23:3 24-25:4 26-37:3
+ » Read the port fr…  VS Code ↗   Shop · main   «	1-2:3 3-20:1 22-29:3 30-31:3 34-45:3 48-49:3
+ »╭ Add a project on devbox ───────────────────╮«	1-2:3 2-3:5 3-28:1 28-48:5 48-49:3
+  │  /home/dev/code/                           │	2-3:5 47-48:5
+  │                                            │	2-3:5 47-48:5
+ ╭│  ← up   esc close                          │╮	1-3:5 7-9:3 16-21:3 47-49:5
+ │╰────────────────────────────────────────────╯│	1-49:5
+  │+ Add code  /home/dev/code                  │	2-4:5 5-13:1 15-29:3 47-48:5
+  │  blog/                                     │	2-3:5 3-47:6 47-48:5
+  │  photos/                                   │	2-3:5 47-48:5
+  │  shop/                            project  │	2-3:5 38-45:3 47-48:5
+ ╭│  enter open   ← up   alt+n new folder      │╮	1-3:5 11-15:3 20-22:3 31-41:3 47-49:5
+  │  blog/                                     │	2-3:5 47-48:5
+  │  photos/                                   │	2-3:5 3-47:6 47-48:5
+  │  /home/dev/code/photos/                    │	2-3:5 47-48:5
+  │+ Create photos  /home/dev/code/photos      │	2-3:5 3-20:6 20-41:7 41-47:6 47-48:5
+ ╭│  enter create and add   ← up   esc close   │╮	1-3:5 11-25:3 30-32:3 39-44:3 47-49:5
+  │  Pick a place to start, or type a path     │	2-3:5 5-42:3 47-48:5
+  │  /home/dev/code/                1 project  │	2-3:5 3-36:6 36-45:7 45-47:6 47-48:5
+  │  ~/                                  home  │	2-3:5 41-45:3 47-48:5
+  │  /                             everything  │	2-3:5 35-45:3 47-48:5
+ ╭│  enter open   esc close                    │╮	1-3:5 11-15:3 22-27:3 47-49:5
+ » Read the…  shop · main   «	1-2:3 3-12:1 14-25:3 28-29:3
+          ⠋ Loading	10-19:3
+ ╭──────────────────────────╮	1-29:5
+ │ › Reply, @ for files, /  │	1-2:5 3-4:5 5-27:3 28-29:5
+ ╰──────────────────────────╯	1-29:5
+ Claude Opus 5.6 · High	1-16:3 17-18:4 19-23:3
+ » Read the…  Shop · main   «	1-2:3 3-12:1 14-25:3 28-29:3
+ »╭ Add a project on de… ──╮«	1-2:3 2-3:5 3-25:1 25-28:5 28-29:3
+  │  /home/dev/code/       │	2-3:5 27-28:5
+  │                        │	2-3:5 27-28:5
+ ╭│                        │╮	1-3:5 27-29:5
+ ││  ← up   esc close      ││	1-3:5 7-9:3 16-21:3 27-29:5
+ ╰╰────────────────────────╯╯	1-29:5
+  │  blog/                 │	2-3:5 3-27:6 27-28:5
+ ││  enter open   ← up     ││	1-3:5 11-15:3 20-22:3 27-29:5
+  │  photos/               │	2-3:5 3-27:6 27-28:5
+  │  me/dev/code/photos/   │	2-3:5 27-28:5
+  │+ Create photos  …otos  │	2-3:5 3-20:6 20-25:7 25-27:6 27-28:5
+ ││  enter create and add  ││	1-3:5 11-25:3 27-29:5
+  │  Pick a place to star  │	2-3:5 5-25:3 27-28:5
+  │  /home/de…  1 project  │	2-3:5 3-16:6 16-25:7 25-27:6 27-28:5
+ ││  enter open            ││	1-3:5 11-15:3 27-29:5
+ ╭────────╮	1-11:5
+ │ › Repl │	1-2:5 3-4:5 5-9:3 10-11:5
+ ╰────────╯	1-11:5
+ High	1-5:3
+ ╭╭ A… ──╮╮	1-3:5 3-7:1 7-11:5
+ ││  /   ││	1-3:5 9-11:5
+ ╰│      │╯	1-3:5 9-11:5
+ H│      │	1-2:3 2-3:5 9-10:5
+ H│  b…  │	1-2:3 2-3:5 3-9:6 9-10:5
+ H│  p…  │	1-2:3 2-3:5 3-9:6 9-10:5
+ H│+ C…  │	1-2:3 2-3:5 3-9:6 9-10:5
+ ││  Pi  ││	1-3:5 5-7:3 9-11:5
+project  │	0-7:7 7-9:6 9-10:5
+ »	1-2:3
+ ▸ Working 1                   ⠋ │  │ › Reply, @ for files, / for commands                                 │	1-12:3 31-32:5 33-34:4 36-37:5 38-39:5 40-74:3 107-108:5
+ devbox                     ●  « │  New thread                                          VS Code ↗   shop   «	1-7:1 28-29:2 31-32:3 33-34:4 36-46:1 88-95:3 96-97:3 100-104:3 107-108:3
+   shop · main                3h │	3-14:3 30-32:3 33-34:4
+                                 │  Project    shop  ~/shop   ctrl+n	33-34:4 36-43:3 53-59:3 62-68:4
+ ▸ Working 1                   ⠋ │  │ › What should the agent do?                                          │	1-12:3 31-32:5 33-34:4 36-37:5 38-39:5 40-65:3 107-108:5
+   shop · main   ╭ Project ─────────────────────────────────────────────────────────────────╮	3-14:3 17-18:5 18-27:1 27-93:5
+                 │  Search projects                                                         │	17-18:5 20-35:3 92-93:5
+                 │• shop  ~/shop                                                            │	17-18:5 18-26:6 26-32:7 32-92:6 92-93:5
+                 │  Add project…                                                            │	17-18:5 92-93:5
+                 │  zzz                                                                     │	17-18:5 92-93:5
+                 │  Add project…                                                            │	17-18:5 18-92:6 92-93:5
+   shop · main   ╭ Add a project on devbox ─────────────────────────────────────────────────╮	3-14:3 17-18:5 18-43:1 43-93:5
+                 │  /home/dev/                                                              │	17-18:5 92-93:5
+   shop · main   ╭──────────────────────────────────────────────────────────────────────────╮	3-14:3 17-93:5
+                 │  Search threads and commands                                             │	17-18:5 20-47:3 92-93:5
+                 │  Read the port  shop                                                     │	17-18:5 18-35:6 35-39:7 39-92:6 92-93:5
+                 │  Retry webhooks  shop                                           working  │	17-18:5 36-40:3 83-90:3 92-93:5
+                 │  New thread                                                      ctrl+n  │	17-18:5 84-90:3 92-93:5
+                 │  Change model                                                    ctrl+l  │	17-18:5 84-90:3 92-93:5
+                 │  Change model options                                             alt+e  │	17-18:5 85-90:3 92-93:5
+                 │  Change permissions                                               alt+p  │	17-18:5 85-90:3 92-93:5
+                 │  Plan mode                                                    shift+tab  │	17-18:5 81-90:3 92-93:5
+                 │  Always show every tool call                                             │	17-18:5 92-93:5
+                 │  Show details of work                                            ctrl+o  │	17-18:5 84-90:3 92-93:5
+                 │  Open in VS Code                                                  alt+o  │	17-18:5 85-90:3 92-93:5
+                 │  Open in another editor…                                                 │	17-18:5 92-93:5
+                 │  Git…                                                                    │	17-18:5 92-93:5
+                 │  Uncommitted changes                                                     │	17-18:5 92-93:5
+                 │  Switch branch…                                                          │	17-18:5 92-93:5
+                 │  webhooks                                                                │	17-18:5 92-93:5
+                 │  Retry webhooks  shop                                           working  │	17-18:5 18-36:6 36-40:7 40-83:6 83-90:7 90-92:6 92-93:5
+ devbox                     ●  « │  Read the port from the environment           VS Code ↗   shop · main   «	1-7:1 28-29:2 31-32:3 33-34:4 36-70:1 81-88:3 89-90:3 93-104:3 107-108:3
+▌  shop · main   ╭──────────────────────────────────────────────────────────────────────────╮	0-1:5 3-14:3 17-93:5
+                 │  Changes in this thread                                          ctrl+g  │	17-18:5 84-90:3 92-93:5
+                 │  Changes in the last turn                                                │	17-18:5 92-93:5
+                 │  New side chat                                                           │	17-18:5 92-93:5
+                 │  Fork from a message…                                                    │	17-18:5 92-93:5
+                 │  Terminal                                                        ctrl+t  │	17-18:5 84-90:3 92-93:5
+                 │  New terminal                                                            │	17-18:5 92-93:5
+                 │  Copy the last reply                                                     │	17-18:5 92-93:5
+                 │  Copy your last message                                                  │	17-18:5 92-93:5
+                 │  add proj                                                                │	17-18:5 92-93:5
+▌  shop · main   ╭ Add a project on devbox ─────────────────────────────────────────────────╮	0-1:5 3-14:3 17-18:5 18-43:1 43-93:5
+                 │  /home/dev/blo                                                           │	17-18:5 92-93:5
+                 │+ Create blo  /home/dev/blo                                               │	17-18:5 18-32:6 32-45:7 45-92:6 92-93:5
+                                 │  │ › hi                                                                 │	33-34:4 36-37:5 38-39:5 107-108:5
+shapes 71
+["columns","rows","config","truecolor","now","told"]
+["servers","last","model","sidebar","sidebarColumns","aside","asideColumns","fold","popup","tips","mouseNotice","autoUpdate","editor","open","usage"]
+["id","name","base","token","expiresAt","ssh","route"]
+["type","config"]
+["providers","settings"]
+["instanceId","displayName","enabled","installed","slashCommands","skills","models"]
+["name","description"]
+["name","description","enabled"]
+["slug","name","isDefault","capabilities"]
+["optionDescriptors"]
+["id","label","type","options"]
+["id","label"]
+["id","label","isDefault"]
+["slug","name","capabilities"]
+[]
+["defaultRuntimeMode"]
+["kind","snapshot"]
+["projects","threads"]
+["id","title","workspaceRoot","archivedAt"]
+["id","projectId","title","status","branch","worktreePath","modelSelection","runtimeMode","interactionMode","lineage","pendingRuntimeRequest","createdAt","latestUserMessageAt","latestRunCompletedAt","lastVisitedAt","archivedAt","deletedAt","settledOverride","snoozedUntil","pinnedAt"]
+["instanceId","model"]
+["relationshipToParent"]
+["op","said","input","drew","unseen","calls","out","cursor"]
+["type","commandId","threadId","visitedAt"]
+["op","said","input","unseen"]
+["op","said","input","rows"]
+["op","said","input","result"]
+["id","title","workspaceRoot"]
+["op","said","input","drew","rows","out"]
+["kind","snapshotSequence","historyCursor","hasMoreHistory","projection"]
+["thread","runs","runtimeRequests","messages","visibleTurnItems","checkpoints","providerThreads"]
+["id","status","startedAt","completedAt"]
+["op","said","input","drew","rows","calls","cursor"]
+["partialPath"]
+["op","said","input","drew","rows","calls","replies"]
+["paths"]
+["at","value"]
+["parentPath","entries"]
+["name","fullPath"]
+["entries"]
+["kind"]
+["op","said","input"]
+["op","said","input","drew","unseen","calls","cursor"]
+["op","said","input","drew","rows","cursor"]
+["op","said","input","replies"]
+["op","said","input","drew","rows","replies"]
+["op","said","input","drew","rows","calls"]
+["type","commandId","projectId","title","workspaceRoot"]
+["op","said","input","drew","rows","out","replies","cursor"]
+["op","said","input","drew","rows"]
+["op","said","input","drew","cursor"]
+["op","said","input","drew"]
+["op","said","input","drew","rows","calls","out","replies","cursor"]
+["at","error","sent"]
+["pathMissing"]
+["type","commandId","projectId","title","workspaceRoot","createWorkspaceRootIfMissing"]
+["op","said","input","drew","rows","gets"]
+["op","said","input","drew","rows","out","cursor"]
+["op","said","input","drew","replies"]
+["cause"]
+["message"]
+["at","error"]
+["op","said","input","drew","calls","replies"]
+["op","said","input","drew","rows","calls","out","replies"]
+["op","said","input","drew","rows","calls","out","cursor"]
+["op","said","input","drew","rows","out","gets","cursor"]
+["addProjectBaseDirectory"]
+["op","said","input","drew","out"]
+["op","said","input","drew","calls","cursor"]
+["op","said","input","drew","calls"]
+["op","said","input","drew","rows","gets","cursor"]
+values 98
+[2,[0,[3,"env-1","devbox","http://127.0.0.1:3773","secret",1797126400000,"",""]],"env-1",null,true,34,true,38,true,true,true,true,true,"",[0],""]
+[4,"snapshot",[5,[0,[6,"claude","Claude",true,true,[0,[7,"review","Review the changes"]],[0,[8,"tidy","Tidy up",true]],[0,[9,"opus","Claude Opus 5.6",true,[10,[0,[11,"effort","Reasoning","select",[0,[12,"low","Low"],[13,"high","High",true]]]]]],[14,"haiku","Claude Haiku 5.5",[15]]]]],[16,"full-access"]]]
+[0,[19,"p1","shop","/home/dev/shop",null]]
+[21,"claude","opus"]
+[22,null]
+"2026-12-01T07:00:00.000Z"
+"2026-12-01T08:40:00.000Z"
+"2026-12-01T08:50:00.000Z"
+"2026-12-01T11:59:00.000Z"
+[20,"t1","p1","Read the port","completed","main",null,[-1,3],"full-access","default",[-1,4],null,[-1,5],[-1,6],[-1,7],[-1,8],null,null,null,null,null]
+[0,[-1,9]]
+[0,[-1,1],[17,"snapshot",[18,[-1,2],[-1,10]]]]
+[1,110,32,[-1,0],false,1796126400000,[-1,11]]
+"orchestration.dispatchCommand"
+"2026-12-01T12:00:00.000Z"
+[0,[0,"terminal","\u001b]0;t3tui\u0007"],[0,"terminal","\u001b]0;Read the port · t3tui\u0007"]]
+"session.disk = {\"/\":[\"home\",\"srv\"],\"/home\":[\"dev\"],\"/home/dev\":[\".config..."
+[0,0,5,0,5,1,1,6,1,1,7,1,1,8,1,1,9,1,1,10,1,1,11,1,1,12,1,1,13,1,5,14,1,1,15,1,1,16,1,1,17,1,1,18,1,1,19,1,1,20,1,1,21,1,1,22,1,1,23,1,1,24,1,1,25,1,1,26,1,1,27,1,1,28,4,6]
+"session.shell.apply({\"kind\":\"snapshot\",\"snapshot\":{\"projects\":[{\"id\":\"p1\",\"t..)"
+[0,[28,"p1","Shop","/home/dev/code/shop"],[28,"p2","scratch","/home/dev/.t3/scratch/a"],[28,"p3","scratch","/home/dev/.t3/scratch/b"]]
+"Read the port from the environment"
+[0,[30,"snapshot",1,null,false,[31,[20,"t1","p1",[-1,20],"completed","main",null,[-1,3],"full-access","default",[-1,4],null,[-1,5],[-1,6],[-1,7],[-1,8],null,null,null,null,null],[0,[32,"r1","completed","2026-12-01T11:54:00.000Z","2026-12-01T11:55:00.000Z"]],[0],[0],[0],[0],[0]]]]
+[0,[0,"terminal","\u001b]0;Read the port from the environment · t3tui\u0007"]]
+[0,4,3,12,7,1,14,8,1,14,9,1,14,10,1,14,11,1,14,12,1,14,13,1,14,14,1,14,15,1,14,16,1,14,17,1,14,18,1,14,19,3,14]
+[0,[0,"filesystem.browse",[34,"/home/dev/code/"]]]
+"/home/dev/code/shop-admin/.git"
+[0,"filesystem.getMetadata",[36,[0,"/home/dev/code/blog/.git","/home/dev/code/photos/.git","/home/dev/code/shop/.git",[-1,25]]]]
+[0,[-1,26]]
+"/home/dev/code/shop-admin"
+[38,"/home/dev/code",[0,[39,".cache","/home/dev/code/.cache"],[39,"blog","/home/dev/code/blog"],[39,"photos","/home/dev/code/photos"],[39,"shop","/home/dev/code/shop"],[39,"shop-admin",[-1,28]]]]
+[37,1,[-1,29]]
+[40,[0,null,null,null,null]]
+[0,[37,0,[15]],[-1,30],[37,2,[-1,31]],[41,"time"]]
+[0,[0,"terminal","\u001b]0;New thread · t3tui\u0007"]]
+[0,[37,4,[15]],[41,"time"]]
+[0,5,1,13,7,1,17,8,1,41,9,1,19,10,1,43,11,2,21,20,1,23]
+[0,[0,[-1,13],[24,"thread.visit","<<u2>>","t1",[-1,14]]]]
+[0,[0,[-1,13],[24,"thread.visit","<<u3>>","t1",[-1,14]]]]
+[0,[0,[-1,13],[24,"thread.visit","<<u4>>","t1",[-1,14]]]]
+[0,"filesystem.browse",[34,"~/"]]
+[0,[-1,39]]
+[0,[0,"filesystem.getMetadata",[36,[0,"/home/dev/code/.git","/home/dev/Downloads/.git"]]]]
+[38,"/home/dev",[0,[39,".config","/home/dev/.config"],[39,"code","/home/dev/code"],[39,"Downloads","/home/dev/Downloads"]]]
+[37,1,[-1,42]]
+[37,2,[40,[0,null,null]]]
+[37,4,[40,[0,null]]]
+[0,"filesystem.browse",[34,"/"]]
+[0,"filesystem.getMetadata",[36,[0,"/home/.git","/srv/.git"]]]
+[38,"/",[0,[39,"home","/home"],[39,"srv","/srv"]]]
+[37,6,[40,[0,null,null]]]
+[0,0,1,34,3,2,35,5,1,1,6,1,1,7,1,1,8,1,1,9,1,1,10,1,1,11,1,1,12,1,1,13,1,1,14,1,1,15,1,1,16,1,1,17,1,1,18,1,1,19,1,1,20,1,1,21,1,1,23,2,37,29,1,39,31,1,76]
+[37,3,[-1,31]]
+[0,[37,0,[15]],[-1,30],[37,2,[15]],[-1,51],[41,"time"]]
+"2026-12-01T07:00:00.005Z"
+"2026-12-01T08:40:00.005Z"
+"2026-12-01T08:50:00.005Z"
+"2026-12-01T11:59:00.005Z"
+[0,[20,"t1","p1","Read the port","completed","main",null,[-1,3],"full-access","default",[-1,4],null,[-1,53],[-1,54],[-1,55],[-1,56],null,null,null,null,null]]
+[0,[0,"filesystem.browse",[34,"/home/dev/code/blog/"]]]
+[0,"filesystem.getMetadata",[36,[0,"/home/dev/code/blog/src/.git"]]]
+[38,"/home/dev/code/blog",[0,[39,"src","/home/dev/code/blog/src"]]]
+"2026-12-01T07:00:00.010Z"
+"2026-12-01T08:40:00.010Z"
+"2026-12-01T08:50:00.010Z"
+"2026-12-01T11:59:00.010Z"
+[0,[20,"t1","p1","Read the port","completed","main",null,[-1,3],"full-access","default",[-1,4],null,[-1,61],[-1,62],[-1,63],[-1,64],null,null,null,null,null]]
+"2026-12-01T07:00:00.015Z"
+"2026-12-01T08:40:00.015Z"
+"2026-12-01T08:50:00.015Z"
+"2026-12-01T11:59:00.015Z"
+[0,[20,"t1","p1","Read the port","completed","main",null,[-1,3],"full-access","default",[-1,4],null,[-1,66],[-1,67],[-1,68],[-1,69],null,null,null,null,null]]
+[0,[0,"char","/",0,1],[0,"char","s",0,1],[0,"char","r",0,1],[0,"char","v",0,1],[0,"char","/",0,1]]
+[0,"filesystem.browse",[34,"/srv/"]]
+[0,[-1,46],[-1,72]]
+[0,"filesystem.getMetadata",[36,[0,"/srv/www/.git"]]]
+[0,[-1,47],[-1,74]]
+[37,3,[-1,48]]
+[38,"/srv",[0,[39,"www","/srv/www"]]]
+[37,4,[-1,77]]
+[37,5,[40,[0,null,null]]]
+[37,6,[40,[0,null]]]
+[0,5,1,55,7,1,14,8,1,14,9,1,14,20,1,56]
+[0,7,2,82,9,1,59,10,1,22,20,1,84]
+[0,[0,"filesystem.browse",[34,"~/code/"]]]
+[54,5,"Failed to browse.",[55,true]]
+[37,7,[40,[0,null]]]
+[0,5,1,77,7,1,14,8,1,14,9,1,14,10,1,14,11,1,14,12,1,14,20,1,15]
+[0,[-1,59]]
+[0,[37,3,[-1,60]],[-1,45],[41,"time"]]
+[0,4,1,97,7,1,98,8,1,14,9,1,14,20,1,99]
+[0,[0,"terminal","\u001b]22;pointer\u001b\\"]]
+[0,4,1,11,5,1,1,6,1,1,7,1,1,8,1,1,9,1,1,10,1,1,11,1,1,12,1,1,13,1,1,14,1,1,15,1,1,16,1,1,17,1,1,18,1,1,19,1,1,20,1,1,21,1,1]
+[0,[0,"terminal","\u001b]22;default\u001b\\"]]
+[0,[0,"char","b",0,1],[0,"char","l",0,1],[0,"char","o",0,1]]
+[0,[54,3,"Failed to browse.",[55,true]],[41,"time"]]
+"Workspace /srv/www is a worktree."
+[0,[0,"filesystem.browse",[34,"/home/dev/code/photos/"]]]
+[0,[0,"filesystem.browse",[34,"/home/dev/"]]]
+trace 9 browse-02 opens where the projects are, and lists its folders
+8 [-1,12]
+[23,"start","start",null,true,true,[0,[0,[-1,13],[24,"thread.visit","<<u1>>","t1",[-1,14]]]],[-1,15],[0,40,29]]
+[25,"nothing",[-1,16],null,true]
+[26,"set","session.settings = {}",[0,"session.settings",[15]],[-1,17]]
+[27,"app",[-1,18],[0,"session.shell.apply",[17,"snapshot",[18,[-1,19],[-1,10]]]],[0]]
+[29,"stream","stream",[-1,21],true,[0,0,1,10,4,1,11,13,1,1],[-1,22]]
+[33,"app","addProject()",[0,"addProject"],true,[-1,23],[-1,24],[0,35,5]]
+[35,"tick","tick 0",0,true,[0,7,6,17,20,1,23],[-1,27],[-1,32]]
+[42,"end","end",null]
+trace 10 browse-03 marks the folders that hold a repository
+9 [-1,12]
+[23,"start","start",null,true,true,[0,[0,[-1,13],[24,"thread.visit","<<u1>>","t1",[-1,14]]]],[-1,15],[0,40,29]]
+[25,"nothing",[-1,16],null,true]
+[26,"set","session.settings = {}",[0,"session.settings",[15]],[-1,17]]
+[27,"app",[-1,18],[0,"session.shell.apply",[17,"snapshot",[18,[-1,19],[-1,10]]]],[0]]
+[29,"stream","stream",[-1,21],true,[0,0,1,10,4,1,11,13,1,1],[-1,22]]
+[43,"app","addProject()",[0,"addProject"],true,true,[-1,24],[0,35,5]]
+[26,"nothing","session.repositoriesAt = [\"/home/dev/code/blog\"]",null,[-1,23]]
+[35,"tick","tick 5",5,true,[0,7,1,17,8,1,24,9,4,19,20,1,23],[-1,27],[0,[37,0,[15]],[-1,30],[37,2,[40,[0,[41,"directory"],null,null,null]]],[41,"time"]]]
+[42,"end","end",null]
+trace 15 browse-04 typing narrows the folders, enter goes in, and enter there adds it
+14 [-1,12]
+[23,"start","start",null,true,true,[0,[0,[-1,13],[24,"thread.visit","<<u1>>","t1",[-1,14]]]],[-1,15],[0,40,29]]
+[25,"nothing",[-1,16],null,true]
+[26,"set","session.settings = {}",[0,"session.settings",[15]],[-1,17]]
+[27,"app",[-1,18],[0,"session.shell.apply",[17,"snapshot",[18,[-1,19],[-1,10]]]],[0]]
+[29,"stream","stream",[-1,21],true,[0,0,1,10,4,1,11,13,1,1],[-1,22]]
+[33,"app","addProject()",[0,"addProject"],true,[-1,23],[-1,24],[0,35,5]]
+[35,"tick","tick 0",0,true,[0,7,6,17,20,1,23],[-1,27],[-1,32]]
+[44,"keys","type \"admin\"",[0,[0,"char","a",0,1],[0,"char","d",0,1],[0,"char","m",0,1],[0,"char","i",0,1],[0,"char","n",0,1]],true,[0,5,1,25,7,2,26,9,1,14,10,1,14,11,1,14,12,1,14,20,1,28],[0,40,5]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[33,"keys","press enter",[0,[0,"enter","",0,1]],true,[0,5,1,29,7,1,14,8,1,14,20,1,15],[0,[0,"filesystem.browse",[34,"/home/dev/code/shop-admin/"]]],[0,46,5]]
+[46,"tick","tick 0",0,true,[0,7,1,30,8,1,22,9,1,31,20,1,32],[0,[37,3,[38,[-1,28],[0,[39,".git",[-1,25]]]]],[41,"time"]]]
+[47,"keys","press enter",[0,[0,"enter","",0,1]],true,[0,20,1,33],[0,[0,"projects.mutate",[48,"project.create","<<u2>>","<<u3>>","shop-admin",[-1,28]]]]]
+[49,"tick","tick 0",0,true,[0,0,1,34,3,2,35,5,1,1,6,1,1,7,1,1,8,1,1,9,1,1,10,1,1,11,1,1,12,1,1,13,1,1,14,1,1,15,1,1,16,1,1,17,1,1,18,1,1,19,1,1,20,1,1,21,1,1,23,2,37,29,1,39,31,1,40],[-1,33],[-1,34],[0,40,29]]
+[42,"end","end",null]
+trace 112 browse-05 goes up with left, backspace, shift+tab and alt+up, and keeps the place
+36 [-1,12]
+[23,"start","start",null,true,true,[0,[0,[-1,13],[24,"thread.visit","<<u1>>","t1",[-1,14]]]],[-1,15],[0,40,29]]
+[25,"nothing",[-1,16],null,true]
+[26,"set","session.settings = {}",[0,"session.settings",[15]],[-1,17]]
+[27,"app",[-1,18],[0,"session.shell.apply",[17,"snapshot",[18,[-1,19],[-1,10]]]],[0]]
+[29,"stream","stream",[-1,21],true,[0,0,1,10,4,1,11,13,1,1],[-1,22]]
+[33,"app","addProject()",[0,"addProject"],true,[-1,23],[-1,24],[0,35,5]]
+[35,"tick","tick 0",0,true,[0,7,6,17,20,1,23],[-1,27],[-1,32]]
+[50,"keys","press down",[0,[0,"down","",0,1]],true,[0,8,2,41]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[50,"keys","press down",[0,[0,"down","",0,1]],true,[0,9,1,19,10,1,43]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[33,"keys","press tab",[0,[0,"tab","",0,1]],true,[0,5,1,44,7,1,14,8,1,14,9,1,14,10,1,14,11,1,14,12,1,14,20,1,15],[0,[0,"filesystem.browse",[34,"/home/dev/code/shop/"]]],[0,40,5]]
+[46,"tick","tick 0",0,true,[0,7,1,45,8,1,22,9,1,31,20,1,46],[0,[37,3,[38,"/home/dev/code/shop",[0]]],[41,"time"]]]
+[44,"keys","press left",[0,[0,"left","",0,1]],true,[-1,35],[0,35,5]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[44,"keys","press right",[0,[0,"right","",0,1]],true,[0,5,1,44,7,1,45,8,1,22,9,1,31,10,1,14,11,1,14,12,1,14,20,1,46],[0,40,5]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[42,"end","end",null]
+30 [-1,12]
+[23,"start","start",null,true,true,[-1,36],[-1,15],[0,40,29]]
+[25,"nothing",[-1,16],null,true]
+[26,"set","session.settings = {}",[0,"session.settings",[15]],[-1,17]]
+[27,"app",[-1,18],[0,"session.shell.apply",[17,"snapshot",[18,[-1,19],[-1,10]]]],[0]]
+[29,"stream","stream",[-1,21],true,[0,0,1,10,4,1,11,13,1,1],[-1,22]]
+[33,"app","addProject()",[0,"addProject"],true,[-1,23],[-1,24],[0,35,5]]
+[35,"tick","tick 0",0,true,[0,7,6,17,20,1,23],[-1,27],[-1,32]]
+[50,"keys","press down",[0,[0,"down","",0,1]],true,[0,8,2,41]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[50,"keys","press down",[0,[0,"down","",0,1]],true,[0,9,1,19,10,1,43]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[33,"keys","press tab",[0,[0,"tab","",0,1]],true,[0,5,1,44,7,1,14,8,1,14,9,1,14,10,1,14,11,1,14,12,1,14,20,1,15],[0,[0,"filesystem.browse",[34,"/home/dev/code/shop/"]]],[0,40,5]]
+[46,"tick","tick 0",0,true,[0,7,1,45,8,1,22,9,1,31,20,1,46],[0,[37,3,[38,"/home/dev/code/shop",[0]]],[41,"time"]]]
+[44,"keys","press backspace",[0,[0,"backspace","",0,1]],true,[-1,35],[0,35,5]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[44,"keys","press right",[0,[0,"right","",0,1]],true,[0,5,1,44,7,1,45,8,1,22,9,1,31,10,1,14,11,1,14,12,1,14,20,1,46],[0,40,5]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[42,"end","end",null]
+24 [-1,12]
+[23,"start","start",null,true,true,[-1,37],[-1,15],[0,40,29]]
+[25,"nothing",[-1,16],null,true]
+[26,"set","session.settings = {}",[0,"session.settings",[15]],[-1,17]]
+[27,"app",[-1,18],[0,"session.shell.apply",[17,"snapshot",[18,[-1,19],[-1,10]]]],[0]]
+[29,"stream","stream",[-1,21],true,[0,0,1,10,4,1,11,13,1,1],[-1,22]]
+[33,"app","addProject()",[0,"addProject"],true,[-1,23],[-1,24],[0,35,5]]
+[35,"tick","tick 0",0,true,[0,7,6,17,20,1,23],[-1,27],[-1,32]]
+[50,"keys","press down",[0,[0,"down","",0,1]],true,[0,8,2,41]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[50,"keys","press down",[0,[0,"down","",0,1]],true,[0,9,1,19,10,1,43]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[33,"keys","press tab",[0,[0,"tab","",0,1]],true,[0,5,1,44,7,1,14,8,1,14,9,1,14,10,1,14,11,1,14,12,1,14,20,1,15],[0,[0,"filesystem.browse",[34,"/home/dev/code/shop/"]]],[0,40,5]]
+[46,"tick","tick 0",0,true,[0,7,1,45,8,1,22,9,1,31,20,1,46],[0,[37,3,[38,"/home/dev/code/shop",[0]]],[41,"time"]]]
+[44,"keys","press shift+tab",[0,[0,"tab","",1,1]],true,[-1,35],[0,35,5]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[44,"keys","press right",[0,[0,"right","",0,1]],true,[0,5,1,44,7,1,45,8,1,22,9,1,31,10,1,14,11,1,14,12,1,14,20,1,46],[0,40,5]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[42,"end","end",null]
+18 [-1,12]
+[23,"start","start",null,true,true,[-1,38],[-1,15],[0,40,29]]
+[25,"nothing",[-1,16],null,true]
+[26,"set","session.settings = {}",[0,"session.settings",[15]],[-1,17]]
+[27,"app",[-1,18],[0,"session.shell.apply",[17,"snapshot",[18,[-1,19],[-1,10]]]],[0]]
+[29,"stream","stream",[-1,21],true,[0,0,1,10,4,1,11,13,1,1],[-1,22]]
+[33,"app","addProject()",[0,"addProject"],true,[-1,23],[-1,24],[0,35,5]]
+[35,"tick","tick 0",0,true,[0,7,6,17,20,1,23],[-1,27],[-1,32]]
+[50,"keys","press down",[0,[0,"down","",0,1]],true,[0,8,2,41]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[50,"keys","press down",[0,[0,"down","",0,1]],true,[0,9,1,19,10,1,43]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[33,"keys","press tab",[0,[0,"tab","",0,1]],true,[0,5,1,44,7,1,14,8,1,14,9,1,14,10,1,14,11,1,14,12,1,14,20,1,15],[0,[0,"filesystem.browse",[34,"/home/dev/code/shop/"]]],[0,40,5]]
+[46,"tick","tick 0",0,true,[0,7,1,45,8,1,22,9,1,31,20,1,46],[0,[37,3,[38,"/home/dev/code/shop",[0]]],[41,"time"]]]
+[44,"keys","press alt+up",[0,[0,"up","",2,1]],true,[-1,35],[0,35,5]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[44,"keys","press right",[0,[0,"right","",0,1]],true,[0,5,1,44,7,1,45,8,1,22,9,1,31,10,1,14,11,1,14,12,1,14,20,1,46],[0,40,5]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[42,"end","end",null]
+trace 17 browse-06 left and right still move in what is typed
+16 [-1,12]
+[23,"start","start",null,true,true,[0,[0,[-1,13],[24,"thread.visit","<<u1>>","t1",[-1,14]]]],[-1,15],[0,40,29]]
+[25,"nothing",[-1,16],null,true]
+[26,"set","session.settings = {}",[0,"session.settings",[15]],[-1,17]]
+[27,"app",[-1,18],[0,"session.shell.apply",[17,"snapshot",[18,[-1,19],[-1,10]]]],[0]]
+[29,"stream","stream",[-1,21],true,[0,0,1,10,4,1,11,13,1,1],[-1,22]]
+[33,"app","addProject()",[0,"addProject"],true,[-1,23],[-1,24],[0,35,5]]
+[35,"tick","tick 0",0,true,[0,7,6,17,20,1,23],[-1,27],[-1,32]]
+[44,"keys","type \"sop\"",[0,[0,"char","s",0,1],[0,"char","o",0,1],[0,"char","p",0,1]],true,[0,5,1,47,7,1,43,8,1,21,9,1,48,10,1,14,11,1,14,12,1,14,20,1,49],[0,38,5]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[51,"keys","press left",[0,[0,"left","",0,1]],true,[0,37,5]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[51,"keys","press left",[0,[0,"left","",0,1]],true,[0,36,5]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[44,"keys","type \"h\"",[0,[0,"char","h",0,1]],true,[0,5,1,50,7,1,45,8,2,20,20,1,51],[0,37,5]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[42,"end","end",null]
+trace 19 browse-07 climbs out of the home folder, and lists places from the top
+18 [-1,12]
+[23,"start","start",null,true,true,[0,[0,[-1,13],[24,"thread.visit","<<u1>>","t1",[-1,14]]]],[-1,15],[0,40,29]]
+[25,"nothing",[-1,16],null,true]
+[26,"set","session.settings = {}",[0,"session.settings",[15]],[-1,17]]
+[27,"app","session.shell.apply({\"kind\":\"snapshot\",\"snapshot\":{\"projects\":[],\"threads\":[..)",[0,"session.shell.apply",[17,"snapshot",[18,[0],[-1,10]]]],[0]]
+[29,"stream","stream",[-1,21],true,[0,0,1,52,4,1,53,13,1,1],[-1,22]]
+[33,"app","addProject()",[0,"addProject"],true,[0,4,2,54,6,1,14,7,1,14,8,1,14,9,1,14,10,1,14,11,1,14,12,1,14,13,1,14,14,1,14,15,1,14,16,1,14,17,1,14,18,1,14,19,1,14,20,1,56,21,1,16],[-1,40],[0,22,5]]
+[35,"tick","tick 0",0,true,[0,7,3,57,10,1,22,20,1,60],[-1,41],[0,[37,0,[15]],[-1,43],[-1,44],[41,"time"]]]
+[33,"keys","press left",[0,[0,"left","",0,1]],true,[0,5,1,61,7,1,14,8,1,14,9,1,14,10,1,14,20,1,15],[0,[0,"filesystem.browse",[34,"/home/"]]],[0,26,5]]
+[35,"tick","tick 0",0,true,[0,7,2,62,9,1,22,20,1,64],[0,[0,"filesystem.getMetadata",[36,[0,"/home/dev/.git"]]]],[0,[37,3,[38,"/home",[0,[39,"dev","/home/dev"]]]],[-1,45],[41,"time"]]]
+[33,"keys","press backspace",[0,[0,"backspace","",0,1]],true,[0,5,1,65,7,1,14,8,1,14,9,1,14,20,1,56],[0,[-1,46]],[0,21,5]]
+[35,"tick","tick 0",0,true,[0,7,3,66,10,1,22,20,1,49],[0,[-1,47]],[0,[37,5,[-1,48]],[-1,49],[41,"time"]]]
+[44,"keys","press backspace",[0,[0,"backspace","",0,1]],true,[0,5,1,69,7,2,70,9,1,14,10,1,14,20,1,72],[0,20,5]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[50,"keys","press down",[0,[0,"down","",0,1]],true,[0,7,2,73]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[44,"keys","press enter",[0,[0,"enter","",0,1]],true,[0,5,1,65,7,3,66,10,1,22,20,1,49],[0,21,5]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[42,"end","end",null]
+trace 50 browse-08 a pasted path takes the place of the one there, and enter adds it
+13 [-1,12]
+[23,"start","start",null,true,true,[0,[0,[-1,13],[24,"thread.visit","<<u1>>","t1",[-1,14]]]],[-1,15],[0,40,29]]
+[25,"nothing",[-1,16],null,true]
+[26,"set","session.settings = {}",[0,"session.settings",[15]],[-1,17]]
+[27,"app",[-1,18],[0,"session.shell.apply",[17,"snapshot",[18,[-1,19],[-1,10]]]],[0]]
+[29,"stream","stream",[-1,21],true,[0,0,1,10,4,1,11,13,1,1],[-1,22]]
+[33,"app","addProject()",[0,"addProject"],true,[-1,23],[-1,24],[0,35,5]]
+[44,"keys","input \"\\u001b[200~/home/dev/code/blog\\u001b[201~\"",[0,[0,"paste","/home/dev/code/blog",0,0]],true,[0,5,1,75,20,1,56],[0,39,5]]
+[52,"keys","press enter",[0,[0,"enter","",0,1]],true]
+[53,"tick","tick 5",5,true,[-1,50],[0,[0,"projects.mutate",[48,"project.create","<<u2>>","<<u3>>","blog","/home/dev/code/blog"]],[-1,26]],[-1,33],[-1,52],[0,40,29]]
+[45,"tick","tick 5",5,[0,[41,"time"]]]
+[45,"tick","tick 5",5,[0,[41,"time"]]]
+[45,"tick","tick 5",5,[0,[41,"time"]]]
+[42,"end","end",null]
+12 [1,110,32,[-1,0],false,1796126400005,[0,[-1,1],[17,"snapshot",[18,[-1,2],[-1,57]]]]]
+[23,"start","start",null,true,true,[0,[0,[-1,13],[24,"thread.visit","<<u4>>","t1","2026-12-01T12:00:00.005Z"]]],[-1,15],[0,40,29]]
+[25,"nothing",[-1,16],null,true]
+[26,"set","session.settings = {}",[0,"session.settings",[15]],[-1,17]]
+[27,"app",[-1,18],[0,"session.shell.apply",[17,"snapshot",[18,[-1,19],[-1,57]]]],[0]]
+[29,"stream","stream",[0,[30,"snapshot",1,null,false,[31,[20,"t1","p1",[-1,20],"completed","main",null,[-1,3],"full-access","default",[-1,4],null,[-1,53],[-1,54],[-1,55],[-1,56],null,null,null,null,null],[0,[32,"r1","completed","2026-12-01T11:54:00.005Z","2026-12-01T11:55:00.005Z"]],[0],[0],[0],[0],[0]]]],true,[0,0,1,10,4,1,11,13,1,1],[-1,22]]
+[33,"app","addProject()",[0,"addProject"],true,[-1,23],[-1,24],[0,35,5]]
+[33,"keys","input \"\\u001b[200~/home/dev/code/blog/\\u001b[201~\"",[0,[0,"paste","/home/dev/code/blog/",0,0]],true,[0,5,1,77],[-1,58],[0,40,5]]
+[52,"keys","press enter",[0,[0,"enter","",0,1]],true]
+[53,"tick","tick 5",5,true,[-1,50],[0,[-1,26],[0,"projects.mutate",[48,"project.create","<<u5>>","<<u6>>","blog","/home/dev/code/blog"]],[-1,59]],[-1,33],[0,[37,0,[15]],[-1,30],[37,2,[-1,60]],[-1,51],[37,4,[15]],[37,5,[40,[0,null]]],[41,"time"]],[0,40,29]]
+[45,"tick","tick 5",5,[0,[41,"time"]]]
+[45,"tick","tick 5",5,[0,[41,"time"]]]
+[42,"end","end",null]
+11 [1,110,32,[-1,0],false,1796126400010,[0,[-1,1],[17,"snapshot",[18,[-1,2],[-1,65]]]]]
+[23,"start","start",null,true,true,[0,[0,[-1,13],[24,"thread.visit","<<u7>>","t1","2026-12-01T12:00:00.010Z"]]],[-1,15],[0,40,29]]
+[25,"nothing",[-1,16],null,true]
+[26,"set","session.settings = {}",[0,"session.settings",[15]],[-1,17]]
+[27,"app",[-1,18],[0,"session.shell.apply",[17,"snapshot",[18,[-1,19],[-1,65]]]],[0]]
+[29,"stream","stream",[0,[30,"snapshot",1,null,false,[31,[20,"t1","p1",[-1,20],"completed","main",null,[-1,3],"full-access","default",[-1,4],null,[-1,61],[-1,62],[-1,63],[-1,64],null,null,null,null,null],[0,[32,"r1","completed","2026-12-01T11:54:00.010Z","2026-12-01T11:55:00.010Z"]],[0],[0],[0],[0],[0]]]],true,[0,0,1,10,4,1,11,13,1,1],[-1,22]]
+[33,"app","addProject()",[0,"addProject"],true,[-1,23],[-1,24],[0,35,5]]
+[44,"keys","input \"\\u001b[200~\\\"/home/dev/code/blog\\\"\\n\\u001b[201~\"",[0,[0,"paste","\"/home/dev/code/blog\"\n",0,0]],true,[0,5,1,75,20,1,56],[0,39,5]]
+[52,"keys","press enter",[0,[0,"enter","",0,1]],true]
+[53,"tick","tick 5",5,true,[-1,50],[0,[0,"projects.mutate",[48,"project.create","<<u8>>","<<u9>>","blog","/home/dev/code/blog"]],[-1,26]],[-1,33],[-1,52],[0,40,29]]
+[45,"tick","tick 5",5,[0,[41,"time"]]]
+[42,"end","end",null]
+10 [1,110,32,[-1,0],false,1796126400015,[0,[-1,1],[17,"snapshot",[18,[-1,2],[-1,70]]]]]
+[23,"start","start",null,true,true,[0,[0,[-1,13],[24,"thread.visit","<<u10>>","t1","2026-12-01T12:00:00.015Z"]]],[-1,15],[0,40,29]]
+[25,"nothing",[-1,16],null,true]
+[26,"set","session.settings = {}",[0,"session.settings",[15]],[-1,17]]
+[27,"app",[-1,18],[0,"session.shell.apply",[17,"snapshot",[18,[-1,19],[-1,70]]]],[0]]
+[29,"stream","stream",[0,[30,"snapshot",1,null,false,[31,[20,"t1","p1",[-1,20],"completed","main",null,[-1,3],"full-access","default",[-1,4],null,[-1,66],[-1,67],[-1,68],[-1,69],null,null,null,null,null],[0,[32,"r1","completed","2026-12-01T11:54:00.015Z","2026-12-01T11:55:00.015Z"]],[0],[0],[0],[0],[0]]]],true,[0,0,1,10,4,1,11,13,1,1],[-1,22]]
+[33,"app","addProject()",[0,"addProject"],true,[-1,23],[-1,24],[0,35,5]]
+[44,"keys","input \"\\u001b[200~file:///home/dev/code/blog\\u001b[201~\"",[0,[0,"paste","file:///home/dev/code/blog",0,0]],true,[0,5,1,75,20,1,56],[0,39,5]]
+[52,"keys","press enter",[0,[0,"enter","",0,1]],true]
+[53,"tick","tick 5",5,true,[-1,50],[0,[0,"projects.mutate",[48,"project.create","<<u11>>","<<u12>>","blog","/home/dev/code/blog"]],[-1,26]],[-1,33],[-1,52],[0,40,29]]
+[42,"end","end",null]
+trace 17 browse-09 a second slash and a ~ start over
+16 [-1,12]
+[23,"start","start",null,true,true,[0,[0,[-1,13],[24,"thread.visit","<<u1>>","t1",[-1,14]]]],[-1,15],[0,40,29]]
+[25,"nothing",[-1,16],null,true]
+[26,"set","session.settings = {}",[0,"session.settings",[15]],[-1,17]]
+[27,"app",[-1,18],[0,"session.shell.apply",[17,"snapshot",[18,[-1,19],[-1,10]]]],[0]]
+[29,"stream","stream",[-1,21],true,[0,0,1,10,4,1,11,13,1,1],[-1,22]]
+[33,"app","addProject()",[0,"addProject"],true,[-1,23],[-1,24],[0,35,5]]
+[35,"tick","tick 0",0,true,[0,7,6,17,20,1,23],[-1,27],[-1,32]]
+[33,"keys","type \"/srv/\"",[-1,71],true,[0,5,1,78,7,1,14,8,1,14,9,1,14,10,1,14,11,1,14,12,1,14,20,1,15],[-1,73],[0,25,5]]
+[35,"tick","tick 0",0,true,[0,7,2,79,9,1,22,20,1,81],[-1,75],[0,[-1,76],[-1,78],[-1,79],[-1,80],[41,"time"]]]
+[33,"keys","type \"~\"",[0,[0,"char","~",0,1]],true,[-1,81],[-1,40],[0,22,5]]
+[35,"tick","tick 0",0,true,[-1,82],[-1,41],[0,[37,7,[-1,42]],[37,8,[40,[0,null,null]]],[41,"time"]]]
+[44,"keys","press ctrl+u",[0,[0,"char","u",4,1]],true,[0,5,1,69,7,1,85,8,1,73,9,1,71,10,1,14,20,1,72],[0,20,5]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[33,"keys","type \"code/\"",[0,[0,"char","c",0,1],[0,"char","o",0,1],[0,"char","d",0,1],[0,"char","e",0,1],[0,"char","/",0,1]],true,[0,5,1,83,7,1,14,8,1,14,9,1,14,20,1,15],[-1,83],[0,25,5]]
+[35,"tick","tick 0",0,true,[0,7,1,86,8,1,41,9,4,19,20,1,87],[-1,27],[0,[37,9,[-1,29]],[37,10,[-1,31]],[41,"time"]]]
+[42,"end","end",null]
+trace 17 browse-10 offers to create what is not there, and never by an early enter
+16 [-1,12]
+[23,"start","start",null,true,true,[0,[0,[-1,13],[24,"thread.visit","<<u1>>","t1",[-1,14]]]],[-1,15],[0,40,29]]
+[25,"nothing",[-1,16],null,true]
+[26,"set","session.settings = {}",[0,"session.settings",[15]],[-1,17]]
+[27,"app",[-1,18],[0,"session.shell.apply",[17,"snapshot",[18,[-1,19],[-1,10]]]],[0]]
+[29,"stream","stream",[-1,21],true,[0,0,1,10,4,1,11,13,1,1],[-1,22]]
+[33,"app","addProject()",[0,"addProject"],true,[-1,23],[-1,24],[0,35,5]]
+[35,"tick","tick 0",0,true,[0,7,6,17,20,1,23],[-1,27],[-1,32]]
+[44,"keys","type \"new\"",[0,[0,"char","n",0,1],[0,"char","e",0,1],[0,"char","w",0,1]],true,[0,5,1,88,7,1,89,8,1,14,9,1,14,10,1,14,11,1,14,12,1,14,20,1,90],[0,38,5]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[44,"keys","press ctrl+u",[0,[0,"char","u",4,1]],true,[0,5,1,69,7,1,85,8,1,73,9,1,71,20,1,72],[0,20,5]]
+[33,"keys","type \"/srv/a/b\"",[0,[0,"char","/",0,1],[0,"char","s",0,1],[0,"char","r",0,1],[0,"char","v",0,1],[0,"char","/",0,1],[0,"char","a",0,1],[0,"char","/",0,1],[0,"char","b",0,1]],true,[0,5,1,91,7,1,14,8,1,14,9,1,14,20,1,56],[0,[-1,46],[-1,72],[0,"filesystem.browse",[34,"/srv/a/"]]],[0,28,5]]
+[52,"keys","press enter",[0,[0,"enter","",0,1]],true]
+[35,"tick","tick 5",5,true,[0,7,1,92,20,1,93],[-1,75],[0,[-1,76],[-1,78],[-1,84],[-1,49],[-1,85],[41,"time"]]]
+[47,"keys","press enter",[0,[0,"enter","",0,1]],true,[0,20,1,33],[0,[0,"projects.mutate",[56,"project.create","<<u2>>","<<u3>>","b","/srv/a/b",true]]]]
+[49,"tick","tick 0",0,true,[0,0,1,34,3,2,35,5,1,1,6,1,1,7,1,1,8,1,1,9,1,1,10,1,1,11,1,1,12,1,1,13,1,1,14,1,1,15,1,1,16,1,1,17,1,1,18,1,1,19,1,1,20,1,1,21,1,1,23,2,37,29,1,39,31,1,94],[-1,33],[0,[37,8,[15]],[41,"time"]],[0,40,29]]
+[42,"end","end",null]
+trace 29 browse-11 makes a new folder where it is, by a row, a key or a click
+28 [-1,12]
+[23,"start","start",null,true,true,[0,[0,[-1,13],[24,"thread.visit","<<u1>>","t1",[-1,14]]]],[-1,15],[0,40,29]]
+[25,"nothing",[-1,16],null,true]
+[26,"set","session.settings = {}",[0,"session.settings",[15]],[-1,17]]
+[27,"app",[-1,18],[0,"session.shell.apply",[17,"snapshot",[18,[-1,19],[-1,10]]]],[0]]
+[29,"stream","stream",[-1,21],true,[0,0,1,10,4,1,11,13,1,1],[-1,22]]
+[33,"app","addProject()",[0,"addProject"],true,[-1,23],[-1,24],[0,35,5]]
+[35,"tick","tick 0",0,true,[0,7,6,17,20,1,23],[-1,27],[-1,32]]
+[51,"keys","press home",[0,[0,"home","",0,1]],true,[0,20,5]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[51,"keys","press end",[0,[0,"end","",0,1]],true,[0,35,5]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[50,"keys","press up",[0,[0,"up","",0,1]],true,[0,7,1,86,8,1,41,20,1,87]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[50,"keys","press up",[0,[0,"up","",0,1]],true,[0,7,1,17,12,1,95,20,1,96]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[50,"keys","press enter",[0,[0,"enter","",0,1]],true,[0,4,1,97,7,1,98,8,1,14,9,1,14,10,1,14,11,1,14,12,1,14,20,1,99]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[52,"keys","press enter",[0,[0,"enter","",0,1]],true]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[44,"keys","type \"sho\"",[0,[0,"char","s",0,1],[0,"char","h",0,1],[0,"char","o",0,1]],true,[0,5,1,100,7,1,101,20,1,102],[0,38,5]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[44,"keys","type \"p\"",[0,[0,"char","p",0,1]],true,[0,5,1,50,7,1,43,8,1,103,20,1,104],[0,39,5]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[44,"keys","type \" two\"",[0,[0,"char"," ",0,1],[0,"char","t",0,1],[0,"char","w",0,1],[0,"char","o",0,1]],true,[0,5,1,105,7,1,106,8,1,14,20,1,102],[0,43,5]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[47,"keys","press enter",[0,[0,"enter","",0,1]],true,[0,20,1,33],[0,[0,"projects.mutate",[56,"project.create","<<u2>>","<<u3>>","shop two","/home/dev/code/shop two",true]]]]
+[49,"tick","tick 0",0,true,[0,0,1,34,3,2,35,5,1,1,6,1,1,7,1,1,8,1,1,9,1,1,10,1,1,11,1,1,12,1,1,13,1,1,14,1,1,15,1,1,16,1,1,17,1,1,18,1,1,19,1,1,20,1,1,21,1,1,23,2,37,29,1,39,31,1,107],[-1,33],[0,[37,3,[15]],[41,"time"]],[0,40,29]]
+[42,"end","end",null]
+trace 22 browse-12 escape and backspace go back from naming a folder to where it was
+21 [-1,12]
+[23,"start","start",null,true,true,[0,[0,[-1,13],[24,"thread.visit","<<u1>>","t1",[-1,14]]]],[-1,15],[0,40,29]]
+[25,"nothing",[-1,16],null,true]
+[26,"set","session.settings = {}",[0,"session.settings",[15]],[-1,17]]
+[27,"app",[-1,18],[0,"session.shell.apply",[17,"snapshot",[18,[-1,19],[-1,10]]]],[0]]
+[29,"stream","stream",[-1,21],true,[0,0,1,10,4,1,11,13,1,1],[-1,22]]
+[33,"app","addProject()",[0,"addProject"],true,[-1,23],[-1,24],[0,35,5]]
+[35,"tick","tick 0",0,true,[0,7,6,17,20,1,23],[-1,27],[-1,32]]
+[33,"keys","type \"blog/\"",[0,[0,"char","b",0,1],[0,"char","l",0,1],[0,"char","o",0,1],[0,"char","g",0,1],[0,"char","/",0,1]],true,[-1,86],[-1,58],[0,40,5]]
+[35,"tick","tick 0",0,true,[0,7,2,108,9,1,22,20,1,81],[-1,87],[-1,88]]
+[50,"keys","press alt+n",[0,[0,"char","n",2,1]],true,[-1,89]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[44,"keys","type \"trip\"",[0,[0,"char","t",0,1],[0,"char","r",0,1],[0,"char","i",0,1],[0,"char","p",0,1]],true,[0,5,1,110,7,1,111,20,1,102],[0,44,5]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[44,"keys","press escape",[0,[0,"escape","",0,1]],true,[0,4,1,12,5,1,77,7,2,108,9,1,22,20,1,81],[0,40,5]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[57,"keys","click 40 20",[0,[0,"mouse","press","left",40,20,0],[0,"mouse","release","left",40,20,0]],true,[-1,89],[0,[0,"browser.naming",true]]]
+[29,"keys","press backspace",[0,[0,"backspace","",0,1]],true,[0,4,1,12,7,2,108,9,1,22,20,1,112],[-1,90]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[58,"keys","press escape",[0,[0,"escape","",0,1]],true,[-1,91],[-1,92],[0,40,29]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[42,"end","end",null]
+trace 17 browse-13 what is typed already names the new folder
+16 [-1,12]
+[23,"start","start",null,true,true,[0,[0,[-1,13],[24,"thread.visit","<<u1>>","t1",[-1,14]]]],[-1,15],[0,40,29]]
+[25,"nothing",[-1,16],null,true]
+[26,"set","session.settings = {}",[0,"session.settings",[15]],[-1,17]]
+[27,"app",[-1,18],[0,"session.shell.apply",[17,"snapshot",[18,[-1,19],[-1,10]]]],[0]]
+[29,"stream","stream",[-1,21],true,[0,0,1,10,4,1,11,13,1,1],[-1,22]]
+[33,"app","addProject()",[0,"addProject"],true,[-1,23],[-1,24],[0,35,5]]
+[35,"tick","tick 0",0,true,[0,7,6,17,20,1,23],[-1,27],[-1,32]]
+[44,"keys","type \"blo\"",[-1,93],true,[0,5,1,113,7,1,18,8,1,114,9,1,14,10,1,14,11,1,14,12,1,14,20,1,28],[0,38,5]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[50,"keys","press alt+n",[0,[0,"char","n",2,1]],true,[0,4,1,97,7,1,115,8,1,14,20,1,102]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[33,"keys","type \"/deep\"",[0,[0,"char","/",0,1],[0,"char","d",0,1],[0,"char","e",0,1],[0,"char","e",0,1],[0,"char","p",0,1]],true,[0,5,1,116,7,1,14,20,1,99],[0,[0,"filesystem.browse",[34,"/home/dev/code/blo/"]]],[0,43,5]]
+[46,"tick","tick 0",0,true,[0,7,1,117,20,1,102],[-1,94]]
+[47,"keys","press enter",[0,[0,"enter","",0,1]],true,[0,20,1,33],[0,[0,"projects.mutate",[56,"project.create","<<u2>>","<<u3>>","deep","/home/dev/code/blo/deep",true]]]]
+[49,"tick","tick 0",0,true,[0,0,1,34,3,2,35,5,1,1,6,1,1,7,1,1,8,1,1,9,1,1,10,1,1,11,1,1,12,1,1,13,1,1,14,1,1,15,1,1,16,1,1,17,1,1,18,1,1,19,1,1,20,1,1,21,1,1,23,2,37,29,1,39,31,1,118],[-1,33],[-1,34],[0,40,29]]
+[42,"end","end",null]
+trace 13 browse-14 a folder that is a project starts a thread there instead
+12 [-1,12]
+[23,"start","start",null,true,true,[0,[0,[-1,13],[24,"thread.visit","<<u1>>","t1",[-1,14]]]],[-1,15],[0,40,29]]
+[25,"nothing",[-1,16],null,true]
+[26,"set","session.settings = {}",[0,"session.settings",[15]],[-1,17]]
+[27,"app",[-1,18],[0,"session.shell.apply",[17,"snapshot",[18,[-1,19],[-1,10]]]],[0]]
+[29,"stream","stream",[-1,21],true,[0,0,1,10,4,1,11,13,1,1],[-1,22]]
+[33,"app","addProject()",[0,"addProject"],true,[-1,23],[-1,24],[0,35,5]]
+[35,"tick","tick 0",0,true,[0,7,6,17,20,1,23],[-1,27],[-1,32]]
+[44,"keys","type \"shop\"",[0,[0,"char","s",0,1],[0,"char","h",0,1],[0,"char","o",0,1],[0,"char","p",0,1]],true,[0,5,1,50,7,1,45,8,2,20,10,1,14,11,1,14,12,1,14,20,1,51],[0,39,5]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[58,"keys","press enter",[0,[0,"enter","",0,1]],true,[0,0,1,119,3,2,35,5,1,1,6,1,1,7,1,1,8,1,1,9,1,1,10,1,1,11,1,1,12,1,1,13,1,1,14,1,1,15,1,1,16,1,1,17,1,1,18,1,1,19,1,1,20,1,1,21,1,1,23,1,120,24,1,38,29,1,39],[-1,33],[0,40,29]]
+[59,"tick","tick 0",0,true,[0,[41,"time"]]]
+[42,"end","end",null]
+trace 15 browse-15 shows hidden folders when asked for
+14 [-1,12]
+[23,"start","start",null,true,true,[0,[0,[-1,13],[24,"thread.visit","<<u1>>","t1",[-1,14]]]],[-1,15],[0,40,29]]
+[25,"nothing",[-1,16],null,true]
+[26,"set","session.settings = {}",[0,"session.settings",[15]],[-1,17]]
+[27,"app",[-1,18],[0,"session.shell.apply",[17,"snapshot",[18,[-1,19],[-1,10]]]],[0]]
+[29,"stream","stream",[-1,21],true,[0,0,1,10,4,1,11,13,1,1],[-1,22]]
+[33,"app","addProject()",[0,"addProject"],true,[-1,23],[-1,24],[0,35,5]]
+[35,"tick","tick 0",0,true,[0,7,6,17,20,1,23],[-1,27],[-1,32]]
+[44,"keys","press ctrl+u",[0,[0,"char","u",4,1]],true,[0,5,1,69,7,1,85,8,1,73,9,1,71,10,1,14,11,1,14,12,1,14,20,1,72],[0,20,5]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[33,"keys","type \"~/Downloads/\"",[0,[0,"char","~",0,1],[0,"char","/",0,1],[0,"char","D",0,1],[0,"char","o",0,1],[0,"char","w",0,1],[0,"char","n",0,1],[0,"char","l",0,1],[0,"char","o",0,1],[0,"char","a",0,1],[0,"char","d",0,1],[0,"char","s",0,1],[0,"char","/",0,1]],true,[0,5,1,121,7,1,14,8,1,14,9,1,14,20,1,15],[0,[-1,39],[0,"filesystem.browse",[34,"~/Downloads/"]]],[0,32,5]]
+[35,"tick","tick 0",0,true,[0,7,1,122,8,1,22,9,1,123,20,1,32],[-1,41],[0,[37,3,[-1,42]],[37,4,[38,"/home/dev/Downloads",[0,[39,".trash","/home/dev/Downloads/.trash"]]]],[-1,79],[41,"time"]]]
+[44,"keys","type \".\"",[0,[0,"char",".",0,1]],true,[0,5,1,124,7,1,125,8,1,14,9,1,14,20,1,28],[0,33,5]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[42,"end","end",null]
+trace 29 browse-16 says what went wrong, and keeps the place
+28 [-1,12]
+[23,"start","start",null,true,true,[0,[0,[-1,13],[24,"thread.visit","<<u1>>","t1",[-1,14]]]],[-1,15],[0,40,29]]
+[25,"nothing",[-1,16],null,true]
+[26,"set","session.settings = {}",[0,"session.settings",[15]],[-1,17]]
+[27,"app",[-1,18],[0,"session.shell.apply",[17,"snapshot",[18,[-1,19],[-1,10]]]],[0]]
+[29,"stream","stream",[-1,21],true,[0,0,1,10,4,1,11,13,1,1],[-1,22]]
+[33,"app","addProject()",[0,"addProject"],true,[-1,23],[-1,24],[0,35,5]]
+[35,"tick","tick 0",0,true,[0,7,6,17,20,1,23],[-1,27],[-1,32]]
+[44,"keys","press ctrl+u",[0,[0,"char","u",4,1]],true,[0,5,1,69,7,1,85,8,1,73,9,1,71,10,1,14,11,1,14,12,1,14,20,1,72],[0,20,5]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[33,"keys","type \"/srv/file.txt/\"",[0,[0,"char","/",0,1],[0,"char","s",0,1],[0,"char","r",0,1],[0,"char","v",0,1],[0,"char","/",0,1],[0,"char","f",0,1],[0,"char","i",0,1],[0,"char","l",0,1],[0,"char","e",0,1],[0,"char",".",0,1],[0,"char","t",0,1],[0,"char","x",0,1],[0,"char","t",0,1],[0,"char","/",0,1]],true,[0,5,1,126,7,1,14,8,1,14,9,1,14,20,1,15],[0,[-1,46],[-1,72],[0,"filesystem.browse",[34,"/srv/file.txt/"]]],[0,34,5]]
+[35,"tick","tick 0",0,true,[0,7,1,127,20,1,128],[-1,75],[0,[-1,76],[-1,78],[54,5,"Failed to browse.",[60,[60,[61,"ENOTDIR: not a directory"]]]],[-1,49],[-1,85],[41,"time"]]]
+[44,"keys","press ctrl+u",[0,[0,"char","u",4,1]],true,[0,5,1,69,7,1,85,8,1,73,9,1,71,20,1,72],[0,20,5]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[33,"keys","type \"/srv/www/\"",[0,[0,"char","/",0,1],[0,"char","s",0,1],[0,"char","r",0,1],[0,"char","v",0,1],[0,"char","/",0,1],[0,"char","w",0,1],[0,"char","w",0,1],[0,"char","w",0,1],[0,"char","/",0,1]],true,[0,5,1,129,7,1,14,8,1,14,9,1,14,20,1,15],[0,[0,"filesystem.browse",[34,"/srv/www/"]]],[0,29,5]]
+[46,"tick","tick 0",0,true,[0,7,1,130,8,1,22,9,1,31,20,1,32],[0,[37,8,[38,"/srv/www",[0]]],[41,"time"]]]
+[25,"nothing","session.disk = null",null,true]
+[42,"nothing","session.refuse = \"Workspace /srv/www is a worktree.\"",null]
+[47,"keys","press enter",[0,[0,"enter","",0,1]],true,[0,20,1,33],[0,[0,"projects.mutate",[48,"project.create","<<u2>>","<<u3>>","www","/srv/www"]]]]
+[46,"tick","tick 0",0,true,[0,20,1,131],[0,[62,9,[-1,95]],[41,"time"]]]
+[44,"keys","press ctrl+u",[0,[0,"char","u",4,1]],true,[0,5,1,69,7,1,85,8,1,73,9,1,71,20,1,72],[0,20,5]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[33,"keys","type \"~/\"",[0,[0,"char","~",0,1],[0,"char","/",0,1]],true,[-1,81],[-1,40],[0,22,5]]
+[46,"tick","tick 0",0,true,[0,7,1,131,20,1,132],[0,[62,10,[-1,95]],[41,"time"]]]
+[25,"nothing","session.refuse = \"\"",null,true]
+[42,"nothing",[-1,16],null]
+[47,"keys","press enter",[0,[0,"enter","",0,1]],true,[0,7,1,14,20,1,56],[-1,40]]
+[35,"tick","tick 0",0,true,[-1,82],[-1,41],[0,[37,11,[-1,42]],[37,12,[40,[0,null,null]]],[41,"time"]]]
+[42,"end","end",null]
+trace 14 browse-17 a late answer does not move a person who has gone on
+13 [-1,12]
+[23,"start","start",null,true,true,[0,[0,[-1,13],[24,"thread.visit","<<u1>>","t1",[-1,14]]]],[-1,15],[0,40,29]]
+[25,"nothing",[-1,16],null,true]
+[26,"set","session.settings = {}",[0,"session.settings",[15]],[-1,17]]
+[27,"app",[-1,18],[0,"session.shell.apply",[17,"snapshot",[18,[-1,19],[-1,10]]]],[0]]
+[29,"stream","stream",[-1,21],true,[0,0,1,10,4,1,11,13,1,1],[-1,22]]
+[33,"app","addProject()",[0,"addProject"],true,[-1,23],[-1,24],[0,35,5]]
+[44,"keys","press ctrl+u",[0,[0,"char","u",4,1]],true,[0,5,1,69,7,1,85,8,1,73,9,1,71,20,1,72],[0,20,5]]
+[33,"keys","type \"/srv/\"",[-1,71],true,[0,5,1,78,7,1,14,8,1,14,9,1,14,20,1,15],[-1,73],[0,25,5]]
+[35,"tick","tick 5",5,true,[0,7,2,79,9,1,22,20,1,81],[0,[-1,26],[-1,47],[-1,74]],[0,[37,0,[15]],[-1,30],[37,2,[-1,48]],[37,3,[-1,77]],[37,4,[-1,31]],[-1,79],[-1,80],[41,"time"]]]
+[33,"app","addProject()",[0,"addProject"],true,[0,5,1,13,7,1,14,8,1,14,9,1,14,20,1,15],[-1,24],[0,35,5]]
+[44,"keys","press escape",[0,[0,"escape","",0,1]],true,[-1,91],[0,40,29]]
+[63,"tick","tick 5",5,true,[-1,27],[0,[37,7,[-1,29]],[37,8,[-1,31]],[41,"time"]]]
+[42,"end","end",null]
+trace 20 browse-18 the mouse opens, adds, scrolls and closes
+19 [-1,12]
+[23,"start","start",null,true,true,[0,[0,[-1,13],[24,"thread.visit","<<u1>>","t1",[-1,14]]]],[-1,15],[0,40,29]]
+[25,"nothing",[-1,16],null,true]
+[26,"set","session.settings = {}",[0,"session.settings",[15]],[-1,17]]
+[27,"app",[-1,18],[0,"session.shell.apply",[17,"snapshot",[18,[-1,19],[-1,10]]]],[0]]
+[29,"stream","stream",[-1,21],true,[0,0,1,10,4,1,11,13,1,1],[-1,22]]
+[33,"app","addProject()",[0,"addProject"],true,[-1,23],[-1,24],[0,35,5]]
+[35,"tick","tick 0",0,true,[0,7,6,17,20,1,23],[-1,27],[-1,32]]
+[33,"keys","click 21 8",[0,[0,"mouse","press","left",21,8,0],[0,"mouse","release","left",21,8,0]],true,[-1,86],[-1,58],[0,40,5]]
+[64,"tick","tick 0",0,true,[0,7,1,108,8,1,133,9,1,22,20,1,81],[-1,87],[-1,90],[-1,88]]
+[44,"keys","click 33 20",[0,[0,"mouse","press","left",33,20,0],[0,"mouse","release","left",33,20,0]],true,[0,5,1,13,7,6,17,20,1,134],[0,35,5]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[65,"keys","click 21 9",[0,[0,"mouse","press","left",21,9,0],[0,"mouse","release","left",21,9,0]],true,[0,5,1,135,7,1,14,8,1,14,9,1,14,10,1,14,11,1,14,12,1,14,20,1,15],[-1,96],[-1,92],[0,42,5]]
+[46,"tick","tick 0",0,true,[0,7,1,136,20,1,137],[0,[-1,84],[41,"time"]]]
+[58,"keys","click 1 -1",[0,[0,"mouse","press","left",1,0,0],[0,"mouse","release","left",1,0,0]],true,[0,0,1,138,4,1,11,5,1,1,6,1,1,7,1,1,8,1,1,9,1,1,10,1,1,11,1,1,12,1,1,13,1,1,14,1,1,15,1,1,16,1,1,17,1,1,18,1,1,19,1,1,20,1,1,21,1,1],[-1,90],[0,40,29]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[65,"app","addProject()",[0,"addProject"],true,[0,0,1,10,4,3,12,7,1,14,8,1,14,9,1,14,10,1,14,11,1,14,12,1,14,13,1,14,14,1,14,15,1,14,16,1,14,17,1,14,18,1,14,19,3,14],[-1,24],[-1,92],[0,35,5]]
+[66,"keys","click 0 31",[0,[0,"mouse","press","left",0,31,0],[0,"mouse","release","left",0,31,0]],true,[0,4,1,11,5,1,1,6,1,1,7,1,1,8,1,1,9,1,1,10,1,1,11,1,1,12,1,1,13,1,1,14,1,1,15,1,1,16,1,1,17,1,1,18,1,1,19,1,1,20,1,1,21,1,1,31,1,139],[-1,90],[0,[0,"browser",null]],[0,40,29]]
+[63,"flush","flush",null,true,[-1,27],[0,[37,6,[-1,29]],[37,7,[-1,31]]]]
+[42,"end","end",null]
+trace 9 browse-19 starts from the folder set in T3 Code
+8 [-1,12]
+[23,"start","start",null,true,true,[0,[0,[-1,13],[24,"thread.visit","<<u1>>","t1",[-1,14]]]],[-1,15],[0,40,29]]
+[25,"nothing",[-1,16],null,true]
+[26,"set","session.settings = {\"addProjectBaseDirectory\":\"~/code\"}",[0,"session.settings",[67,"~/code"]],[-1,17]]
+[27,"app",[-1,18],[0,"session.shell.apply",[17,"snapshot",[18,[-1,19],[-1,10]]]],[0]]
+[29,"stream","stream",[-1,21],true,[0,0,1,10,4,1,11,13,1,1],[-1,22]]
+[33,"app","addProject()",[0,"addProject"],true,[0,4,1,12,5,1,140,6,1,14,7,1,14,8,1,14,9,1,14,10,1,14,11,1,14,12,1,14,13,1,14,14,1,14,15,1,14,16,1,14,17,1,14,18,1,14,19,3,14],[-1,83],[0,27,5]]
+[35,"tick","tick 0",0,true,[0,7,6,17,20,1,23],[-1,27],[-1,32]]
+[42,"end","end",null]
+trace 198 browse-20 a long path keeps its end in view, and small screens hold
+42 [-1,12]
+[23,"start","start",null,true,true,[0,[0,[-1,13],[24,"thread.visit","<<u1>>","t1",[-1,14]]]],[-1,15],[0,40,29]]
+[25,"nothing",[-1,16],null,true]
+[26,"set","session.settings = {}",[0,"session.settings",[15]],[-1,17]]
+[27,"app",[-1,18],[0,"session.shell.apply",[17,"snapshot",[18,[-1,19],[-1,10]]]],[0]]
+[29,"stream","stream",[-1,21],true,[0,0,1,10,4,1,11,13,1,1],[-1,22]]
+[33,"app","addProject()",[0,"addProject"],true,[-1,23],[-1,24],[0,35,5]]
+[35,"tick","tick 0",0,true,[0,7,6,17,20,1,23],[-1,27],[-1,32]]
+[33,"keys","input \"\\u001b[200~/home/dev/code/nested-folder/nested-folder/ne...",[0,[0,"paste","/home/dev/code/nested-folder/nested-folder/nested-folder/nested-folder/nested-folder/nested-folder/nested-folder/nested-folder/nested-folder/last",0,0]],true,[0,5,1,141,7,1,14,8,1,14,9,1,14,10,1,14,11,1,14,12,1,14,20,1,56],[0,[0,"filesystem.browse",[34,"/home/dev/code/nested-folder/nested-folder/nested-folder/nested-folder/nested-folder/nested-folder/nested-folder/nested-folder/nested-folder/"]]],[0,89,5]]
+[46,"tick","tick 0",0,true,[0,7,1,142,20,1,93],[-1,94]]
+[44,"keys","press home",[0,[0,"home","",0,1]],true,[0,5,1,143],[0,20,5]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[42,"end","end",null]
+42 [1,80,24,[-1,0],false,1796126400000,[-1,11]]
+[23,"start","start",null,true,true,[-1,36],[-1,15],[0,6,21]]
+[25,"nothing",[-1,16],null,true]
+[26,"set","session.settings = {}",[0,"session.settings",[15]],[0,0,2,144,2,1,145,3,1,145,4,1,145,5,1,145,6,1,145,7,1,145,8,2,145,10,1,145,11,1,145,12,1,145,13,1,145,14,1,145,15,1,145,16,1,145,17,1,145,18,1,145,19,1,145,20,4,147]]
+[27,"app",[-1,18],[0,"session.shell.apply",[17,"snapshot",[18,[-1,19],[-1,10]]]],[0]]
+[29,"stream","stream",[-1,21],true,[0,0,1,151,9,1,145],[-1,22]]
+[33,"app","addProject()",[0,"addProject"],true,[0,2,3,152,5,1,154,6,1,154,7,1,154,8,1,154,9,1,154,10,1,154,11,1,154,12,1,154,13,1,154,14,1,154,15,1,154,16,1,154,17,2,154,19,1,149],[-1,24],[0,20,3]]
+[35,"tick","tick 0",0,true,[0,5,6,156,18,1,162],[-1,27],[-1,32]]
+[50,"keys","press down",[0,[0,"down","",0,1]],true,[0,6,2,163]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[33,"keys","press enter",[0,[0,"enter","",0,1]],true,[0,3,1,165,5,1,154,6,1,154,7,1,154,8,1,154,9,1,154,10,1,154,18,1,155],[-1,96],[0,27,3]]
+[46,"tick","tick 0",0,true,[0,5,1,166,18,1,167],[-1,94]]
+[44,"keys","press left",[0,[0,"left","",0,1]],true,[0,3,1,153,5,1,156,6,2,163,8,3,159,18,1,162],[0,20,3]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[44,"keys","press ctrl+u",[0,[0,"char","u",4,1]],true,[0,3,1,168,5,3,169,8,1,154,9,1,154,10,1,154,18,1,172],[0,5,3]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[44,"keys","press escape",[0,[0,"escape","",0,1]],true,[0,2,1,145,3,1,145,4,1,145,5,1,145,6,1,145,7,1,145,8,1,145,9,1,145,10,1,145,11,1,145,12,1,145,13,1,145,14,1,145,15,1,145,16,1,145,17,1,145,18,1,145,19,1,145],[0,6,21]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[42,"end","end",null]
+36 [1,50,12,[-1,0],false,1796126400000,[-1,11]]
+[23,"start","start",null,true,true,[-1,37],[-1,15],[0,5,9]]
+[25,"nothing",[-1,16],null,true]
+[26,"set","session.settings = {}",[0,"session.settings",[15]],[0,0,1,173,1,1,145,2,1,145,3,1,174,4,1,145,5,1,145,6,1,145,7,1,145,8,4,175]]
+[27,"app",[-1,18],[0,"session.shell.apply",[17,"snapshot",[18,[-1,19],[-1,10]]]],[0]]
+[29,"stream","stream",[-1,21],true,[0,0,1,179,3,1,145],[-1,22]]
+[33,"app","addProject()",[0,"addProject"],true,[0,0,3,180,3,1,182,4,1,182,5,1,182,6,1,182,7,3,182],[-1,24],[0,20,1]]
+[35,"tick","tick 0",0,true,[0,3,4,185,8,1,189],[-1,27],[-1,32]]
+[50,"keys","press down",[0,[0,"down","",0,1]],true,[0,4,2,190]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[33,"keys","press enter",[0,[0,"enter","",0,1]],true,[0,1,1,192,3,1,182,4,1,182,5,1,182,6,1,182,8,1,183],[-1,96],[0,27,1]]
+[46,"tick","tick 0",0,true,[0,3,1,193,8,1,194],[-1,94]]
+[44,"keys","press left",[0,[0,"left","",0,1]],true,[0,1,1,181,3,1,185,4,2,190,6,1,188,8,1,189],[0,20,1]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[44,"keys","press ctrl+u",[0,[0,"char","u",4,1]],true,[0,1,1,195,3,3,196,6,1,182,8,1,199],[0,5,1]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[44,"keys","press escape",[0,[0,"escape","",0,1]],true,[0,0,1,179,1,1,145,2,1,145,3,1,145,4,1,145,5,1,145,6,1,145,7,1,145,8,2,175],[0,5,9]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[42,"end","end",null]
+30 [1,30,8,[-1,0],false,1796126400000,[-1,11]]
+[23,"start","start",null,true,true,[-1,38],[-1,15],[0,5,5]]
+[25,"nothing",[-1,16],null,true]
+[26,"set","session.settings = {}",[0,"session.settings",[15]],[0,0,1,200,1,1,145,2,1,201,3,1,145,4,4,202]]
+[27,"app",[-1,18],[0,"session.shell.apply",[17,"snapshot",[18,[-1,19],[-1,10]]]],[0]]
+[29,"stream","stream",[-1,21],true,[0,0,1,206,2,1,145],[-1,22]]
+[33,"app","addProject()",[0,"addProject"],true,[0,0,3,207,3,4,209],[-1,24],[0,20,1]]
+[35,"tick","tick 0",0,true,[0,3,1,213,5,1,214],[-1,27],[-1,32]]
+[50,"keys","press down",[0,[0,"down","",0,1]],true,[0,3,1,215]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[33,"keys","press enter",[0,[0,"enter","",0,1]],true,[0,1,1,216,3,1,209,5,1,211],[-1,96],[0,24,1]]
+[46,"tick","tick 0",0,true,[0,3,1,217,5,1,218],[-1,94]]
+[44,"keys","press left",[0,[0,"left","",0,1]],true,[0,1,1,208,3,1,215,5,1,214],[0,20,1]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[44,"keys","press ctrl+u",[0,[0,"char","u",4,1]],true,[0,1,1,219,3,1,220,5,1,221],[0,5,1]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[44,"keys","press escape",[0,[0,"escape","",0,1]],true,[0,0,1,206,1,1,145,2,1,145,3,1,145,4,3,202],[0,5,5]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[42,"end","end",null]
+24 [1,12,4,[-1,0],false,1796126400000,[-1,11]]
+[23,"start","start",null,true,true,[0,[0,[-1,13],[24,"thread.visit","<<u5>>","t1",[-1,14]]]],[-1,15],[0,5,1]]
+[25,"nothing",[-1,16],null,true]
+[26,"set","session.settings = {}",[0,"session.settings",[15]],[0,0,4,222]]
+[27,"app",[-1,18],[0,"session.shell.apply",[17,"snapshot",[18,[-1,19],[-1,10]]]],[0]]
+[68,"stream","stream",[-1,21],true,[-1,22]]
+[33,"app","addProject()",[0,"addProject"],true,[0,0,4,226],[-1,24],[0,6,1]]
+[35,"tick","tick 0",0,true,[0,3,1,230],[-1,27],[-1,32]]
+[50,"keys","press down",[0,[0,"down","",0,1]],true,[0,3,1,231]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[47,"keys","press enter",[0,[0,"enter","",0,1]],true,[0,3,1,229],[-1,96]]
+[46,"tick","tick 0",0,true,[0,3,1,232],[-1,94]]
+[50,"keys","press left",[0,[0,"left","",0,1]],true,[0,3,1,231]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[44,"keys","press ctrl+u",[0,[0,"char","u",4,1]],true,[0,1,1,233,3,1,234],[0,5,1]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[50,"keys","press escape",[0,[0,"escape","",0,1]],true,[0,0,4,222]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[42,"end","end",null]
+18 [1,3,2,[-1,0],false,1796126400000,[-1,11]]
+[23,"start","start",null,true,true,[0,[0,[-1,13],[24,"thread.visit","<<u6>>","t1",[-1,14]]]],[-1,15],[0,5,-1]]
+[25,"nothing",[-1,16],null,true]
+[26,"set","session.settings = {}",[0,"session.settings",[15]],[0,0,1,235,1,1,145]]
+[27,"app",[-1,18],[0,"session.shell.apply",[17,"snapshot",[18,[-1,19],[-1,10]]]],[0]]
+[68,"stream","stream",[-1,21],true,[-1,22]]
+[69,"app","addProject()",[0,"addProject"],true,[-1,24],[0,5,1]]
+[63,"tick","tick 0",0,true,[-1,27],[-1,32]]
+[52,"keys","press down",[0,[0,"down","",0,1]],true]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[70,"keys","press enter",[0,[0,"enter","",0,1]],true,[-1,96]]
+[59,"tick","tick 0",0,true,[-1,94]]
+[52,"keys","press left",[0,[0,"left","",0,1]],true]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[52,"keys","press ctrl+u",[0,[0,"char","u",4,1]],true]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[51,"keys","press escape",[0,[0,"escape","",0,1]],true,[0,5,-1]]
+[45,"tick","tick 0",0,[0,[41,"time"]]]
+[42,"end","end",null]
+trace 12 browse-21 add project stays in reach while searching projects, and working threads are in the palette
+11 [1,110,32,[-1,0],false,1796126400000,[0,[-1,1],[17,"snapshot",[18,[-1,2],[0,[-1,9],[20,"t2","p1","Retry webhooks","running","main",null,[-1,3],"full-access","default",[-1,4],null,[-1,5],[-1,6],[-1,7],[-1,8],null,null,null,null,null]]]]]]
+[23,"start","start",null,true,true,[0,[0,[-1,13],[24,"thread.visit","<<u1>>","t1",[-1,14]]]],[-1,15],[0,40,29]]
+[26,"nothing",[-1,16],null,[0,0,5,0,5,1,1,6,1,1,7,1,1,8,1,1,9,1,1,10,1,1,11,1,1,12,1,1,13,1,5,14,1,1,15,1,1,16,1,1,17,1,1,18,1,1,19,1,1,20,1,1,21,1,1,22,1,1,23,1,1,24,1,1,25,1,1,26,1,1,27,1,1,28,1,6,29,1,236,30,2,8]]
+[29,"keys","press ctrl+n",[0,[0,"char","n",4,1]],true,[0,0,1,237,3,1,35,4,1,238,13,1,1,23,1,239,24,1,38,29,1,240],[-1,33]]
+[44,"keys","press ctrl+n",[0,[0,"char","n",4,1]],true,[0,4,2,241,6,1,14,7,2,243,9,1,16],[0,20,5]]
+[44,"keys","type \"zzz\"",[0,[0,"char","z",0,1],[0,"char","z",0,1],[0,"char","z",0,1]],true,[0,5,1,245,7,1,246,8,1,16,9,1,1],[0,23,5]]
+[33,"keys","press enter",[0,[0,"enter","",0,1]],true,[0,4,2,247,7,1,14,8,1,14,9,1,14,10,1,14,11,1,14,12,1,14,13,1,14,14,1,14,15,1,14,16,1,14,17,1,14,18,1,14,19,3,14],[-1,97],[0,30,5]]
+[44,"keys","press escape",[0,[0,"escape","",0,1]],true,[0,4,1,238,5,1,1,6,1,1,7,1,1,8,1,1,9,1,1,10,1,1,11,1,1,12,1,1,13,1,1,14,1,1,15,1,1,16,1,1,17,1,1,18,1,1,19,1,1,20,1,1,21,1,1],[0,40,29]]
+[44,"keys","press ctrl+k",[0,[0,"char","k",4,1]],true,[0,4,2,249,6,1,14,7,14,251,21,1,16],[0,20,5]]
+[44,"keys","type \"webhooks\"",[0,[0,"char","w",0,1],[0,"char","e",0,1],[0,"char","b",0,1],[0,"char","h",0,1],[0,"char","o",0,1],[0,"char","o",0,1],[0,"char","k",0,1],[0,"char","s",0,1]],true,[0,5,1,265,7,1,266,8,1,16,9,1,1,10,1,1,11,1,1,12,1,1,13,1,1,14,1,1,15,1,1,16,1,1,17,1,1,18,1,1,19,1,1,20,1,1,21,1,1],[0,28,5]]
+[63,"flush","flush",null,true,[-1,41],[0,[37,0,[15]],[-1,43],[-1,44]]]
+[42,"end","end",null]
+trace 13 browse-22 takes the typing when it is opened from the palette, and gives it back
+12 [-1,12]
+[23,"start","start",null,true,true,[0,[0,[-1,13],[24,"thread.visit","<<u1>>","t1",[-1,14]]]],[-1,15],[0,40,29]]
+[26,"nothing",[-1,16],null,[-1,17]]
+[29,"stream","stream",[-1,21],true,[0,0,1,267,13,1,1],[-1,22]]
+[44,"keys","press ctrl+k",[0,[0,"char","k",4,1]],true,[0,4,1,268,5,1,250,6,1,14,7,1,251,8,5,253,13,8,269,21,1,16],[0,20,5]]
+[44,"keys","type \"add proj\"",[0,[0,"char","a",0,1],[0,"char","d",0,1],[0,"char","d",0,1],[0,"char"," ",0,1],[0,"char","p",0,1],[0,"char","r",0,1],[0,"char","o",0,1],[0,"char","j",0,1]],true,[0,5,1,277,7,1,246,8,1,16,9,1,1,10,1,1,11,1,1,12,1,1,13,1,1,14,1,1,15,1,1,16,1,1,17,1,1,18,1,1,19,1,1,20,1,1,21,1,1],[0,28,5]]
+[33,"keys","press enter",[0,[0,"enter","",0,1]],true,[0,4,1,278,5,1,248,7,1,14,8,1,14,9,1,14,10,1,14,11,1,14,12,1,14,13,1,14,14,1,14,15,1,14,16,1,14,17,1,14,18,1,14,19,3,14],[-1,97],[0,30,5]]
+[35,"tick","tick 0",0,true,[0,7,3,57,10,1,22,20,1,60],[-1,41],[0,[37,0,[15]],[-1,43],[-1,44],[41,"time"]]]
+[71,"keys","type \"blo\"",[-1,93],true,[0,5,1,279,7,1,280,8,1,14,9,1,14,10,1,14,20,1,90],[0,[0,"browser.editor.value","/home/dev/blo"],[0,"editor.value",""]],[0,33,5]]
+[44,"keys","press escape",[0,[0,"escape","",0,1]],true,[0,4,1,4,5,1,1,6,1,1,7,1,1,8,1,1,9,1,1,10,1,1,11,1,1,12,1,1,13,1,1,14,1,1,15,1,1,16,1,1,17,1,1,18,1,1,19,1,1,20,1,1,21,1,1],[0,40,29]]
+[71,"keys","type \"hi\"",[0,[0,"char","h",0,1],[0,"char","i",0,1]],true,[0,29,1,281],[0,[0,"editor.value","hi"]],[0,42,29]]
+[42,"flush","flush",null]
+[42,"end","end",null]

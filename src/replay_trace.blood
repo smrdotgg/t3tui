@@ -1,0 +1,499 @@
+/// What a packed trace holds, and how two screens or two values are told apart. Nothing here knows of
+/// the app. scripts/pack-traces.mjs writes the files, and says how they are made up.
+namespace replay
+
+/// The traces of one test file of the TypeScript app.
+pub struct Packed {
+    priv text: str
+    /// Where each line of the text starts, and one more for its end.
+    priv starts: Vec<u64>
+    /// Each style as `foreground,background,traits,link`, and its number by that.
+    pub looks: Vec<str>
+    priv numbers: Map<str, i64>
+    priv shapes: Vec<Vec<str>>
+    /// The lines that the rows, the values and the traces start on.
+    priv rows: u64
+    priv values: u64
+    priv traces: u64
+}
+
+/// A stretch of a row in one style. What is in the plain style is not listed.
+@derive(Copy, Eq, Show)
+pub struct Stretch {
+    pub from: i64
+    pub to: i64
+    pub look: i64
+}
+
+/// A row of the screen, without the spaces at its end.
+@derive(Eq, Show)
+pub struct Line {
+    pub text: str = ""
+    pub parts: Vec<Stretch> = []
+}
+
+/// One app of a trace: what it starts with, and the lines of its steps.
+pub struct Part {
+    pub setup: std.json.Value
+    pub first: u64
+    pub steps: u64
+}
+
+/// The trace of one test.
+pub struct Trace {
+    pub title: str
+    pub parts: Vec<Part>
+}
+
+pub fn Packed.read(move text: str) -> Packed {
+    let starts: Vec<u64> = [0]
+    let at: u64 = 0
+    while next_in(text, "\n", at) is .Some(end) {
+        at = end + 1
+        starts.push(at)
+    }
+    starts.push(text.len() + 1)
+    let p = Packed { text, starts, looks: [], numbers: Map.new(), shapes: [], rows: 0, values: 0, traces: 0 }
+    let line: u64 = 0
+    let size = p.size_at(line)
+    for i in 0..size {
+        let name = "${p.line(line + 1 + i)}"
+        let _ = p.look(name)
+    }
+    line += size + 1
+    p.rows = line + 1
+    line += p.size_at(line) + 1
+    let shapes = p.size_at(line)
+    for i in 0..shapes {
+        let names: Vec<str> = []
+        let list = js.parse(p.line(line + 1 + i))
+        for n in 0..list.len() {
+            if list.at_view(n) is .Some(name) { names.push(js.text(name)) }
+        }
+        p.shapes.push(names)
+    }
+    line += shapes + 1
+    p.values = line + 1
+    p.traces = line + p.size_at(line) + 1
+    p
+}
+
+priv fn next_in(text: str, what: str, from: u64) -> Option<u64> {
+    let at = text.find_from(what, from) catch { _ => return .None }
+    .Some(at)
+}
+
+priv fn Packed.line(p: Packed, at: u64) -> view str {
+    if at + 1 >= p.starts.len() { return p.text[0..0] }
+    p.text[p.starts[at]..p.starts[at + 1] - 1]
+}
+
+/// The number after the name of a section.
+priv fn Packed.size_at(p: Packed, at: u64) -> u64 {
+    let line = p.line(at)
+    let space = line.find(" ") ?? 0
+    number(line[space + 1..]).to_u64()
+}
+
+/// The digits a text starts with.
+priv fn number(text: str) -> i64 {
+    let out: i64 = 0
+    for i in 0..text.len() {
+        let c = text.byte(i).to_i64()
+        if c < 48 || c > 57 { break }
+        out = out * 10 + c - 48
+    }
+    out
+}
+
+/// The number of a style. One that no trace has gets the next.
+pub fn Packed.look(mut p: Packed, name: str) -> i64 {
+    if p.numbers.get_view(name) is .Some(known) { return known.to_owned() }
+    let next = p.looks.len().to_i64()
+    p.looks.push(name.clone())
+    p.numbers.insert(name.clone(), next)
+    next
+}
+
+pub fn Packed.trace(p: Packed, name: str) -> Option<Trace> {
+    let at = p.traces
+    while at + 1 < p.starts.len() {
+        let head = p.line(at)
+        if !head.starts_with("trace ") { return .None }
+        let size = number(head[6..]).to_u64()
+        let from = (head.find_from(" ", 6) ?? 6) + 1
+        let to = head.find_from(" ", from) ?? head.len()
+        if head[from..to] != name {
+            at += size + 1
+            continue
+        }
+        let out = Trace { title: head[std.num.min(to + 1, head.len())..].clone(), parts: [] }
+        let line = at + 1
+        while line < at + 1 + size {
+            let start = p.line(line)
+            let steps = number(start).to_u64()
+            let space = start.find(" ") ?? 0
+            out.parts.push(Part { setup: p.whole(js.parse(start[space + 1..])), first: line + 1, steps })
+            line += steps + 1
+        }
+        return .Some(out)
+    }
+    .None
+}
+
+/// A step of an app as it was recorded.
+pub fn Packed.step(p: Packed, part: Part, at: u64) -> std.json.Value { p.whole(js.parse(p.line(part.first + at))) }
+
+priv fn int_at(v: std.json.Value, at: u64) -> i64 {
+    if v.at_view(at) is .Some(n) { (n.as_f64() ?? 0.0).to_i64() } else { 0 }
+}
+
+/// A packed value as it was.
+priv fn Packed.whole(p: Packed, v: std.json.Value) -> std.json.Value {
+    if !v.is_array() { return v.clone() }
+    let kind = int_at(v, 0)
+    if kind == -1 { return p.whole(js.parse(p.line(p.values + int_at(v, 1).to_u64()))) }
+    if kind == -2 {
+        let unit = if v.at_view(1) is .Some(found) { js.text(found) } else { "" }
+        let out = ""
+        for _ in 0..int_at(v, 2) { out.push(unit) }
+        return .Str(out)
+    }
+    if kind == 0 {
+        let items: Vec<std.json.Value> = []
+        for i in 1..v.len() {
+            if v.at_view(i) is .Some(each) { items.push(p.whole(each)) }
+        }
+        return js.items(items)
+    }
+    let shape: view Vec<str> = p.shapes[(kind - 1).to_u64()]
+    let fields: Vec<(str, std.json.Value)> = []
+    for i in 0..shape.len() {
+        if v.at_view(i + 1) is .Some(each) { fields.push((shape[i].clone(), p.whole(each))) }
+    }
+    js.object(fields)
+}
+
+/// Puts the rows that a step changed on a screen: `changes` has the first row, how many, and the
+/// first of them in the file, again and again.
+pub fn Packed.put(p: Packed, mut screen: Vec<Line>, changes: std.json.Value) {
+    let at: u64 = 0
+    while at + 2 < changes.len() {
+        let y = int_at(changes, at)
+        let first = int_at(changes, at + 2)
+        for i in 0..int_at(changes, at + 1) {
+            let line = p.row((first + i).to_u64())
+            while screen.len().to_i64() <= y + i { screen.push(Line {}) }
+            screen[(y + i).to_u64()] = line
+        }
+        at += 3
+    }
+}
+
+priv fn Packed.row(p: Packed, at: u64) -> Line {
+    let line = p.line(p.rows + at)
+    let tab = line.rfind("\t") ?? line.len()
+    let out = Line { text: line[0..tab].clone() }
+    if tab + 1 >= line.len() { return out }
+    let parts = line[tab + 1..].clone()
+    for part in parts.split(" ") {
+        let dash = part.find("-") ?? 0
+        let colon = part.find(":") ?? 0
+        out.parts.push(Stretch { from: number(part), to: number(part[dash + 1..]), look: number(part[colon + 1..]) })
+    }
+    out
+}
+
+/// A row of the screen that was drawn. `known` has the number here of each style of the frame.
+pub fn Packed.drawn(mut p: Packed, f: frame.Frame, y: i64, mut known: Vec<i64>) -> Line {
+    while known.len() < f.styles.all.len() {
+        let style: view ink.Style = f.styles.all[known.len()]
+        let name = "${style.fg},${style.bg},${style.traits},${style.link}"
+        known.push(p.look(name))
+    }
+    let text = f.cells.row_text(y)
+    let out = Line { text: text[0..glyph.end_trimmed(text)].clone() }
+    let from: i64 = 0
+    let look: i64 = 0
+    for x in 0..f.cells.columns {
+        let now = known[f.cells.styles[(y * f.cells.columns + x).to_u64()].to_u64()]
+        if now == look { continue }
+        if look != 0 { out.parts.push(Stretch { from, to: x, look }) }
+        from = x
+        look = now
+    }
+    if look != 0 { out.parts.push(Stretch { from, to: f.cells.columns, look }) }
+    out
+}
+
+/// The style of a line at a column.
+pub fn Line.look_at(line: Line, x: i64) -> i64 {
+    for part in line.parts {
+        if x >= part.from && x < part.to { return part.look }
+    }
+    0
+}
+
+/// The first column where the text is another, or -1.
+pub fn text_differs_at(want: str, got: str) -> i64 {
+    if want == got { return -1 }
+    let at: u64 = 0
+    while at < want.len() && at < got.len() {
+        let (a, after): (u32, u64) = glyph.point_at(want, at)
+        let (b, _): (u32, u64) = glyph.point_at(got, at)
+        if a != b { break }
+        at = after
+    }
+    glyph.width(want[0..at])
+}
+
+/// The first column where the style is another, or -1.
+pub fn style_differs_at(want: Line, got: Line) -> i64 {
+    if want.parts == got.parts { return -1 }
+    let edges: Vec<i64> = [0]
+    for part in want.parts {
+        edges.push(part.from)
+        edges.push(part.to)
+    }
+    for part in got.parts {
+        edges.push(part.from)
+        edges.push(part.to)
+    }
+    let first: i64 = -1
+    for x in edges {
+        if (first < 0 || x < first) && want.look_at(x) != got.look_at(x) { first = x }
+    }
+    first
+}
+
+priv fn color_words(color: str) -> str {
+    let c = number(color)
+    if color == "-1" {
+        "default"
+    } else if c < ink.RGB {
+        "$c"
+    } else {
+        let (red, green, blue): (i64, i64, i64) = ink.parts(c)
+        "rgb $red $green $blue"
+    }
+}
+
+/// A style as a person would say it.
+pub fn words(look: str) -> str {
+    let parts: Vec<str> = []
+    let at: u64 = 0
+    for _ in 0..3 {
+        let end = look.find_from(",", at) ?? look.len()
+        parts.push(look[at..end].clone())
+        at = std.num.min(end + 1, look.len())
+    }
+    let out: Vec<str> = []
+    if parts[0] != "-1" { out.push("color ${color_words(parts[0])}") }
+    if parts[1] != "-1" { out.push("on ${color_words(parts[1])}") }
+    let traits = number(parts[2])
+    for (bit, name) in [(ink.BOLD, "bold"), (ink.DIM, "dim"), (ink.ITALIC, "italic"), (ink.UNDERLINE, "underlined"), (ink.INVERSE, "inverse"), (ink.STRIKE, "struck")] {
+        if traits & bit != 0 { out.push(name.clone()) }
+    }
+    if at < look.len() { out.push("a link to ${look[at..]}") }
+    if out.is_empty() { "plain" } else { std.text.join(out, ", ") }
+}
+
+/// What a line has at a column, to find it by.
+priv fn text_from(text: str, x: i64) -> str {
+    let at: u64 = 0
+    let column: i64 = 0
+    while at < text.len() && column < x {
+        let (_, after): (u32, u64) = glyph.point_at(text, at)
+        column += glyph.width(text[at..after])
+        at = after
+    }
+    let end = at
+    for _ in 0..12 {
+        if end < text.len() { end = glyph.point_at(text, end).1 }
+    }
+    text[at..end].clone()
+}
+
+/// How a row differs, in lines to read: both rows one above the other, with a mark below the first
+/// column that is another, and the style there in words. None when it does not.
+pub fn Packed.row_differs(p: Packed, y: i64, want: Line, got: Line) -> Vec<str> {
+    let text_at = text_differs_at(want.text, got.text)
+    let style_at = style_differs_at(want, got)
+    let out: Vec<str> = []
+    if text_at < 0 && style_at < 0 { return out }
+    if text_at >= 0 {
+        out.push("row $y, column $text_at: another text")
+        out.push("  expected |${want.text}|")
+        out.push("  actual   |${got.text}|")
+        out.push("            ${spaces(text_at)}^")
+    }
+    // The styles after another text say nothing new.
+    if style_at >= 0 && (text_at < 0 || style_at <= text_at) {
+        let there = text_from(want.text, style_at)
+        let seen = if there.trim() == "" { "a space" } else { "“$there”" }
+        out.push("row $y, column $style_at ($seen): another style")
+        if text_at < 0 {
+            out.push("  both     |${want.text}|")
+            out.push("            ${spaces(style_at)}^")
+        }
+        out.push("  expected ${words(p.looks[want.look_at(style_at).to_u64()])}")
+        out.push("  actual   ${words(p.looks[got.look_at(style_at).to_u64()])}")
+    }
+    out
+}
+
+priv fn spaces(count: i64) -> str {
+    let out = ""
+    for _ in 0..count { out.push(" ") }
+    out
+}
+
+/// How many characters an id has.
+const ID: u64 = 36
+
+/// The ids that were random when it was recorded, `<<u1>>` and so on, and what the app here made in
+/// the place of each.
+pub struct Ids { known: Map<str, str> }
+
+pub fn Ids.new() -> Ids { Ids { known: Map.new() } }
+
+priv fn is_id(text: str, at: u64) -> bool {
+    if at + ID > text.len() { return false }
+    for i in 0..ID {
+        let c = text.byte(at + i)
+        let dash = i == 8 || i == 13 || i == 18 || i == 23
+        if dash != (c == '-') { return false }
+        if !dash && !(c >= '0' && c <= '9') && !(c >= 'a' && c <= 'f') { return false }
+    }
+    true
+}
+
+/// The text with the ids of this app. One that it did not make yet is made up.
+pub fn Ids.text(mut ids: Ids, text: str) -> str {
+    let out = ""
+    let at: u64 = 0
+    while next_in(text, "<<u", at) is .Some(from) {
+        let end = (text.find_from(">>", from) ?? from + 1) + 2
+        let token = text[from..end].clone()
+        if !ids.known.contains(token) {
+            let digits = "${1_000_000_000_000 + number(token[3..])}"
+            ids.known.insert(token.clone(), "00000000-0000-4000-8000-${digits[1..]}")
+        }
+        out.push(text[at..from])
+        if ids.known.get_view(token) is .Some(id) { out.push(id) }
+        at = end
+    }
+    out.push(text[at..])
+    out
+}
+
+/// A recorded value with the ids of this app.
+pub fn Ids.real(mut ids: Ids, v: std.json.Value) -> std.json.Value {
+    match v {
+        .Str(text) => .Str(ids.text(text))
+        .List(items) => {
+            let out: Vec<std.json.Value> = []
+            for i in 0..items.len() { out.push(ids.real(items[i])) }
+            js.items(out)
+        }
+        .Object { keys, values } => {
+            let out: Vec<(str, std.json.Value)> = []
+            for i in 0..keys.len() { out.push((ids.text(keys[i]), ids.real(values[i]))) }
+            js.object(out)
+        }
+        _ => v.clone()
+    }
+}
+
+/// Whether two texts are the same, where an id that is new here may be any.
+priv fn Ids.same(mut ids: Ids, want: str, got: str) -> bool {
+    let at: u64 = 0
+    let to: u64 = 0
+    while next_in(want, "<<u", at) is .Some(from) {
+        let end = (want.find_from(">>", from) ?? from + 1) + 2
+        if !got[to..].starts_with(want[at..from]) { return false }
+        to += from - at
+        let token = want[from..end].clone()
+        if !ids.known.contains(token) && is_id(got, to) { ids.known.insert(token.clone(), got[to..to + ID].clone()) }
+        let .Some(id) = ids.known.get_view(token) else { return false }
+        if !got[to..].starts_with(id) { return false }
+        to += id.len()
+        at = end
+    }
+    want[at..] == got[to..]
+}
+
+/// A value cut short, for a line of a report.
+pub fn short(v: std.json.Value) -> str {
+    let text = v.encode()
+    if text.len() <= 160 { return text }
+    let end: u64 = 0
+    while end < 150 { end = glyph.point_at(text, end).1 }
+    "${text[0..end]}… (${text.len()} bytes)"
+}
+
+/// Where two values first differ and how, or "". The order of an object's fields says nothing. An id
+/// that is seen for the first time is kept.
+pub fn Ids.differs(mut ids: Ids, want: std.json.Value, got: std.json.Value) -> str { ids.differs_at(want, got, "") }
+
+priv fn Ids.differs_at(mut ids: Ids, want: std.json.Value, got: std.json.Value, path: str) -> str {
+    let lead = if path == "" { "" } else { "$path: " }
+    let other = "${lead}expected ${short(want)}, actual ${short(got)}"
+    match (want, got) {
+        (.Str(a), .Str(b)) => if ids.same(a, b) { "" } else { other }
+        (.List(a), .List(b)) => {
+            for i in 0..std.num.min(a.len(), b.len()) {
+                let found = ids.differs_at(a[i], b[i], "$path[$i]")
+                if found != "" { return found }
+            }
+            if a.len() != b.len() { return "${lead}expected ${a.len()} items, actual ${b.len()}: ${short(got)}" }
+            ""
+        }
+        (.Object { keys, values }, .Object { .. }) => {
+            for i in 0..keys.len() {
+                let name = ids.text(keys[i])
+                let .Some(there) = got.get_view(name) else { return "$path.$name is missing, expected ${short(values[i])}" }
+                let found = ids.differs_at(values[i], there, "$path.$name")
+                if found != "" { return found }
+            }
+            for name in js.keys(got) {
+                let known = false
+                for i in 0..keys.len() { known = known || ids.text(keys[i]) == name }
+                if !known { return "$path.$name is not expected, actual ${short(js.get(got, name))}" }
+            }
+            ""
+        }
+        _ => if (want.is_number() && got.is_number() && want.as_f64() == got.as_f64()) || (!want.is_number() && want == got) { "" } else { other }
+    }
+}
+
+/// Whether two values can be the same, with nothing kept.
+pub fn Ids.fits(ids: Ids, want: std.json.Value, got: std.json.Value) -> bool {
+    let tried = Ids { known: ids.known.clone() }
+    tried.differs(want, got) == ""
+}
+
+/// A value without the fields that say nothing: null, false, and an empty text.
+pub fn lean(v: std.json.Value) -> std.json.Value {
+    match v {
+        .List(items) => {
+            let out: Vec<std.json.Value> = []
+            for i in 0..items.len() { out.push(lean(items[i])) }
+            js.items(out)
+        }
+        .Object { keys, values } => {
+            let out: Vec<(str, std.json.Value)> = []
+            for i in 0..keys.len() {
+                let empty = match values[i] {
+                    .Null => true
+                    .Bool(on) => !on
+                    .Str(text) => text == ""
+                    _ => false
+                }
+                if !empty { out.push((keys[i].clone(), lean(values[i]))) }
+            }
+            js.object(out)
+        }
+        _ => v.clone()
+    }
+}

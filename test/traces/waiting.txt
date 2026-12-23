@@ -1,0 +1,245 @@
+styles 7
+-1,-1,0,
+-1,-1,1,
+2,-1,0,
+-1,-1,2,
+8,-1,0,
+5,-1,0,
+3,-1,0,
+rows 42
+ devbox                     ●  « │  First                                        VS Code ↗   shop · main   «	1-7:1 28-29:2 31-32:3 33-34:4 36-41:1 81-88:3 89-90:3 93-104:3 107-108:3
+                                 │	33-34:4
+ Threads                         │	1-8:3 33-34:4
+▌  First                         │	0-1:5 33-34:4
+▌  shop · main                1m │	0-1:5 3-14:3 30-32:3 33-34:4
+                                 │                                 ⠋ Loading	33-34:4 67-76:3
+ ▾ Working 1                   ⠋ │	1-12:3 31-32:5 33-34:4
+ ⠋ Second                        │  ╭──────────────────────────────────────────────────────────────────────╮	1-2:5 3-9:1 33-34:4 36-108:5
+   shop · main                3h │  │ › Reply, @ for files, / for commands                                 │	3-14:3 30-32:3 33-34:4 36-37:5 38-39:5 40-74:3 107-108:5
+                                 │  ╰──────────────────────────────────────────────────────────────────────╯	33-34:4 36-108:5
+ Usage                     alt+s │  Claude Opus 5.6 · High · Full access · ? help	27-32:3 33-34:4 36-51:3 52-53:4 54-58:3 59-60:4 61-72:3 73-74:4 75-81:4
+ ○ Second                        │  ╭──────────────────────────────────────────────────────────────────────╮	1-2:5 3-9:1 33-34:4 36-108:5
+   Waiting for 2 agents      now │  │ › Reply, @ for files, / for commands                                 │	3-23:3 29-32:3 33-34:4 36-37:5 38-39:5 40-74:3 107-108:5
+   shop · main               now │  │ › Reply, @ for files, / for commands                                 │	3-14:3 29-32:3 33-34:4 36-37:5 38-39:5 40-74:3 107-108:5
+ ● Second                        │  ╭──────────────────────────────────────────────────────────────────────╮	1-2:2 3-9:1 33-34:4 36-108:5
+ ● Second, renamed               │  ╭──────────────────────────────────────────────────────────────────────╮	1-2:2 3-18:1 33-34:4 36-108:5
+                                 │  ╭──────────────────────────────────────────────────────────────────────╮	33-34:4 36-108:5
+ ▸ Working 1                   ⠋ │  │ › Reply, @ for files, / for commands                                 │	1-12:3 31-32:5 33-34:4 36-37:5 38-39:5 40-74:3 107-108:5
+ ● Second                        │	1-2:2 3-9:1 33-34:4
+   shop · main               now │	3-14:3 29-32:3 33-34:4
+                                 │  │ › Reply, @ for files, / for commands                                 │	33-34:4 36-37:5 38-39:5 40-74:3 107-108:5
+ ● Old news                      │	1-2:2 3-11:1 33-34:4
+   shop · main                1m │	3-14:3 30-32:3 33-34:4
+ ! Second                        │	1-2:6 3-9:1 33-34:4
+   shop · Needs approval      3h │	3-24:3 30-32:3 33-34:4
+ ▸ Working 1                   ⠋ │	1-12:3 31-32:5 33-34:4
+▌⠋ First                         │  ╭──────────────────────────────────────────────────────────────────────╮	0-2:5 3-8:1 33-34:4 36-108:5
+▌  shop · main                1m │  │ › Reply, @ for files, / for commands                                 │	0-1:5 3-14:3 30-32:3 33-34:4 36-37:5 38-39:5 40-74:3 107-108:5
+▌● First                         │  ╭──────────────────────────────────────────────────────────────────────╮	0-1:5 1-2:2 3-8:1 33-34:4 36-108:5
+▌  shop · main               now │  │ › Reply, @ for files, / for commands                                 │	0-1:5 3-14:3 29-32:3 33-34:4 36-37:5 38-39:5 40-74:3 107-108:5
+ devbox                     ●  « │  First                                                           main   «	1-7:1 28-29:2 31-32:3 33-34:4 36-41:1 100-104:3 107-108:3
+    · main                   now │	3-10:3 29-32:3 33-34:4
+ ● Unknown                       │	1-2:2 3-10:1 33-34:4
+    · main                    1m │	3-10:3 30-32:3 33-34:4
+▌   · main                    3h │	0-1:5 3-10:3 30-32:3 33-34:4
+ ? Second                        │	1-2:6 3-9:1 33-34:4
+   shop · Has a question      3h │	3-24:3 30-32:3 33-34:4
+   shop · Needs you          now │	3-19:3 29-32:3 33-34:4
+   Second                        │	33-34:4
+   shop · main                3h │	3-14:3 30-32:3 33-34:4
+ devbox                     ●  « │  Read the port from the environment           VS Code ↗   shop · main   «	1-7:1 28-29:2 31-32:3 33-34:4 36-70:1 81-88:3 89-90:3 93-104:3 107-108:3
+                                 │  Done.	33-34:4
+shapes 62
+["columns","rows","config","truecolor","now","told"]
+["servers","last","model","sidebar","sidebarColumns","aside","asideColumns","fold","popup","tips","mouseNotice","autoUpdate","editor","open","usage"]
+["id","name","base","token","expiresAt","ssh","route"]
+["type","config"]
+["providers","settings"]
+["instanceId","displayName","enabled","installed","slashCommands","skills","models"]
+["name","description"]
+["name","description","enabled"]
+["slug","name","isDefault","capabilities"]
+["optionDescriptors"]
+["id","label","type","options"]
+["id","label"]
+["id","label","isDefault"]
+["slug","name","capabilities"]
+[]
+["defaultRuntimeMode"]
+["kind","snapshot"]
+["projects","threads"]
+["id","title","workspaceRoot","archivedAt"]
+["id","projectId","title","status","branch","worktreePath","modelSelection","runtimeMode","interactionMode","lineage","pendingRuntimeRequest","createdAt","latestUserMessageAt","latestRunCompletedAt","lastVisitedAt","archivedAt","deletedAt","settledOverride","snoozedUntil","pinnedAt"]
+["instanceId","model"]
+["relationshipToParent"]
+["op","said","input","drew","rows","calls","out","cursor"]
+["type","commandId","threadId","visitedAt"]
+["op","said","input","drew","rows"]
+["status","latestRunCompletedAt","pendingBackgroundTasks"]
+["taskId","kind"]
+["op","said","input"]
+["status","pendingBackgroundTasks"]
+["op","said","input","out"]
+["title"]
+["op","said","input","replies"]
+["at","value"]
+["op","said","input","drew"]
+["pendingBackgroundTasks"]
+["status","latestRunCompletedAt","pendingBackgroundTasks","latestRunBackgroundWake"]
+["op","said","input","drew","rows","out"]
+["pendingRuntimeRequest"]
+["id","kind"]
+["status","latestRunCompletedAt","pendingBackgroundTasks","latestRunStopRequested"]
+["status"]
+["op","said","input","drew","rows","calls"]
+["kind","thread"]
+["id","projectId","title","status","branch","worktreePath","modelSelection","runtimeMode","interactionMode","lineage","pendingRuntimeRequest","createdAt","latestUserMessageAt","latestRunCompletedAt","lastVisitedAt","archivedAt","deletedAt","settledOverride","snoozedUntil","pinnedAt","activityRunStatus"]
+["relationshipToParent","parentThreadId"]
+["id","kind","createdAt"]
+["op","said","input","drew","out"]
+["creationSource","pendingRuntimeRequest"]
+["creationSource"]
+["kind","location","thread"]
+["status","activityRunStatus","latestRunRequestedAt"]
+["latestRunRequestedAt"]
+["relationshipToParent","parentThreadId","sideChat"]
+["taskId","kind","awaited","needsUserAction","needsUserActionAt"]
+["op","said","input","drew","rows","out","gets"]
+["kind","snapshotSequence","historyCursor","hasMoreHistory","projection"]
+["thread","runs","runtimeRequests","messages","visibleTurnItems","checkpoints","providerThreads"]
+["id","status","startedAt","completedAt"]
+["position","visibility","item"]
+["id","type","ordinal","runId","status","title","startedAt","completedAt","text"]
+["op","said","input","result"]
+["id","projectId","title","status","branch","worktreePath","modelSelection","runtimeMode","interactionMode","lineage","pendingRuntimeRequest","createdAt","latestUserMessageAt","latestRunCompletedAt","lastVisitedAt","archivedAt","deletedAt","settledOverride","snoozedUntil","pinnedAt","pendingBackgroundTasks"]
+values 33
+[0,[3,"env-1","devbox","http://127.0.0.1:3773","secret",1797126400000,"",""]]
+[4,"snapshot",[5,[0,[6,"claude","Claude",true,true,[0,[7,"review","Review the changes"]],[0,[8,"tidy","Tidy up",true]],[0,[9,"opus","Claude Opus 5.6",true,[10,[0,[11,"effort","Reasoning","select",[0,[12,"low","Low"],[13,"high","High",true]]]]]],[14,"haiku","Claude Haiku 5.5",[15]]]]],[16,"full-access"]]]
+[0,[19,"p1","shop","/home/dev/shop",null]]
+[21,"claude","opus"]
+[22,null]
+"2026-12-01T07:00:00.000Z"
+"2026-12-01T11:59:00.000Z"
+"2026-12-01T08:50:00.000Z"
+[20,"a","p1","First","completed","main",null,[-1,3],"full-access","default",[-1,4],null,[-1,5],[-1,6],[-1,7],[-1,6],null,null,null,null,null]
+"2026-12-01T08:40:00.000Z"
+[20,"b","p1","Second","running","main",null,[-1,3],"full-access","default",[-1,4],null,[-1,5],[-1,9],[-1,7],[-1,6],null,null,null,null,null]
+[0,[-1,1],[17,"snapshot",[18,[-1,2],[0,[-1,8],[-1,10]]]]]
+"orchestration.dispatchCommand"
+"2026-12-01T12:00:00.000Z"
+[0,[0,[-1,12],[24,"thread.visit","<<u1>>","a",[-1,13]]]]
+[0,[0,"terminal","\u001b]0;t3tui\u0007"],[0,"terminal","\u001b]0;First · t3tui\u0007"]]
+"2026-12-01T12:01:00.000Z"
+[27,"x","subagent"]
+[0,"b",[29,"running",[0]]]
+[2,[-1,0],"env-1",null,true,34,true,38,true,true,true,true,true,"",[0],""]
+[1,110,32,[-1,19],false,1796126400000,[-1,11]]
+[0,0,5,0,5,1,1,6,1,1,7,1,1,8,1,1,9,1,1,10,1,1,11,1,1,12,1,1,13,1,5,14,1,1,15,1,1,16,1,1,17,1,1,18,1,1,19,1,1,20,1,1,21,1,1,22,1,1,23,1,1,24,1,1,25,1,1,26,1,1,27,1,1,28,2,16,30,2,9]
+[0,[-1,17]]
+[38,null]
+"2026-12-01T07:00:30.000Z"
+"2026-12-01T08:40:30.000Z"
+"2026-12-01T11:59:30.000Z"
+[45,"subagent","b"]
+[46,"q","user_input",[-1,6]]
+"2026-12-01T11:55:00.000Z"
+[20,"a","p1","Read the port from the environment","completed","main",null,[-1,3],"full-access","default",[-1,4],null,[-1,5],[-1,9],[-1,7],[-1,6],null,null,null,null,null]
+[0,[58,"r1","completed","2026-12-01T11:54:00.000Z",[-1,29]]]
+[0,[0,"terminal","\u001b]0;Read the port from the environment · t3tui\u0007"]]
+trace 11 waiting-02 a waiting thread says so in the sidebar, stays with the working ones, and makes no sound
+10 [1,110,32,[2,[-1,0],"env-1",null,true,34,true,38,true,true,true,true,true,"",[0,"working"],""],false,1796126400000,[-1,11]]
+[23,"start","start",null,true,[0,0,5,0,5,1,1,6,1,1,7,1,1,8,1,1,9,1,1,10,1,1,11,1,1,12,1,1,13,1,5,14,1,1,15,1,1,16,1,1,17,1,1,18,1,1,19,1,1,20,1,1,21,1,1,22,1,1,23,1,1,24,1,1,25,1,1,26,1,1,27,5,6],[-1,14],[-1,15],[0,40,29]]
+[25,"patch","patch",[0,"b",[26,"completed",[-1,16],[0,[-1,17],[27,"y","subagent"]]]],true,[0,28,2,11]]
+[28,"time","advance 10000",10000]
+[25,"patch","patch",[-1,18],true,[0,28,1,7,29,1,13]]
+[25,"patch","patch",[0,"b",[26,"completed","2026-12-01T12:02:10.000Z",[0]]],true,[0,28,1,14]]
+[30,"time","advance 1000",1000,[0,[0,"terminal","\u0007"]]]
+[25,"patch","patch",[0,"b",[31,"Second, renamed"]],true,[0,28,1,15]]
+[28,"time","advance 10000",10000]
+[32,"flush","flush",null,[0,[33,0,[15]]]]
+[28,"end","end",null]
+trace 11 waiting-03 a run that ends and goes straight on makes no sound
+10 [-1,20]
+[23,"start","start",null,true,[-1,21],[-1,14],[-1,15],[0,40,29]]
+[34,"patch","patch",[0,"b",[26,"completed",[-1,16],[0]]],true]
+[28,"time","advance 500",500]
+[34,"patch","patch",[0,"b",[35,[-1,22]]],true]
+[28,"time","advance 10000",10000]
+[25,"patch","patch",[0,"b",[36,"completed","2026-12-01T12:03:10.500Z",[0],true]],true,[0,3,2,18,6,2,3,29,1,20]]
+[28,"time","advance 4000",4000]
+[30,"time","advance 1500",1500,[0,[0,"terminal","\u0007"]]]
+[32,"flush","flush",null,[0,[33,0,[15]]]]
+[28,"end","end",null]
+trace 15 waiting-04 sounds for what needs a person, once, and never for what they did themselves
+14 [1,110,32,[-1,19],false,1796126400000,[0,[-1,1],[17,"snapshot",[18,[-1,2],[0,[-1,8],[-1,10],[20,"c","p1","Old news","completed","main",null,[-1,3],"full-access","default",[-1,4],null,[-1,5],[-1,9],[-1,6],"2026-12-01T11:51:00.000Z",null,null,null,null,null]]]]]]
+[23,"start","start",null,true,[0,0,5,0,5,1,1,6,2,21,8,1,1,9,1,1,10,1,1,11,1,1,12,1,1,13,1,5,14,1,1,15,1,1,16,1,1,17,1,1,18,1,1,19,1,1,20,1,1,21,1,1,22,1,1,23,1,1,24,1,1,25,1,1,26,1,1,27,1,1,28,2,16,30,2,9],[-1,14],[-1,15],[0,40,29]]
+[28,"time","advance 10000",10000]
+[37,"patch","patch",[0,"b",[38,[39,"q1","command"]]],true,[0,9,2,23,29,1,20],[0,[0,"terminal","\u0007"]]]
+[25,"patch","patch",[0,"b",[-1,23]],true,[0,9,1,1,10,1,1,29,1,17]]
+[34,"patch","patch",[0,"b",[40,"completed","2026-12-01T12:01:10.000Z",[0],true]],true]
+[28,"time","advance 10000",10000]
+[25,"app","openThread(\"a\")",[0,"openThread","a"],true,[0,3,2,18,6,2,3,9,2,21,29,1,20]]
+[25,"patch","patch",[0,"a",[41,"running"]],true,[0,6,2,21,9,1,1,10,1,1,27,3,25]]
+[42,"patch","patch",[0,"a",[26,"completed","2026-12-01T12:01:20.000Z",[0]]],true,[0,28,2,28],[0,[0,[-1,12],[24,"thread.visit","<<u2>>","a","2026-12-01T12:00:20.000Z"]]]]
+[28,"time","advance 10000",10000]
+[25,"shell","shell",[0,[17,"snapshot",[18,[0],[0,[20,"a","p1","First","completed","main",null,[-1,3],"full-access","default",[-1,4],null,[-1,24],[-1,25],"2026-12-01T08:50:30.000Z",[-1,26],null,null,null,null,null],[20,"b","p1","Second","completed","main",null,[-1,3],"full-access","default",[-1,4],null,[-1,24],[-1,25],"2026-12-01T12:09:30.000Z",[-1,26],null,null,null,null,null],[20,"d","p1","Unknown","completed","main",null,[-1,3],"full-access","default",[-1,4],null,[-1,24],[-1,25],[-1,26],"2026-12-01T11:51:30.000Z",null,null,null,null,null]]]]],true,[0,0,1,30,4,1,31,6,2,32,9,1,3,10,1,34,27,1,1,28,1,16,29,1,20]]
+[30,"time","advance 10000",10000,[0,[0,"terminal","\u0007"]]]
+[32,"flush","flush",null,[0,[33,0,[15]],[33,1,[15]]]]
+[28,"end","end",null]
+trace 11 waiting-05 what an agent asks shows on the thread that started it, and each request sounds
+10 [-1,20]
+[23,"start","start",null,true,[-1,21],[-1,14],[-1,15],[0,40,29]]
+[34,"shell","shell",[0,[43,"thread.updated",[44,"k","p1","Child","running","main",null,[-1,3],"full-access","default",[-1,27],null,[-1,5],[-1,9],[-1,7],[-1,6],null,null,null,null,null,"running"]]],true]
+[37,"patch","patch",[0,"k",[38,[46,"q1","command",[-1,6]]]],true,[0,6,2,23,29,1,20],[0,[0,"terminal","\u0007"]]]
+[47,"patch","patch",[0,"k",[38,[46,"q2","command",[-1,6]]]],true,[0,[0,"terminal","\u0007"]]]
+[25,"patch","patch",[0,"k",[-1,23]],true,[0,6,1,1,7,1,1,29,1,17]]
+[34,"patch","patch",[0,"k",[48,"provider",[46,"q3","command",[-1,6]]]],true]
+[37,"patch","patch",[0,"k",[49,"web"]],true,[0,6,2,23,29,1,20],[0,[0,"terminal","\u0007"]]]
+[25,"shell","shell",[0,[50,"thread.updated","archive",[44,"k","p1","Child","running","main",null,[-1,3],"full-access","default",[-1,27],null,[-1,5],[-1,9],[-1,7],[-1,6],[-1,13],null,null,null,null,"running"]]],true,[0,6,1,1,7,1,1,29,1,17]]
+[32,"flush","flush",null,[0,[33,0,[15]]]]
+[28,"end","end",null]
+trace 7 waiting-06 an agent's question is its parent's to answer, until the parent has stopped
+6 [-1,20]
+[23,"start","start",null,true,[-1,21],[-1,14],[-1,15],[0,40,29]]
+[34,"shell","shell",[0,[43,"thread.updated",[44,"k","p1","Child","running","main",null,[-1,3],"full-access","default",[-1,27],[-1,28],[-1,5],[-1,9],[-1,7],[-1,6],null,null,null,null,null,"running"]]],true]
+[34,"patch","patch",[0,"b",[51,"completed",null,[-1,29]]],true]
+[37,"patch","patch",[0,"b",[52,[-1,13]]],true,[0,6,2,35,29,1,20],[0,[0,"terminal","\u0007"]]]
+[32,"flush","flush",null,[0,[33,0,[15]]]]
+[28,"end","end",null]
+trace 5 waiting-07 a side chat's questions show on its thread
+4 [-1,20]
+[23,"start","start",null,true,[-1,21],[-1,14],[-1,15],[0,40,29]]
+[37,"shell","shell",[0,[43,"thread.updated",[44,"s","p1","Child","running","main",null,[-1,3],"full-access","default",[53,"fork","b",true],[-1,28],[-1,5],[-1,9],[-1,7],[-1,6],null,null,null,null,null,"running"]]],true,[0,6,2,35,29,1,20],[0,[0,"terminal","\u0007"]]]
+[32,"flush","flush",null,[0,[33,0,[15]]]]
+[28,"end","end",null]
+trace 11 waiting-09 a sign-in sounds each time one is needed, and a monitor's thread once the monitor is over
+10 [-1,20]
+[23,"start","start",null,true,[-1,21],[-1,14],[-1,15],[0,40,29]]
+[37,"patch","patch",[0,"b",[26,"completed",[-1,16],[0,[54,"x","command",true,true,"2026-12-01T11:57:00.000Z"]]]],true,[0,3,1,35,4,1,37,6,2,3,29,1,20],[0,[0,"terminal","\u0007"]]]
+[47,"patch","patch",[0,"b",[35,[0,[54,"y","command",true,true,"2026-12-01T11:58:00.000Z"]]]],true,[0,[0,"terminal","\u0007"]]]
+[25,"patch","patch",[-1,18],true,[0,3,2,3,6,1,1,7,1,1,29,1,17]]
+[34,"patch","patch",[0,"b",[36,"completed","2026-12-01T12:03:00.000Z",[0,[27,"m","monitor"]],true]],true]
+[28,"time","advance 10000",10000]
+[25,"patch","patch",[0,"b",[35,[0]]],true,[0,3,2,18,6,2,3,29,1,20]]
+[30,"time","advance 10000",10000,[0,[0,"terminal","\u0007"]]]
+[32,"flush","flush",null,[0,[33,0,[15]]]]
+[28,"end","end",null]
+trace 18 waiting-10 the spinner of the Working section moves whatever its threads are doing, and an idle screen stays still
+5 [1,110,32,[-1,19],false,1796126400000,[0,[-1,1],[17,"snapshot",[18,[-1,2],[0,[-1,8],[20,"b","p1","Second","completed","main",null,[-1,3],"full-access","default",[-1,4],null,[-1,5],[-1,9],[-1,7],[-1,6],null,null,null,null,null]]]]]]
+[23,"start","start",null,true,[0,0,5,0,5,1,1,6,2,38,8,1,1,9,1,1,10,1,1,11,1,1,12,1,1,13,1,5,14,1,1,15,1,1,16,1,1,17,1,1,18,1,1,19,1,1,20,1,1,21,1,1,22,1,1,23,1,1,24,1,1,25,1,1,26,1,1,27,1,1,28,1,16,29,1,20,30,2,9],[-1,14],[-1,15],[0,40,29]]
+[55,"stream","stream",[0,[56,"snapshot",1,null,false,[57,[-1,30],[-1,31],[0],[0],[0,[59,0,"local",[60,"item-1","assistant_message",1,"r1","completed",null,[-1,29],[-1,29],"Done."]]],[0],[0]]]],true,[0,0,1,40,13,1,1,26,1,41],[-1,32],[0,[0,"thread.id","a"]]]
+[61,"app","animated()",[0,"animated"],false]
+[32,"flush","flush",null,[0,[33,0,[15]]]]
+[28,"end","end",null]
+5 [-1,20]
+[23,"start","start",null,true,[-1,21],[0,[0,[-1,12],[24,"thread.visit","<<u2>>","a",[-1,13]]]],[-1,15],[0,40,29]]
+[55,"stream","stream",[0,[56,"snapshot",1,null,false,[57,[-1,30],[-1,31],[0],[0],[0,[59,0,"local",[60,"item-2","assistant_message",2,"r1","completed",null,[-1,29],[-1,29],"Done."]]],[0],[0]]]],true,[0,0,1,40,13,1,1,26,1,41],[-1,32],[0,[0,"thread.id","a"]]]
+[61,"app","animated()",[0,"animated"],true]
+[32,"flush","flush",null,[0,[33,0,[15]]]]
+[28,"end","end",null]
+5 [1,110,32,[-1,19],false,1796126400000,[0,[-1,1],[17,"snapshot",[18,[-1,2],[0,[-1,8],[62,"b","p1","Second","completed","main",null,[-1,3],"full-access","default",[-1,4],null,[-1,5],[-1,9],[-1,7],[-1,6],null,null,null,null,null,[-1,22]]]]]]]
+[23,"start","start",null,true,[-1,21],[0,[0,[-1,12],[24,"thread.visit","<<u3>>","a",[-1,13]]]],[-1,15],[0,40,29]]
+[55,"stream","stream",[0,[56,"snapshot",1,null,false,[57,[-1,30],[-1,31],[0],[0],[0,[59,0,"local",[60,"item-3","assistant_message",3,"r1","completed",null,[-1,29],[-1,29],"Done."]]],[0],[0]]]],true,[0,0,1,40,13,1,1,26,1,41],[-1,32],[0,[0,"thread.id","a"]]]
+[61,"app","animated()",[0,"animated"],true]
+[32,"flush","flush",null,[0,[33,0,[15]]]]
+[28,"end","end",null]

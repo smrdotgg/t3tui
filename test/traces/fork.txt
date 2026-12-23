@@ -1,0 +1,396 @@
+styles 9
+-1,-1,0,
+-1,-1,2,
+-1,-1,1,
+5,-1,0,
+8,-1,0,
+5,-1,1,
+1,-1,0,
+-1,-1,17,
+-1,-1,16,
+rows 92
+  » Read the port                                            VS Code ↗   shop · main   «	2-3:1 4-17:2 61-68:1 69-70:1 73-84:1 87-88:1
+	
+                                        ⠋ Loading	40-49:1
+  ╭────────────────────────────────────────────────────────────────────────────────────╮	2-88:3
+  │ › Reply, @ for files, / for commands                                               │	2-3:3 4-5:3 6-40:1 87-88:3
+  ╰────────────────────────────────────────────────────────────────────────────────────╯	2-88:3
+  Claude Opus 5.6 · High · Full access · ? help	2-17:1 18-19:4 20-24:1 25-26:4 27-38:1 39-40:4 41-47:4
+  » Read the port from the environment                       VS Code ↗   shop · main   «	2-3:1 4-38:2 61-68:1 69-70:1 73-84:1 87-88:1
+  ┃ Read the port	2-4:5
+    copy  quote  reuse  fork	4-8:4 10-15:4 17-22:4 24-28:4
+  It reads PORT now.	
+  ┃ Add a test	2-4:5
+  ┃  shot.png	2-4:5
+  ┃ + log.txt	2-4:5 4-13:1
+  Looking at the tests.	
+  There is one now.	
+  ┃  s╭───────────────────────────────────────────╮	2-4:5 6-51:3
+  ┃ + │  Copy message                             │	2-4:5 4-6:1 6-7:3 50-51:3
+    co│  Quote in your message                    │	4-6:4 6-7:3 50-51:3
+      │  Use again in your message                │	6-7:3 50-51:3
+  Look│  Fork from here, with this as your draft  │	6-7:3 50-51:3
+      ╰───────────────────────────────────────────╯	6-51:3
+  │ › Something else                                                                   │	2-3:3 4-5:3 87-88:3
+  Forking the thread.	
+  » Untitled                                                                           «	2-3:1 4-12:2 87-88:1
+  │    shot.png 1 KB  ×   log.txt 1 KB  ×                                              │	2-3:3 6-16:3 16-24:1 25-34:3 34-42:1 87-88:3
+  │ › Add a test                                                                       │	2-3:3 4-5:3 87-88:3
+  No model · ? help	2-10:1 11-12:4 13-19:4
+  The server no longer has shot.png, log.txt. Attach them again.	2-64:6
+    ╭───────────────────────────────────╮	4-41:3
+  Th│  Copy message                     │	4-5:3 40-41:3
+    │  Quote in your message            │	4-5:3 40-41:3
+  ╭─│  Fork the thread after this turn  │──────────────────────────────────────────────╮	2-5:3 40-88:3
+  │ ╰───────────────────────────────────╯                                              │	2-3:3 4-41:3 87-88:3
+  Claude Opus 5.6 · High · Supervised · ? help	2-17:1 18-19:4 20-24:1 25-26:4 27-37:1 38-39:4 40-46:4
+  ┃ From the start	2-4:5
+  Done.	
+    co╭───────────────────────────────────────────╮	4-6:4 6-51:3
+      │  Copy message                             │	6-7:3 50-51:3
+  Done│  Quote in your message                    │	6-7:3 50-51:3
+  ╭───│  Fork from here, with this as your draft  │────────────────────────────────────╮	2-7:3 50-88:3
+  │ › ╰───────────────────────────────────────────╯                                    │	2-3:3 4-5:3 6-51:3 87-88:3
+  » New thread                                                      VS Code ↗   shop   «	2-3:1 4-14:2 68-75:1 76-77:1 80-84:1 87-88:1
+  Project    shop  ~/shop   ctrl+n	2-9:1 19-25:1 28-34:4
+  Workspace  New worktree   alt+w	2-11:1 28-33:4
+  │ › From the start                                                                   │	2-3:3 4-5:3 87-88:3
+  │   Unsent                                                                           │	2-3:3 87-88:3
+  Nothing came before that message, so this is a new thread.	
+  ┃ One	2-4:5
+  Yes.	
+  ┃ Two	2-4:5
+  Hm.	
+  ┃ And blue	2-4:5
+  ⠋ Working 6m	2-3:3 3-14:1
+  │ › Steer the agent, or press tab to queue                                           │	2-3:3 4-5:3 6-44:1 87-88:3
+  ⠋ Wo│  Quote in your message                    │	2-3:3 3-6:1 6-7:3 50-51:3
+  │ › Two                                                                              │	2-3:3 4-5:3 87-88:3
+  │                                                                                    │	2-3:3 87-88:3
+  │   And blue                                                                         │	2-3:3 87-88:3
+  The agent was at work when you sent that. The fork is from before that turn, with all…	
+  ─── Forked from here ────────────────────────────────────────────────────────────────	2-5:4 5-23:1 23-87:4
+  ╭───│  Quote in your message                    │────────────────────────────────────╮	2-7:3 50-88:3
+  │ › │  Use again in your message                │                                    │	2-3:3 4-5:3 6-7:3 50-51:3 87-88:3
+  ╰───│  Fork from here, with this as your draft  │────────────────────────────────────╯	2-7:3 50-88:3
+  Clau╰───────────────────────────────────────────╯	2-6:1 6-51:3
+  ╭──────────────────────────────────────────────────────────────────────────────────╮	2-86:4
+  │ /fork         Fork this thread from a message                                    │	2-3:4 3-18:7 18-49:8 49-85:7 85-86:4
+  ╰──────────────────────────────────────────────────────────────────────────────────╯	2-86:4
+  │ › /fork                                                                            │	2-3:3 4-5:3 87-88:3
+       ╭ Fork from a message ─────────────────────────────────────────────────────╮	7-8:3 8-29:2 29-83:3
+       │  Search messages                                                         │	7-8:3 10-25:1 82-83:3
+       │                                                                          │	7-8:3 82-83:3
+       │  There is one now.                                             Agent 5m  │	7-8:3 8-72:7 72-80:8 80-82:7 82-83:3
+       │  Add a test                                                      You 5m  │	7-8:3 74-80:1 82-83:3
+       │  It reads PORT now.                                            Agent 5m  │	7-8:3 72-80:1 82-83:3
+       │  Read the port                                                   You 5m  │	7-8:3 74-80:1 82-83:3
+       ╰──────────────────────────────────────────────────────────────────────────╯	7-83:3
+       │  port now                                                                │	7-8:3 82-83:3
+       │  It reads PORT now.                                            Agent 5m  │	7-8:3 8-72:7 72-80:8 80-82:7 82-83:3
+  ┃	2-4:5
+  ┃ ## The **port** is `3000`	2-4:5
+  ┃ more	2-4:5
+  ┃ > quoted	2-4:5
+  ┃ yes	2-4:5
+  ┃ ---	2-4:5
+  ┃ 1. one	2-4:5
+  ┃ -5 degrees	2-4:5
+    fork	4-8:4
+  ┃ Another thread	2-18:1
+  ┃ From elsewhere	2-4:1
+  Working	
+  There is no message to fork from yet.	
+shapes 67
+["columns","rows","config","truecolor","now","told"]
+["servers","last","model","sidebar","sidebarColumns","aside","asideColumns","fold","popup","tips","mouseNotice","autoUpdate","editor","open","usage"]
+["id","name","base","token","expiresAt","ssh","route"]
+["type","config"]
+["providers","settings"]
+["instanceId","displayName","enabled","installed","slashCommands","skills","models"]
+["name","description"]
+["name","description","enabled"]
+["slug","name","isDefault","capabilities"]
+["optionDescriptors"]
+["id","label","type","options"]
+["id","label"]
+["id","label","isDefault"]
+["slug","name","capabilities"]
+[]
+["defaultRuntimeMode"]
+["kind","snapshot"]
+["projects","threads"]
+["id","title","workspaceRoot","archivedAt"]
+["id","projectId","title","status","branch","worktreePath","modelSelection","runtimeMode","interactionMode","lineage","pendingRuntimeRequest","createdAt","latestUserMessageAt","latestRunCompletedAt","lastVisitedAt","archivedAt","deletedAt","settledOverride","snoozedUntil","pinnedAt"]
+["instanceId","model"]
+["relationshipToParent"]
+["op","said","input","drew","rows","calls","out","cursor"]
+["type","commandId","threadId","visitedAt"]
+["op","said","input","drew","unseen","calls","out"]
+["kind","snapshotSequence","historyCursor","hasMoreHistory","projection"]
+["thread","runs","runtimeRequests","messages","visibleTurnItems","checkpoints","providerThreads"]
+["id","status","startedAt","completedAt"]
+["position","visibility","item"]
+["id","type","ordinal","runId","status","title","startedAt","completedAt","text","createdBy"]
+["id","type","ordinal","runId","status","title","startedAt","completedAt","text"]
+["id","type","ordinal","runId","status","title","startedAt","completedAt","text","createdBy","attachments"]
+["type","id","name","mimeType"]
+["resource"]
+["_tag","attachmentId"]
+["op","said","input","rows"]
+["op","said","input"]
+["op","said","input","drew","rows","cursor"]
+["op","said","input","drew","rows","calls","cursor"]
+["type","commandId","createdBy","creationSource","sourceThreadId","targetThreadId","sourcePoint","title"]
+["type","runId"]
+["op","said","input","drew","rows","calls","out","replies","cursor"]
+["at","value"]
+["relativeUrl"]
+["kind","image"]
+["kind","numbers"]
+["kind"]
+["op","said","input","replies"]
+["op","said","input","gets"]
+["op","said","input","gets","result"]
+["op","said","input","result"]
+["name","mime","image","bytes","swatches"]
+["name","mime","image","bytes"]
+["op","said","input","drew","rows","calls","out"]
+["op","said","input","drew","rows","calls","out","replies"]
+["op","said","input","drew","rows"]
+["$map"]
+["op","said","input","drew","rows","out","replies","cursor"]
+["op","said","input","drew","rows","out"]
+["id","type","ordinal","runId","status","title","startedAt","completedAt","text","createdBy","threadId"]
+["id","type","ordinal","runId","status","title","startedAt","completedAt","text","threadId"]
+["id","type","ordinal","runId","status","title","startedAt","completedAt","threadId"]
+["label","detail","end","current"]
+["type","id","name"]
+["id","type","status","runId","ordinal","local","raw","rev"]
+["short","label","key"]
+["op","said","input","drew","rows","gets"]
+values 56
+[2,[0,[3,"env-1","devbox","http://127.0.0.1:3773","secret",1797126400000,"",""]],"env-1",null,false,34,false,38,true,true,true,true,true,"",[0],""]
+[4,"snapshot",[5,[0,[6,"claude","Claude",true,true,[0,[7,"review","Review the changes"]],[0,[8,"tidy","Tidy up",true]],[0,[9,"opus","Claude Opus 5.6",true,[10,[0,[11,"effort","Reasoning","select",[0,[12,"low","Low"],[13,"high","High",true]]]]]],[14,"haiku","Claude Haiku 5.5",[15]]]]],[16,"full-access"]]]
+[0,[19,"p1","shop","/home/dev/shop",null]]
+[21,"claude","opus"]
+[22,null]
+"2026-12-01T07:00:00.000Z"
+"2026-12-01T08:40:00.000Z"
+"2026-12-01T08:50:00.000Z"
+"2026-12-01T11:59:00.000Z"
+[1,90,34,[-1,0],false,1796126400000,[0,[-1,1],[17,"snapshot",[18,[-1,2],[0,[20,"t1","p1","Read the port","completed","main",null,[-1,3],"full-access","default",[-1,4],null,[-1,5],[-1,6],[-1,7],[-1,8],null,null,null,null,null]]]]]]
+[0,0,2,0,2,1,1,3,1,1,4,1,1,5,1,1,6,1,1,7,1,1,8,1,1,9,1,1,10,1,1,11,1,1,12,1,1,13,2,1,15,1,1,16,1,1,17,1,1,18,1,1,19,1,1,20,1,1,21,1,1,22,1,1,23,1,1,24,1,1,25,1,1,26,1,1,27,1,1,28,1,1,29,1,1,30,4,3]
+"orchestration.dispatchCommand"
+"2026-12-01T12:00:00.000Z"
+[0,[0,[-1,11],[24,"thread.visit","<<u1>>","t1",[-1,12]]]]
+[0,[0,"terminal","\u001b]0;t3tui\u0007"],[0,"terminal","\u001b]0;Read the port · t3tui\u0007"]]
+[20,"t1","p1","Read the port from the environment","completed","main",null,[-1,3],"full-access","default",[-1,4],null,[-1,5],[-1,6],[-1,7],[-1,8],null,null,null,null,null]
+"2026-12-01T11:54:00.000Z"
+"2026-12-01T11:55:00.000Z"
+[28,"r1","completed",[-1,16],[-1,17]]
+[0,[-1,18],[28,"r2","completed",[-1,16],[-1,17]]]
+[0,[33,"image","a1","shot.png","image/png"],[33,"file","a2","log.txt","text/plain"]]
+[0,"assets.createUrl",[34,[35,"attachment","a1"]]]
+[0,[-1,21]]
+[0,[0,"terminal","\u001b]0;Read the port from the environment · t3tui\u0007"]]
+[0,0,1,7,14,1,1,16,2,8,19,1,10,21,3,11,24,1,9,26,1,14,28,1,15]
+"input \"\\u001b[<2;6;22M\""
+[0,[0,"mouse","press","right",5,21,0]]
+"input \"\\u001b[<0;11;27M\""
+[0,[0,"mouse","press","left",10,26,0]]
+[0,22,2,12,24,1,9,25,1,1,26,1,14,27,1,1,33,1,23]
+[41,"run","r1"]
+"Read the port from the environment fork"
+[0,[-1,11],[40,"thread.fork","<<u2>>","user","web","t1","<<u3>>",[-1,30],[-1,31]]]
+[0,[-1,32],[-1,21],[0,"assets.createUrl",[34,[35,"attachment","a2"]]]]
+[0,[0,[-1,11],[24,"thread.visit","<<u4>>","<<u3>>",[-1,12]]]]
+[0,[0,"terminal","\u001b]0;Untitled · t3tui\u0007"]]
+[44,"/api/assets/x/y"]
+[43,3,[-1,36]]
+[43,4,[-1,36]]
+"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+[45,"fetch",[-1,39]]
+"session.sent(\"thread.fork\")"
+[0,[0,[-1,11],[24,"thread.visit","<<u5>>","t1",[-1,12]]]]
+[45,"fetch",null]
+[20,"t1","p1","Read the port","completed","main","/w/t1",[-1,3],"approval-required","default",[-1,4],null,[-1,5],[-1,6],[-1,7],[-1,8],null,null,null,null,null]
+[0,[-1,18]]
+"input \"\\u001b[<2;6;26M\""
+[0,[0,"mouse","press","right",5,25,0]]
+"input \"\\u001b[<0;11;31M\""
+[0,[0,"mouse","press","left",10,30,0]]
+[0,[-1,32]]
+[0,[43,0,[15]],[43,1,[15]],[43,2,[15]],[47,"time"]]
+[30,"item-39","user_message",39,"r1","completed",null,[-1,17],[-1,17],"From elsewhere","agent"]
+[31,"item-40","assistant_message",40,"r1","completed",null,[-1,17],[-1,17],"Working"]
+[66,"copy","Copy message",""]
+[66,"quote","Quote in your message",""]
+trace 23 fork-01 a fork from one's own message leaves it out, and has it with its files as the draft
+22 [-1,9]
+[23,"start","start",null,true,[-1,10],[-1,13],[-1,14],[0,6,31]]
+[25,"stream","stream",[0,[26,"snapshot",1,null,false,[27,[-1,15],[-1,19],[0],[0],[0,[29,0,"local",[30,"item-1","user_message",1,"r1","completed",null,[-1,17],[-1,17],"Read the port","user"]],[29,1,"local",[31,"item-2","assistant_message",2,"r1","completed",null,[-1,17],[-1,17],"It reads PORT now."]],[29,2,"local",[32,"item-3","user_message",3,"r2","completed",null,[-1,17],[-1,17],"Add a test","user",[-1,20]]],[29,3,"local",[31,"item-4","assistant_message",4,"r2","completed",null,[-1,17],[-1,17],"Looking at the tests."]],[29,4,"local",[31,"item-5","assistant_message",5,"r2","completed",null,[-1,17],[-1,17],"There is one now."]]],[0],[0]]]],true,true,[-1,22],[-1,23]]
+[36,"nothing","session.images = {\"type\":\"Buffer\",\"data\":[137,80,78,71,13,10,26,10,0,0,0,1...",null,[-1,24]]
+[37,"app","setText(\"Something else\")",[0,"setText","Something else"]]
+[38,"keys",[-1,25],[-1,26],true,[0,22,6,16,31,1,22],[0]]
+[37,"keys","input \"\\u001b[<2;6;22m\"",[0,[0,"mouse","release","right",5,21,0]]]
+[39,"keys",[-1,27],[-1,28],true,[-1,29],[-1,33],[0,20,31]]
+[37,"keys","input \"\\u001b[<0;11;27m\"",[0,[0,"mouse","release","left",10,26,0]]]
+[42,"tick","tick 0",0,true,[0,0,1,24,14,1,2,16,1,1,17,1,1,19,1,1,21,1,1,22,1,1,23,1,1,24,1,1,26,1,1,28,1,1,29,1,3,30,2,25,33,1,27],[-1,34],[-1,35],[0,[43,0,[15]],[43,1,[15]],[43,2,[15]],[-1,37],[-1,38],[-1,40],[-1,40],[43,5,[15]],[46,"swatches",[0]],[47,"time"]],[0,16,31]]
+[48,"tick","tick 0",0,[0,[47,"time"]]]
+[48,"tick","tick 0",0,[0,[47,"time"]]]
+[48,"tick","tick 0",0,[0,[47,"time"]]]
+[48,"tick","tick 0",0,[0,[47,"time"]]]
+[48,"tick","tick 0",0,[0,[47,"time"]]]
+[49,"nothing",[-1,41],null,[0,[0,"thread.id","<<u3>>"]]]
+[50,"app","text()",[0,"text"],[0,[0,"editor.value","Add a test"]],"Add a test"]
+[51,"app","files()",[0,"files"],[0,[52,"shot.png","image/png",true,[-1,39],[0]],[53,"log.txt","text/plain",false,[-1,39]]]]
+[37,"nothing","session.sent(\"message.dispatch\")",null]
+[23,"app","openThread(\"t1\")",[0,"openThread","t1"],true,[0,0,1,7,14,1,1,16,2,8,19,1,10,21,3,11,24,1,9,26,1,14,28,1,15,29,1,1,30,1,3,31,1,22,33,1,6],[-1,42],[-1,23],[0,20,31]]
+[51,"app","text()",[0,"text"],"Something else"]
+[48,"flush","flush",null,[0,[43,6,[15]]]]
+[37,"end","end",null]
+trace 17 fork-02 a fork goes on without a file that is gone, and says so
+16 [-1,9]
+[23,"start","start",null,true,[-1,10],[-1,13],[-1,14],[0,6,31]]
+[54,"stream","stream",[0,[26,"snapshot",1,null,false,[27,[-1,15],[-1,19],[0],[0],[0,[29,0,"local",[30,"item-6","user_message",6,"r1","completed",null,[-1,17],[-1,17],"Read the port","user"]],[29,1,"local",[31,"item-7","assistant_message",7,"r1","completed",null,[-1,17],[-1,17],"It reads PORT now."]],[29,2,"local",[32,"item-8","user_message",8,"r2","completed",null,[-1,17],[-1,17],"Add a test","user",[-1,20]]],[29,3,"local",[31,"item-9","assistant_message",9,"r2","completed",null,[-1,17],[-1,17],"Looking at the tests."]],[29,4,"local",[31,"item-10","assistant_message",10,"r2","completed",null,[-1,17],[-1,17],"There is one now."]]],[0],[0]]]],true,[-1,24],[-1,22],[-1,23]]
+[38,"keys",[-1,25],[-1,26],true,[0,22,6,16],[0]]
+[37,"keys","input \"\\u001b[<2;6;22m\"",[0,[0,"mouse","release","right",5,21,0]]]
+[39,"keys",[-1,27],[-1,28],true,[-1,29],[-1,33],[0,6,31]]
+[37,"keys","input \"\\u001b[<0;11;27m\"",[0,[0,"mouse","release","left",10,26,0]]]
+[42,"tick","tick 0",0,true,[0,0,1,24,14,1,2,16,1,1,17,1,1,19,1,1,21,1,1,22,1,1,23,1,1,24,1,1,26,1,1,28,1,1,31,1,26,33,1,28],[-1,34],[-1,35],[0,[43,0,[15]],[43,1,[15]],[43,2,[15]],[-1,37],[-1,38],[-1,43],[-1,43],[43,5,[15]],[47,"time"]],[0,16,31]]
+[48,"tick","tick 0",0,[0,[47,"time"]]]
+[48,"tick","tick 0",0,[0,[47,"time"]]]
+[48,"tick","tick 0",0,[0,[47,"time"]]]
+[48,"tick","tick 0",0,[0,[47,"time"]]]
+[48,"tick","tick 0",0,[0,[47,"time"]]]
+[51,"app","text()",[0,"text"],"Add a test"]
+[51,"app","files()",[0,"files"],[0]]
+[37,"flush","flush",null]
+[37,"end","end",null]
+trace 17 fork-03 a fork from a reply keeps its whole turn, and says when more came after it
+16 [-1,9]
+[23,"start","start",null,true,[-1,10],[-1,13],[-1,14],[0,6,31]]
+[54,"stream","stream",[0,[26,"snapshot",1,null,false,[27,[-1,15],[-1,19],[0],[0],[0,[29,0,"local",[30,"item-11","user_message",11,"r1","completed",null,[-1,17],[-1,17],"Read the port","user"]],[29,1,"local",[31,"item-12","assistant_message",12,"r1","completed",null,[-1,17],[-1,17],"It reads PORT now."]],[29,2,"local",[32,"item-13","user_message",13,"r2","completed",null,[-1,17],[-1,17],"Add a test","user",[-1,20]]],[29,3,"local",[31,"item-14","assistant_message",14,"r2","completed",null,[-1,17],[-1,17],"Looking at the tests."]],[29,4,"local",[31,"item-15","assistant_message",15,"r2","completed",null,[-1,17],[-1,17],"There is one now."]]],[0],[0]]]],true,[-1,24],[-1,22],[-1,23]]
+[38,"keys","input \"\\u001b[<2;4;27M\"",[0,[0,"mouse","press","right",3,26,0]],true,[0,27,5,29],[0]]
+[37,"keys","input \"\\u001b[<2;4;27m\"",[0,[0,"mouse","release","right",3,26,0]]]
+[39,"keys","input \"\\u001b[<0;9;31M\"",[0,[0,"mouse","press","left",8,30,0]],true,[0,27,1,1,28,1,15,29,1,1,30,2,3,33,1,23],[0,[0,[-1,11],[40,"thread.fork","<<u2>>","user","web","t1","<<u3>>",[41,"run","r2"],[-1,31]]]],[0,6,31]]
+[37,"keys","input \"\\u001b[<0;9;31m\"",[0,[0,"mouse","release","left",8,30,0]]]
+[55,"tick","tick 0",0,true,[0,0,1,24,14,1,2,16,1,1,17,1,1,19,1,1,21,1,1,22,1,1,23,1,1,24,1,1,26,1,1,28,1,1,33,1,27],[-1,34],[-1,35],[0,[43,0,[15]],[43,1,[15]],[43,2,[15]],[43,3,[15]],[47,"time"]]]
+[48,"tick","tick 0",0,[0,[47,"time"]]]
+[48,"tick","tick 0",0,[0,[47,"time"]]]
+[48,"tick","tick 0",0,[0,[47,"time"]]]
+[48,"tick","tick 0",0,[0,[47,"time"]]]
+[48,"tick","tick 0",0,[0,[47,"time"]]]
+[37,"nothing",[-1,41],null]
+[51,"app","text()",[0,"text"],""]
+[37,"flush","flush",null]
+[37,"end","end",null]
+trace 18 fork-04 the first message starts a new thread like the one it was in
+17 [1,90,34,[-1,0],false,1796126400000,[0,[-1,1],[17,"snapshot",[18,[-1,2],[0,[-1,44]]]]]]
+[23,"start","start",null,true,[0,0,2,0,2,1,1,3,1,1,4,1,1,5,1,1,6,1,1,7,1,1,8,1,1,9,1,1,10,1,1,11,1,1,12,1,1,13,2,1,15,1,1,16,1,1,17,1,1,18,1,1,19,1,1,20,1,1,21,1,1,22,1,1,23,1,1,24,1,1,25,1,1,26,1,1,27,1,1,28,1,1,29,1,1,30,3,3,33,1,34],[-1,13],[-1,14],[0,6,31]]
+[56,"stream","stream",[0,[26,"snapshot",1,null,false,[27,[-1,44],[-1,45],[0],[0],[0,[29,0,"local",[30,"item-16","user_message",16,"r1","completed",null,[-1,17],[-1,17],"From the start","user"]],[29,1,"local",[31,"item-17","assistant_message",17,"r1","completed",null,[-1,17],[-1,17],"Done."]]],[0],[0]]]],true,[0,14,1,1,25,1,35,26,1,9,28,1,36]]
+[51,"app","drafts.set(\"\",\"Unsent\")",[0,"drafts.set","","Unsent"],[57,[0,[0,"","Unsent"]]]]
+[38,"keys",[-1,46],[-1,47],true,[0,26,3,37,29,1,19,30,2,40],[0]]
+[37,"keys","input \"\\u001b[<2;6;26m\"",[0,[0,"mouse","release","right",5,25,0]]]
+[38,"keys",[-1,48],[-1,49],true,[0,26,1,9,27,1,1,28,1,36,29,1,1,30,2,3,33,1,23],[0,6,31]]
+[37,"keys","input \"\\u001b[<0;11;31m\"",[0,[0,"mouse","release","left",10,30,0]]]
+[58,"tick","tick 0",0,true,[0,0,1,42,24,2,43,26,1,1,28,1,1,29,1,3,30,2,45,33,1,47],[0,[0,"terminal","\u001b]0;New thread · t3tui\u0007"]],[0,[43,0,[15]],[47,"time"]],[0,12,31]]
+[48,"tick","tick 0",0,[0,[47,"time"]]]
+[48,"tick","tick 0",0,[0,[47,"time"]]]
+[48,"tick","tick 0",0,[0,[47,"time"]]]
+[48,"tick","tick 0",0,[0,[47,"time"]]]
+[48,"tick","tick 0",0,[0,[47,"time"]]]
+[49,"nothing",[-1,41],null,[0,[0,"thread",null]]]
+[51,"app","text()",[0,"text"],"From the start\nUnsent"]
+[37,"flush","flush",null]
+[37,"end","end",null]
+trace 17 fork-05 what was sent while the agent worked takes along what its turn began with
+16 [-1,9]
+[23,"start","start",null,true,[-1,10],[-1,13],[-1,14],[0,6,31]]
+[59,"stream","stream",[0,[26,"snapshot",1,null,false,[27,[-1,15],[0,[-1,18],[28,"r2","running",[-1,16],[-1,17]]],[0],[0],[0,[29,0,"local",[30,"item-18","user_message",18,"r1","completed",null,[-1,17],[-1,17],"One","user"]],[29,1,"local",[31,"item-19","assistant_message",19,"r1","completed",null,[-1,17],[-1,17],"Yes."]],[29,2,"local",[30,"item-20","user_message",20,"r2","completed",null,[-1,17],[-1,17],"Two","user"]],[29,3,"local",[31,"item-21","assistant_message",21,"r2","completed",null,[-1,17],[-1,17],"Hm."]],[29,4,"local",[30,"item-22","user_message",22,"r2","completed",null,[-1,17],[-1,17],"And blue","user"]]],[0],[0]]]],true,[0,0,1,7,14,1,1,15,1,48,16,1,9,18,1,49,20,1,50,21,1,9,23,1,51,25,1,52,26,1,9,28,1,53,31,1,54],[-1,23]]
+[38,"keys",[-1,46],[-1,47],true,[0,26,2,37,28,1,55,29,1,19,30,2,40],[0]]
+[37,"keys","input \"\\u001b[<2;6;26m\"",[0,[0,"mouse","release","right",5,25,0]]]
+[39,"keys",[-1,48],[-1,49],true,[0,26,1,9,27,1,1,28,1,53,29,1,1,30,1,3,31,1,54,33,1,23],[-1,50],[0,6,31]]
+[37,"keys","input \"\\u001b[<0;11;31m\"",[0,[0,"mouse","release","left",10,30,0]]]
+[42,"tick","tick 0",0,true,[0,0,1,24,13,1,2,15,1,1,16,1,1,18,1,1,20,1,1,21,1,1,23,1,1,25,1,1,26,1,1,28,1,3,29,3,56,33,1,59],[-1,34],[-1,35],[-1,51],[0,14,31]]
+[48,"tick","tick 0",0,[0,[47,"time"]]]
+[48,"tick","tick 0",0,[0,[47,"time"]]]
+[48,"tick","tick 0",0,[0,[47,"time"]]]
+[48,"tick","tick 0",0,[0,[47,"time"]]]
+[48,"tick","tick 0",0,[0,[47,"time"]]]
+[37,"nothing",[-1,41],null]
+[51,"app","text()",[0,"text"],"Two\n\nAnd blue"]
+[37,"flush","flush",null]
+[37,"end","end",null]
+trace 16 fork-06 what a fork shows of another thread is forked from that one
+15 [-1,9]
+[23,"start","start",null,true,[-1,10],[-1,13],[-1,14],[0,6,31]]
+[59,"stream","stream",[0,[26,"snapshot",1,null,false,[27,[-1,15],[0,[28,"r9","completed",[-1,16],[-1,17]]],[0],[0],[0,[29,0,"inherited",[60,"item-23","user_message",23,"r1","completed",null,[-1,17],[-1,17],"One","user","t0"]],[29,1,"inherited",[61,"item-24","assistant_message",24,"r1","completed",null,[-1,17],[-1,17],"Yes.","t0"]],[29,2,"synthetic",[62,"item-25","fork",25,null,"completed",null,[-1,17],[-1,17],"t1"]],[29,3,"local",[60,"item-26","user_message",26,"r9","completed",null,[-1,17],[-1,17],"Two","user","t1"]]],[0],[0]]]],true,[0,0,1,7,14,1,1,20,1,48,21,1,9,23,1,49,25,1,60,27,1,50,28,1,9],[-1,23]]
+[38,"keys","input \"\\u001b[<2;6;28M\"",[0,[0,"mouse","press","right",5,27,0]],true,[0,28,2,37,30,4,61],[0]]
+[37,"keys","input \"\\u001b[<2;6;28m\"",[0,[0,"mouse","release","right",5,27,0]]]
+[39,"keys","input \"\\u001b[<0;11;33M\"",[0,[0,"mouse","press","left",10,32,0]],true,[0,28,1,9,29,1,1,30,3,3,33,1,23],[0,[0,[-1,11],[40,"thread.fork","<<u2>>","user","web","t0","<<u3>>",[-1,30],[-1,31]]]],[0,6,31]]
+[37,"keys","input \"\\u001b[<0;11;33m\"",[0,[0,"mouse","release","left",10,32,0]]]
+[42,"tick","tick 0",0,true,[0,0,1,24,14,1,2,20,1,1,21,1,1,23,1,1,25,1,1,27,1,1,28,1,1,31,1,56,33,1,27],[-1,34],[-1,35],[-1,51],[0,9,31]]
+[48,"tick","tick 0",0,[0,[47,"time"]]]
+[48,"tick","tick 0",0,[0,[47,"time"]]]
+[48,"tick","tick 0",0,[0,[47,"time"]]]
+[48,"tick","tick 0",0,[0,[47,"time"]]]
+[48,"tick","tick 0",0,[0,[47,"time"]]]
+[37,"nothing",[-1,41],null]
+[37,"flush","flush",null]
+[37,"end","end",null]
+trace 18 fork-07 /fork lists the messages, the latest first, and forks from the one chosen
+17 [-1,9]
+[23,"start","start",null,true,[-1,10],[-1,13],[-1,14],[0,6,31]]
+[54,"stream","stream",[0,[26,"snapshot",1,null,false,[27,[-1,15],[-1,19],[0],[0],[0,[29,0,"local",[30,"item-27","user_message",27,"r1","completed",null,[-1,17],[-1,17],"Read the port","user"]],[29,1,"local",[31,"item-28","assistant_message",28,"r1","completed",null,[-1,17],[-1,17],"It reads PORT now."]],[29,2,"local",[32,"item-29","user_message",29,"r2","completed",null,[-1,17],[-1,17],"Add a test","user",[-1,20]]],[29,3,"local",[31,"item-30","assistant_message",30,"r2","completed",null,[-1,17],[-1,17],"Looking at the tests."]],[29,4,"local",[31,"item-31","assistant_message",31,"r2","completed",null,[-1,17],[-1,17],"There is one now."]]],[0],[0]]]],true,[-1,24],[-1,22],[-1,23]]
+[38,"keys","type \"/fork\"",[0,[0,"char","/",0,1],[0,"char","f",0,1],[0,"char","o",0,1],[0,"char","r",0,1],[0,"char","k",0,1]],true,[0,27,3,65,31,1,68],[0,11,31]]
+[38,"keys","press enter",[0,[0,"enter","",0,1]],true,[0,5,8,69,27,1,1,28,1,15,29,1,1,31,1,4],[0,10,6]]
+[51,"app","picked()",[0,"picked"],[0,[63,"There is one now.","","Agent 5m",false],[63,"Add a test","","You 5m",false],[63,"It reads PORT now.","","Agent 5m",false],[63,"Read the port","","You 5m",false]]]
+[38,"keys","type \"port now\"",[0,[0,"char","p",0,1],[0,"char","o",0,1],[0,"char","r",0,1],[0,"char","t",0,1],[0,"char"," ",0,1],[0,"char","n",0,1],[0,"char","o",0,1],[0,"char","w",0,1]],true,[0,6,1,77,8,1,78,9,1,76,10,1,1,11,1,1,12,1,1],[0,18,6]]
+[39,"keys","press enter",[0,[0,"enter","",0,1]],true,[0,5,1,1,6,1,1,7,1,1,8,1,1,9,1,1,33,1,23],[-1,50],[0,6,31]]
+[55,"tick","tick 0",0,true,[0,0,1,24,14,1,2,16,1,1,17,1,1,19,1,1,21,1,1,22,1,1,23,1,1,24,1,1,26,1,1,28,1,1,33,1,27],[-1,34],[-1,35],[0,[43,0,[15]],[43,1,[15]],[43,2,[15]],[43,3,[15]],[47,"time"]]]
+[48,"tick","tick 0",0,[0,[47,"time"]]]
+[48,"tick","tick 0",0,[0,[47,"time"]]]
+[48,"tick","tick 0",0,[0,[47,"time"]]]
+[48,"tick","tick 0",0,[0,[47,"time"]]]
+[48,"tick","tick 0",0,[0,[47,"time"]]]
+[37,"nothing",[-1,41],null]
+[51,"app","text()",[0,"text"],""]
+[37,"flush","flush",null]
+[37,"end","end",null]
+trace 25 fork-09 a message is listed by its first words, without their marks
+4 [-1,9]
+[23,"start","start",null,true,[-1,10],[-1,13],[-1,14],[0,6,31]]
+[59,"stream","stream",[0,[26,"snapshot",1,null,false,[27,[-1,15],[-1,45],[0],[0],[0,[29,0,"local",[30,"item-34","user_message",34,"r1","completed",null,[-1,17],[-1,17],"\n## The **port** is `3000`\nmore","user"]]],[0],[0]]]],true,[0,0,1,7,14,1,1,25,3,79,28,1,9],[-1,23]]
+[48,"flush","flush",null,[0,[43,0,[15]]]]
+[37,"end","end",null]
+4 [-1,9]
+[23,"start","start",null,true,[-1,10],[0,[0,[-1,11],[24,"thread.visit","<<u2>>","t1",[-1,12]]]],[-1,14],[0,6,31]]
+[59,"stream","stream",[0,[26,"snapshot",1,null,false,[27,[-1,15],[-1,45],[0],[0],[0,[29,0,"local",[30,"item-35","user_message",35,"r1","completed",null,[-1,17],[-1,17],"> quoted\n\nyes","user"]]],[0],[0]]]],true,[0,0,1,7,14,1,1,25,1,82,26,1,79,27,1,83,28,1,9],[-1,23]]
+[48,"flush","flush",null,[0,[43,0,[15]]]]
+[37,"end","end",null]
+4 [-1,9]
+[23,"start","start",null,true,[-1,10],[0,[0,[-1,11],[24,"thread.visit","<<u3>>","t1",[-1,12]]]],[-1,14],[0,6,31]]
+[59,"stream","stream",[0,[26,"snapshot",1,null,false,[27,[-1,15],[-1,45],[0],[0],[0,[29,0,"local",[30,"item-36","user_message",36,"r1","completed",null,[-1,17],[-1,17],"---\n1. one","user"]]],[0],[0]]]],true,[0,0,1,7,14,1,1,26,2,84,28,1,9],[-1,23]]
+[48,"flush","flush",null,[0,[43,0,[15]]]]
+[37,"end","end",null]
+4 [-1,9]
+[23,"start","start",null,true,[-1,10],[0,[0,[-1,11],[24,"thread.visit","<<u4>>","t1",[-1,12]]]],[-1,14],[0,6,31]]
+[59,"stream","stream",[0,[26,"snapshot",1,null,false,[27,[-1,15],[-1,45],[0],[0],[0,[29,0,"local",[30,"item-37","user_message",37,"r1","completed",null,[-1,17],[-1,17],"-5 degrees","user"]]],[0],[0]]]],true,[0,0,1,7,14,1,1,27,1,86,28,1,9],[-1,23]]
+[48,"flush","flush",null,[0,[43,0,[15]]]]
+[37,"end","end",null]
+4 [-1,9]
+[23,"start","start",null,true,[-1,10],[-1,42],[-1,14],[0,6,31]]
+[54,"stream","stream",[0,[26,"snapshot",1,null,false,[27,[-1,15],[-1,45],[0],[0],[0,[29,0,"local",[32,"item-38","user_message",38,"r1","completed",null,[-1,17],[-1,17],"","user",[0,[64,"image","a","shot.png"]]]]],[0],[0]]]],true,[0,0,1,7,14,1,1,26,1,79,27,1,12,28,1,87],[0,[0,"assets.createUrl",[34,[35,"attachment","a"]]]],[-1,23]]
+[48,"flush","flush",null,[0,[43,0,[15]],[43,1,[15]]]]
+[37,"end","end",null]
+trace 8 fork-10 a side chat and what another thread sent offer no fork
+7 [-1,9]
+[23,"start","start",null,true,[-1,10],[-1,13],[-1,14],[0,6,31]]
+[59,"stream","stream",[0,[26,"snapshot",1,null,false,[27,[-1,15],[0,[28,"r1","running",[-1,16],[-1,17]]],[0],[0],[0,[29,0,"local",[-1,52]],[29,1,"local",[-1,53]]],[0],[0]]]],true,[0,0,1,7,14,1,1,23,2,88,26,1,90,28,1,53,31,1,54],[-1,23]]
+[51,"app","actions({\"id\":\"item-39\",\"type\":\"user_message\",\"status\":\"complete..)",[0,"actions",[65,"item-39","user_message","completed","r1",39,true,[-1,52],39]],[0,[-1,54],[-1,55],[66,"reuse","Use again in your message",""]]]
+[51,"app","actions({\"id\":\"item-40\",\"type\":\"assistant_message\",\"status\":\"com..)",[0,"actions",[65,"item-40","assistant_message","completed","r1",40,true,[-1,53],40]],[0,[-1,54],[-1,55]]]
+[67,"app","pickFork()",[0,"pickFork"],true,[0,33,1,91],[0,[0,"picker",null]]]
+[48,"flush","flush",null,[0,[43,0,[15]]]]
+[37,"end","end",null]
