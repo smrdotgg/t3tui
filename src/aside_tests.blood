@@ -1,0 +1,357 @@
+namespace aside_tests
+
+const NOW: i64 = 1_798_000_000_000
+
+/// JSON with single quotes.
+priv fn j(source: str) -> std.json.Value { js.parse(source.replace("'", "\"")) }
+
+/// So many minutes ago.
+priv fn at(minutes: i64) -> str { when.iso(NOW - minutes * 60_000) }
+
+priv fn thread(id: str, more: str) -> std.json.Value {
+    let v = j("{'id':'$id','projectId':'p1','title':'Thread $id','status':'completed','lineage':{'relationshipToParent':null},'createdAt':'${at(300)}','latestUserMessageAt':'${at(200)}','archivedAt':null,'deletedAt':null}")
+    js.merge(mut v, j("{$more}"))
+    v
+}
+
+/// An app with the thread t1 on screen, whose server can be told apart from this machine.
+priv fn started(ssh: str) -> app.App {
+    let a = app.App.new(config.read("{}"), NOW, 7)
+    let server = config.Server { id: "env-1", name: "devbox", base: "http://127.0.0.1:3773", token: "secret", ssh: ssh.clone() }
+    a.config.servers = [server.clone()]
+    a.session = session.Session { on: true, base: server.base.clone(), server, settings: js.empty(), phase: .Online }
+    let projects = js.items([j("{'id':'p1','title':'shop','workspaceRoot':'/home/dev/shop','archivedAt':null}")])
+    let threads = js.items([thread("t1", "")])
+    session.heard(mut a, js.object([("kind", js.s("snapshot")), ("snapshot", js.object([("projects", projects), ("threads", threads)]))]))
+    a.thread = "t1"
+    session.open(mut a, "t1")
+    aside.follow(mut a)
+    a.out = []
+    a
+}
+
+/// Has the server send an item of what is watched as `name`.
+priv fn sent(mut a: app.App, name: str, item: str) {
+    let stream: i64 = 0
+    for each in a.session.watches {
+        if each.name == name { stream = each.stream }
+    }
+    assert stream != 0
+    a.streamed(stream, j(item))
+}
+
+/// What the panel says, row by row.
+priv fn said(a: app.App) -> Vec<str> {
+    let out: Vec<str> = []
+    for row in aside.rows(a) {
+        if row.kind == .Gap { continue }
+        let line = row.label.clone()
+        if row.detail != "" { line.push(" | ${row.detail}") }
+        if row.end != "" { line.push(" | ${row.end}") }
+        out.push(line)
+    }
+    out
+}
+
+priv fn own(what: act.Act) -> act.Act { act.Act { run: what.run, with: what.with.clone() } }
+
+/// Does what the row does, or its other thing.
+priv fn press(mut a: app.App, label: str, other: bool) {
+    let rows = aside.rows(a)
+    let done = false
+    for row in rows {
+        if done || !row.label.starts_with(label) { continue }
+        done = true
+        if other {
+            if row.other is .Some(more) { a.run(own(more.run)) } else { done = false }
+        } else if row.run is .Some(run) {
+            a.run(own(run))
+        } else {
+            done = false
+        }
+    }
+    assert done
+}
+
+/// What the app wants done since this was last asked, in a few words each.
+priv fn wanted(mut a: app.App) -> Vec<str> {
+    let out: Vec<str> = []
+    for each in std.mem.replace(mut a.out, []) {
+        match each {
+            .Call { tag, payload, .. } => out.push("$tag ${js.encode(payload)}")
+            .Stream { tag, payload, .. } => out.push("stream $tag ${js.encode(payload)}")
+            .Copy(text) => out.push("copy $text")
+            .Save => out.push("save")
+            .Work { job, .. } => match job {
+                .Open(url) => out.push("open $url")
+                .Exists(folder) => out.push("exists $folder")
+                .Tunnel { host, port } => out.push("tunnel $host $port")
+                .CloseTunnels => out.push("close tunnels")
+                _ => out.push("work")
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+/// Answers the last call or job.
+priv fn answered(mut a: app.App, move reply: act.Reply) {
+    let id: i64 = 0
+    for each in a.waiting {
+        if each.id > id { id = each.id }
+    }
+    a.replied(id, reply)
+}
+
+priv fn labels(a: app.App) -> Vec<str> {
+    let out: Vec<str> = []
+    for each in aside.git_actions(a) { out.push(each.label.clone()) }
+    out
+}
+
+test "says why Git refused, as far as the server tells" {
+    let nothing: std.json.Value = .Null
+    let silent = j("{'detail':'Git command exited with a non-zero status.'}")
+    assert aside.git_problem("x", j("{'reason':'push_rejected_non_fast_forward','detail':'x'}"), "").contains("Pull first")
+    assert aside.git_problem("x", silent, "lint: 2 errors") == "A hook refused: lint: 2 errors"
+    assert aside.git_problem("x", silent, "").contains("Try it in a terminal")
+    assert aside.git_problem("x", j("{'detail':'Nothing to push.'}"), "") == "Nothing to push."
+    assert aside.git_problem("Not connected.", nothing, "") == "Not connected."
+}
+
+test "offers what can be done with the branch, the likeliest first" {
+    let a = started("")
+    assert labels(a) == []
+    let dirty = aside.Git { on: true, repository: true, branch: "port-env", has_remote: true, changed: true, files: 2, added: 18, removed: 4 }
+    a.aside.git = aside.Git { ahead: 1, ahead_of_default: 1, ..dirty.clone() }
+    assert labels(a) == ["Commit…", "Commit and push…", "Commit, push and open a pull request…", "Push 1 commit", "Open a pull request"]
+    a.aside.git = aside.Git { changed: false, behind: 3, ..dirty.clone() }
+    assert labels(a) == ["Pull 3 commits"]
+    a.aside.git = aside.Git { behind: 1, ..dirty.clone() }
+    assert labels(a) == ["Commit…", "Pull 1 commit"]
+    a.aside.git = aside.Git { changed: false, ahead: 1, ahead_of_default: 1, ..dirty.clone() }
+    a.aside.request = aside.PullRequest { on: true, number: 7, state: "open" }
+    assert labels(a) == ["Push 1 commit"]
+    assert aside.changes(a).is_none()
+}
+
+test "a Git action goes on in its folder, and says how it went" {
+    let a = started("")
+    a.aside.folder = "/home/dev/shop"
+    a.aside.git = aside.Git { on: true, repository: true, branch: "port-env", has_remote: true, ahead: 1 }
+    let all = aside.git_actions(a)
+    a.run(all[0].run.clone())
+    assert aside.doing(a) == "Pushing"
+    let asked = wanted(mut a)
+    assert asked.len() == 1
+    assert asked[0].starts_with("stream git.runStackedAction {\"actionId\":\"")
+    assert asked[0].ends_with("\",\"cwd\":\"/home/dev/shop\",\"action\":\"push\",\"expectedBranch\":\"port-env\",\"threadId\":\"t1\",\"projectId\":\"\"}")
+    // One at a time in a folder.
+    a.run(all[0].run.clone())
+    assert wanted(mut a).len() == 0
+    let stream = a.streams[a.streams.len() - 1].id
+    a.streamed(stream, j("{'kind':'phase_started','label':'Pushing to origin...'}"))
+    assert aside.doing(a) == "Pushing to origin"
+    a.streamed(stream, j("{'kind':'action_finished','result':{'toast':{'title':'Pushed','description':'1 commit'}}}"))
+    // Something else is on screen by then.
+    a.aside.folder = "/home/dev/other"
+    a.replied(stream, act.Reply {})
+    assert a.toast.text == "shop: Pushed · 1 commit"
+    a.aside.folder = "/home/dev/shop"
+    assert aside.doing(a) == ""
+    a.run(all[0].run.clone())
+    let next = a.streams[a.streams.len() - 1].id
+    a.streamed(next, j("{'kind':'hook_output','text':' lint: 2 errors '}"))
+    a.replied(next, act.failure("Git command exited with a non-zero status."))
+    assert a.toast.text == "A hook refused: lint: 2 errors"
+    assert a.toast.bad
+}
+
+test "lists the agents that run and those that ran, and stops one" {
+    let a = started("")
+    let agent = "'threadId':'t1','runId':'r1','origin':'app_owned','startedAt':'${at(4)}'"
+    let running = "{'id':'a','title':'Check the deploy','status':'running','childThreadId':'c-a',$agent}"
+    let ended = "{'id':'b','title':'Find every use','status':'completed','childThreadId':'c-b','completedAt':'${at(2)}',$agent}"
+    let snapshot = "{'kind':'snapshot','snapshotSequence':1,'projection':{'thread':{'id':'t1','projectId':'p1','title':'x','status':'completed'},'runs':[],'items':[],'subagents':[$running,$ended]}}"
+    let _ = a.session.kept[0].apply(j(snapshot))
+    let lines = said(a)
+    assert lines.contains("Agents | 1 running")
+    assert lines.contains("Check the deploy | 4m")
+    assert lines.contains("Find every use | 2m")
+    assert aside.running_agents(a) == 1
+    press(mut a, "Check the deploy", true)
+    assert a.toast.text == "Stopping Check the deploy."
+    let asked = wanted(mut a)
+    assert asked.len() == 1
+    assert asked[0].contains("subagent.stop") && asked[0].contains("\"runId\":\"r1\",\"subagentId\":\"a\"")
+    // Its own thread is stopped too, also where the parent lost track of it.
+    answered(mut a, act.failure("No such run."))
+    assert wanted(mut a)[0].contains("\"type\":\"thread.stop\"")
+}
+
+test "the server's family list has the agents that the thread does not name" {
+    let a = started("")
+    a.aside.shown = true
+    aside.follow(mut a)
+    assert wanted(mut a).contains("orchestration.getThreadFamily {\"threadId\":\"t1\"}")
+    let of = "'lineage':{'relationshipToParent':'subagent','parentThreadId':'t1'}"
+    let rows = js.items([thread("c1", of), thread("c2", "'lineage':{'relationshipToParent':'fork','parentThreadId':'t1'}")])
+    answered(mut a, act.Reply { json: js.object([("threads", rows)]) })
+    let all = aside.agents(a)
+    assert all.len() == 1
+    assert all[0].title == "Thread c1"
+    // It is asked for once.
+    aside.follow(mut a)
+    assert wanted(mut a).len() == 0
+}
+
+test "shows this thread's terminals, servers and automations" {
+    let a = started("")
+    a.aside.shown = true
+    aside.follow(mut a)
+    sent(mut a, "terminals", "{'type':'snapshot','terminals':[{'threadId':'t1','terminalId':'term-10','label':'vim','hasRunningSubprocess':true},{'threadId':'t1','terminalId':'term-2','label':'term-2','status':'exited'},{'threadId':'t2','terminalId':'term-1'}]}")
+    sent(mut a, "servers", "{'servers':[{'port':3000,'processName':'node','pid':9,'url':'http://localhost:3000','terminal':{'threadId':'t1'}},{'port':4000,'processName':'other','agent':{'threadId':'t2'}}]}")
+    sent(mut a, "automations", "{'tasks':[{'id':'x','threadId':'t1','title':'Check CI','enabled':true,'nextRunAt':'${at(-30)}'},{'id':'y','threadId':'t2','title':'Not here','enabled':true},{'id':'z','threadId':'t1','title':'Weekly','enabled':false}]}")
+    assert said(a) == [
+        "Side chats", "New side chat", "Terminals", "Terminal 2 | ended", "vim", "New terminal", "Servers", ":3000 | node", "Automations", "Check CI | in 30m", "Weekly | paused",
+    ]
+    sent(mut a, "terminals", "{'type':'remove','threadId':'t1','terminalId':'term-2'}")
+    assert aside.own_terminals(a).len() == 1
+    let _ = wanted(mut a)
+    press(mut a, ":3000", false)
+    press(mut a, ":3000", true)
+    assert wanted(mut a) == ["open http://localhost:3000/", "preview.stopLocalServer {\"pid\":9,\"port\":3000}"]
+}
+
+test "asks the server for less while the panel is hidden" {
+    let a = started("")
+    a.aside.shown = true
+    aside.follow(mut a)
+    let shown = a.session.watches.len()
+    a.aside.shown = false
+    aside.follow(mut a)
+    assert shown == 3
+    assert a.session.watches.len() == 1
+}
+
+test "what a server names cannot send escapes to the terminal" {
+    let a = started("")
+    let named = js.object([("threadId", js.s("t1")), ("terminalId", js.s("term-1")), ("label", js.s("x\x1b[2Jy"))])
+    a.aside.terminals = [pane.read_terminal(named)]
+    a.aside.servers = [aside.LocalServer { port: 1, name: "n", pid: 1, url: "", thread_id: "t1" }]
+    assert said(a).contains("xy")
+}
+
+test "opens only web links, and says what became of them" {
+    let a = started("")
+    aside.open_link(mut a, "file:///etc/passwd")
+    aside.open_link(mut a, "javascript:alert(1)")
+    assert wanted(mut a).len() == 0
+    aside.visit(mut a, "https://github.com/x/y/pull/7")
+    assert wanted(mut a) == ["open https://github.com/x/y/pull/7"]
+    answered(mut a, act.Reply { on: true })
+    assert a.toast.text == "Opening it in your browser."
+    aside.visit(mut a, "https://github.com/x/y/pull/7")
+    let _ = wanted(mut a)
+    answered(mut a, act.Reply {})
+    assert wanted(mut a) == ["copy https://github.com/x/y/pull/7"]
+    aside.visit(mut a, "#part")
+    assert wanted(mut a) == ["copy #part"]
+}
+
+test "a server on another machine is reached through SSH" {
+    let a = started("dev@devbox")
+    aside.visit(mut a, "http://localhost:5173")
+    assert a.toast.text == "Reaching port 5173 through SSH."
+    assert wanted(mut a) == ["tunnel dev@devbox 5173"]
+    answered(mut a, act.Reply { text: "http://127.0.0.1:40001" })
+    assert wanted(mut a) == ["open http://127.0.0.1:40001/"]
+    // The way is open: nothing to say of it.
+    a.toast = app.Toast {}
+    aside.visit(mut a, "http://localhost:5173")
+    assert !a.toast.on
+    let _ = wanted(mut a)
+    answered(mut a, act.failure("ssh ended."))
+    assert a.toast.text == "ssh ended." && a.toast.bad
+    aside.stop(mut a)
+    assert wanted(mut a) == ["close tunnels"]
+}
+
+test "a file opens in the editor, where the way to it is known" {
+    let a = started("dev@devbox")
+    aside.visit(mut a, "/home/dev/shop/src/port.ts:12:3")
+    assert wanted(mut a) == ["open vscode://vscode-remote/ssh-remote+dev%40devbox/home/dev/shop/src/port.ts:12:3"]
+    a.config.editor = "idea"
+    aside.visit(mut a, "/home/dev/shop/src/port.ts")
+    assert wanted(mut a) == ["copy /home/dev/shop/src/port.ts"]
+    a.config.editor = "gone"
+    assert aside.editor(a) == "vscode"
+}
+
+test "names the port and the kind of a link" {
+    let a = started("")
+    for (link, out) in [
+        ("http://localhost", "open http://localhost:80/"),
+        ("http://127.0.0.1:8080", "open http://localhost:8080/"),
+        ("http://[::1]:99", "open http://localhost:99/"),
+        ("https://localhost:8443", "open https://localhost:8443"),
+        ("http://example.com:81/a?b#c", "open http://example.com:81/a?b#c"),
+    ] {
+        aside.visit(mut a, link)
+        assert wanted(mut a) == [out.clone()]
+    }
+}
+
+test "the panel draws in any size, and keeps what is chosen in view" {
+    let a = started("")
+    a.aside.shown = true
+    a.aside.focus = true
+    for i in 1..30 { a.aside.terminals.push(pane.TerminalRow { thread_id: "t1", id: "term-$i", label: "Terminal $i" }) }
+    a.aside.at = "terminal:term-20"
+    let sizes: Vec<(i64, i64)> = [(40, 20), (12, 4), (3, 2), (1, 1)]
+    for (columns, rows) in sizes {
+        let f = frame.Frame.new(columns, rows)
+        let l = look.of(mut f)
+        a.hits = []
+        aside_view.draw_aside(mut a, mut f, l, f.rect)
+        if rows != 20 { continue }
+        assert a.aside.top > 0
+        assert a.hits.len() == 18
+        let seen = false
+        for y in 0..rows { seen = seen || f.cells.styles[(y * columns).to_u64()] == l.chosen }
+        assert seen
+    }
+    // What is gone gives way to the first row there is.
+    a.aside.at = "terminal:term-99"
+    let f = frame.Frame.new(40, 20)
+    let l = look.of(mut f)
+    aside_view.draw_aside(mut a, mut f, l, f.rect)
+    assert a.aside.at == "side+"
+    assert a.aside.top == 0
+}
+
+test "a terminal says its size once it has stayed for a while" {
+    let a = started("")
+    a.terminal = pane.Terminal.open("t1", "term-1", 80, 24, "")
+    let payload = j("{'threadId':'t1','terminalId':'term-1','cols':80,'rows':24,'resume':false}")
+    session.watch(mut a, "terminal", "terminal.attach", payload, act.leave())
+    let _ = a.terminal.take(j("{'type':'snapshot','snapshot':{'status':'running','history':'http://a.b/c','cols':80,'rows':24}}"))
+    let f = frame.Frame.new(60, 12)
+    let l = look.of(mut f)
+    aside_view.draw_terminal(mut a, mut f, l, f.rect)
+    assert (a.room_columns, a.room_rows) == (58, 10)
+    assert f.cells.row_text(1).trim() == "http://a.b/c"
+    // The tab, its close button, a new one, the way back, and the address in it.
+    assert a.hits.len() == 5
+    aside_view.draw_terminal(mut a, mut f, l, f.rect)
+    let _ = wanted(mut a)
+    a.tick(NOW + pane.SETTLE - 1)
+    assert wanted(mut a).len() == 0
+    a.tick(NOW + pane.SETTLE)
+    assert wanted(mut a) == ["terminal.resize {\"threadId\":\"t1\",\"terminalId\":\"term-1\",\"cols\":58,\"rows\":10}"]
+    assert a.settling == 0
+    for each in a.session.watches {
+        if each.name == "terminal" { assert js.encode(each.payload) == "{\"threadId\":\"t1\",\"terminalId\":\"term-1\",\"cols\":58,\"rows\":10,\"resume\":true}" }
+    }
+}
