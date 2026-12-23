@@ -1,0 +1,285 @@
+/// Newer versions of t3tui: whether there is one, and its installer. The installer has the rules for
+/// more than one t3tui that updates at once. It downloads to a folder of its own, and takes its turn
+/// with others only once it has everything.
+namespace update
+
+/// The versions of `1.2.3`.
+priv fn numbers(version: str) -> [i64; 3] {
+    let out: [i64; 3] = [0, 0, 0]
+    let i = 0u64
+    for part in version.split(".") {
+        if i < 3 { out[i] = part.parse_i64() ?? 0 }
+        i += 1
+    }
+    out
+}
+
+/// Whether version `a` came after `b`.
+pub fn is_newer(a: str, b: str) -> bool {
+    let left = numbers(a)
+    let right = numbers(b)
+    for i in 0..3 {
+        if left[i] != right[i] { return left[i] > right[i] }
+    }
+    false
+}
+
+/// The version that starts at a place in a text, or "".
+priv fn version_at(text: str, from: u64) -> str {
+    let i = from
+    for part in 0..3 {
+        if part > 0 {
+            if i >= text.len() || text.byte(i) != '.' { return "" }
+            i += 1
+        }
+        let start = i
+        while i < text.len() && text.byte(i) >= '0' && text.byte(i) <= '9' { i += 1 }
+        if i == start { return "" }
+    }
+    text[from..i].clone()
+}
+
+/// The first version in what a program says, or "".
+pub fn first_version(text: str) -> str {
+    for i in 0..text.len() {
+        let char = text.byte(i)
+        if char < '0' || char > '9' { continue }
+        let found = version_at(text, i)
+        if found != "" { return found }
+    }
+    ""
+}
+
+/// The version in the address that GitHub sends the newest release's to, or "".
+pub fn version_in(address: str) -> str {
+    let mark = "/tag/v"
+    let at = address.rfind(mark) catch { _ => return "" }
+    let found = version_at(address, at + mark.len())
+    if found != "" && address.ends_with("$mark$found") { found } else { "" }
+}
+
+/// Where a release that is not out yet is tried from, or "".
+pub fn tried() -> str needs { std.sys.Env } { disk.env("T3TUI_BASE_URL") }
+
+/// Where the files of the newest release are.
+pub fn files() -> str needs { std.sys.Env } {
+    let own = tried()
+    if own != "" { own } else { "https://github.com/${version.REPO}/releases/latest/download" }
+}
+
+pub fn installer_name() -> str { if disk.os() == .Windows { "install.ps1" } else { "install.sh" } }
+
+/// What these functions may connect to: only a release that is tried comes from this computer, or without TLS.
+pub fn network(tried: str) -> http.ClientFetchConfig {
+    http.ClientFetchConfig { allow_http: tried != "", allow_private_ips: tried != "" }
+}
+
+priv fn get(address: str, ms: u64) -> http.ClientResponse needs { http.Client } fails { disk.Failed } {
+    let ask = http.ClientRequest.get(address).with_timeout(http.ClientTimeout { connect_ms: ms, headers_ms: ms, total_ms: ms, idle_ms: ms })
+    http.execute_with_redirects(ask, http.RedirectConfig {}) catch { e => fail disk.Failed { why: e.describe() } }
+}
+
+/// The newest version on GitHub, or "" when it does not say.
+pub fn newest() -> str needs { http.Client, std.sys.Env } {
+    let own = tried()
+    let address = if own == "" { "https://github.com/${version.REPO}/releases/latest" } else { "$own/latest" }
+    let answer = get(address, 10_000) catch { _ => return "" }
+    version_in(answer.url)
+}
+
+/// Whether there is anything to update to. True as well when GitHub does not say: the installer then says why.
+pub fn has_update() -> bool needs { http.Client, std.sys.Env } {
+    let found = newest()
+    found == "" || is_newer(found, version.VERSION)
+}
+
+/// The script that installs the newest release.
+pub fn installer(name: str, base: str) -> str needs { http.Client } fails { disk.Failed } {
+    let answer = get("$base/$name", 30_000)?
+    if !answer.is_ok() { fail disk.Failed { why: "GitHub answered ${answer.status}" } }
+    std.text.from_utf8_lossy(answer.body)
+}
+
+/// Tells one copy of a program from the next in the same place, or "" when there is none.
+priv fn copy_of(program: str) -> str needs { std.sys.Fs } {
+    if disk.about(program) is .Some(found) { "${found.inode}:${found.len}:${found.modified.ns}" } else { "" }
+}
+
+/// The version a program says it is, or "".
+priv fn version_of(program: str) -> str needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let ran = disk.run(disk.Run { program: program.clone(), args: ["--version"], patience: 10_000 })
+    first_version(std.text.from_utf8_lossy(ran.out))
+}
+
+priv fn windows_quoted(value: str) -> str { "'${value.replace("'", "''")}'" }
+
+/// How PowerShell runs an installer that is in a file. It is long for a command, and it is read from
+/// there since Windows may be set to run no script files.
+priv fn from_file(path: str) -> Vec<str> {
+    ["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", "iex ([IO.File]::ReadAllText(${windows_quoted(path)}))"]
+}
+
+/// The longest that an installer is waited for. It goes on after that too.
+const HOUR: u64 = 3_600_000_000_000
+
+/// Runs the installer without a word, over an older t3tui in `folder` only. It goes on when this t3tui
+/// is closed. Whether it installed anything is for `look` to say.
+priv fn install_over(script: str, folder: str) -> bool needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Random } fails { disk.Failed } {
+    let env: Vec<(str, str)> = [("T3TUI_AUTO", "1"), ("T3TUI_INSTALL", folder.clone())]
+    if disk.os() != .Windows { return waited(disk.Run { program: "sh", args: ["-c", script.clone()], env })? }
+    let work = disk.temp_folder("t3tui-")?
+    let path = disk.join([work.clone(), "install.ps1"])
+    disk.put(path, std.bytes.of_str(script), 0o600)?
+    let done = waited(disk.Run { program: "powershell", args: from_file(path), env }) ?? false
+    disk.remove(work)?
+    done
+}
+
+/// Starts a program that outlives this one, and waits for its end for as long as this one runs.
+priv fn waited(what: disk.Run) -> bool needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { disk.Failed } {
+    let .Some(program) = disk.find(what.program) else { return false }
+    let child = std.sys.spawn_io(disk.command(what, program), disk.alone()) catch { e => fail disk.failed(e) }
+    let end: Option<std.sys.Exit> = child.wait_within(HOUR) catch { _ => .None }
+    disk.leave(move child)
+    end == .Some(.Code(0))
+}
+
+/// Installs the newest release over this copy, wherever that is, with the terminal to itself. It does
+/// what `t3tui update` is for, and gives the status it ended with.
+pub fn install_now(program: str, script: str) -> i64 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Random } fails { disk.Failed } {
+    let env: Vec<(str, str)> = [("T3TUI_INSTALL", disk.dirname(program))]
+    if disk.os() != .Windows { return shown(disk.Run { program: "sh", args: ["-c", script.clone()], env })? }
+    let work = disk.temp_folder("t3tui-")?
+    let path = disk.join([work.clone(), "install.ps1"])
+    disk.put(path, std.bytes.of_str(script), 0o600)?
+    let status = shown(disk.Run { program: "powershell", args: from_file(path), env }) ?? 1
+    disk.remove(work)?
+    status
+}
+
+/// Runs a program in this one's terminal, to its end.
+priv fn shown(what: disk.Run) -> i64 needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { disk.Failed } {
+    let .Some(program) = disk.find(what.program) else { fail disk.Failed { why: "${what.program} is not here" } }
+    let options = std.sys.SpawnOptions { stdin: .Inherit, stdout: .Inherit, stderr: .Inherit, own_group: false, reset_sigpipe: true }
+    let child = std.sys.spawn_io(disk.command(what, program), options) catch { e => fail disk.failed(e) }
+    let done = std.sys.IoChild.close(move child) catch { e => fail disk.failed(e) }
+    if done.status is .Code(code) { code.to_i64() } else { 1 }
+}
+
+/// How often it tries to install one version.
+const TRIES: i64 = 3
+
+/// What is left for a person to do.
+@derive(Copy, Eq)
+pub enum Left {
+    Nothing
+    Update
+    Restart
+}
+
+/// Follows whether this t3tui is behind the one on GitHub, or the one installed where it was started
+/// from, and installs what is new. A worker has one and changes it. The app has what `read` makes of
+/// the last answer.
+pub struct Updates {
+    /// The newest version on GitHub, as far as it is known.
+    pub released: str = version.VERSION
+    /// The version that starts next time.
+    pub installed: str = version.VERSION
+    /// The version that could not be installed, and how often.
+    pub failed: str = ""
+    pub times: i64 = 0
+    program: str = ""
+    copy: str = ""
+}
+
+/// `program` is this t3tui, as it was when it started.
+pub fn Updates.new(program: str) -> Updates needs { std.sys.Fs } {
+    Updates { program: program.clone(), copy: copy_of(program) }
+}
+
+priv fn Updates.behind(u: Updates) -> bool {
+    is_newer(u.released, u.installed) && is_newer(u.released, version.VERSION)
+}
+
+/// What is left for a person to do: nothing, while it installs a version by itself. `auto` says whether it does.
+pub fn Updates.left(u: Updates, auto: bool) -> Left {
+    let alone = auto && u.failed != u.released
+    if u.behind() && !alone { return .Update }
+    if is_newer(u.installed, version.VERSION) { .Restart } else { .Nothing }
+}
+
+/// Asks GitHub for a newer version, and installs it unless a person does that. It does the job `Update`,
+/// and may take minutes.
+pub fn Updates.ask(mut u: Updates, auto: bool) needs { http.Client, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Random } {
+    let found = newest()
+    if found != "" { u.released = found }
+    u.install(auto)
+}
+
+/// Installs the newest version that is known of, when it does that by itself.
+pub fn Updates.install(mut u: Updates, auto: bool) needs { http.Client, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Random } {
+    // Another t3tui may have done it.
+    let _ = u.look()
+    if u.failed != u.released { u.times = 0 }
+    if !auto || !u.behind() || u.times >= TRIES || copy_of(u.program) == "" { return }
+    let done = try {
+        let script = installer(installer_name(), files())?
+        script.starts_with("#") && install_over(script, disk.dirname(u.program))?
+    } catch {
+        disk.Failed { .. } => false
+    }
+    let _ = u.look()
+    u.failed = if done { "" } else { u.released.clone() }
+    u.times = if done { 0 } else { u.times + 1 }
+}
+
+/// Looks whether another copy was put in this one's place. It takes no network, and says whether one was.
+pub fn Updates.look(mut u: Updates) -> bool needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let copy = copy_of(u.program)
+    if copy == "" || copy == u.copy { return false }
+    let found = version_of(u.program)
+    // One that does not run yet is still being copied.
+    if found == "" { return false }
+    u.copy = copy
+    u.installed = found
+    true
+}
+
+/// What the app is told of it.
+pub fn Updates.json(u: Updates) -> std.json.Value {
+    js.object([
+        ("released", js.s(u.released)),
+        ("installed", js.s(u.installed)),
+        ("failed", js.s(u.failed)),
+        ("times", js.n(u.times)),
+    ])
+}
+
+/// What `Updates.json` said. Only `left` works on it.
+pub fn Updates.read(v: std.json.Value) -> Updates {
+    let out = Updates { failed: js.str(v, "failed"), times: js.int(v, "times") }
+    if js.str(v, "released") != "" { out.released = js.str(v, "released") }
+    if js.str(v, "installed") != "" { out.installed = js.str(v, "installed") }
+    out
+}
+
+const DOTS: [str; 10] = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"]
+/// A Windows console may know neither the dots nor the colors at this point.
+const PLAIN: [str; 4] = ["|", "/", "-", "\\"]
+
+/// Turns a mark beside `label` in the terminal until `done`, and not a moment longer. For a task beside
+/// the one that works.
+pub fn turn(label: str, done: std.sync.WaitFlag) needs { std.sys.Env, std.sys.Stdio } {
+    let windows = disk.os() == .Windows
+    let plain = windows || disk.env("NO_COLOR") != ""
+    let at = 0u64
+    loop {
+        let mark = if windows { PLAIN[at % 4].clone() } else { DOTS[at % 10].clone() }
+        draw("\r  ${if plain { mark } else { "\x1b[35m$mark\x1b[0m" }} $label")
+        at += 1
+        if done.wait_timeout(80_000_000) { break }
+    }
+    draw("\r${" ".repeat(label.len() + 4)}\r")
+}
+
+priv fn draw(text: str) needs { std.sys.Stdio } { std.sys.Stdio.write_out(std.bytes.of_str(text)) catch { _ => {} } }

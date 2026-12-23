@@ -1,0 +1,156 @@
+namespace shortcut_tests
+
+const PNG: str = "89504e470d0a1a0a"
+
+/// The text of the file whose path ends like that.
+priv fn file(files: Vec<shortcut.AppFile>, end: str) -> str {
+    for one in files {
+        if one.path.ends_with(end) { return std.text.from_utf8_lossy(one.data) }
+    }
+    ""
+}
+
+priv fn has_line(text: str, line: str) -> bool {
+    for one in text.lines() {
+        if one == line { return true }
+    }
+    false
+}
+
+priv fn number(bytes: [u8], at: u64, len: u64, little: bool) -> u64 {
+    let out = 0u64
+    for i in 0..len {
+        let one = if little { bytes[at + len - 1 - i] } else { bytes[at + i] }
+        out = out * 256 + one.to_u64()
+    }
+    out
+}
+
+test "the Windows icon lists each picture where it is" {
+    let icon = shortcut.ico()
+    let count = number(icon, 4, 2, true)
+    assert count == 6
+    let end = 6 + 16 * count
+    for row in 0..count {
+        let size = number(icon, 6 + row * 16 + 8, 4, true)
+        let at = number(icon, 6 + row * 16 + 12, 4, true)
+        assert at == end
+        assert std.enc.hex_str(icon[at..at + 8]) == PNG
+        assert number(icon, at + 16, 4, false) % 256 == icon[6 + row * 16].to_u64()
+        end = at + size
+    }
+    assert end == icon.len()
+}
+
+test "the Mac icon's parts add up" {
+    let icon = shortcut.icns()
+    assert std.text.from_utf8_lossy(icon[0..4]) == "icns"
+    assert number(icon, 4, 4, false) == icon.len()
+    let at = 8u64
+    while at < icon.len() {
+        assert std.enc.hex_str(icon[at + 8..at + 16]) == PNG
+        at += number(icon, at + 4, 4, false)
+    }
+    assert at == icon.len()
+}
+
+test "a desktop entry keeps odd paths whole" {
+    assert shortcut.exec_quoted("/home/me/bin/t3tui") == "\"/home/me/bin/t3tui\""
+    assert shortcut.exec_quoted("/a b/$$x%/t3tui") == "\"/a b/\\\\$$x%%/t3tui\""
+    let entry = file(shortcut.linux_files("/a b/t3tui", "/data", ""), ".desktop")
+    assert has_line(entry, "Terminal=true")
+    assert has_line(entry, "Icon=/data/icons/hicolor/256x256/apps/t3tui.png")
+    let fast = file(shortcut.linux_files("/a b/t3tui", "/data", "/usr/bin/alacritty"), ".desktop")
+    assert has_line(fast, "Exec=\"/usr/bin/alacritty\" --class t3tui --title T3TUI -e \"/a b/t3tui\"")
+    assert has_line(fast, "Terminal=false")
+}
+
+test "the Mac's app has its own window, or Terminal's without one" {
+    let own = shortcut.mac_files("/x/t3tui", "/Apps/T3TUI.app", true, "/c/window.toml", "/home/me")
+    assert file(own, "MacOS/T3TUI").contains("exec \"$$here/alacritty\"")
+    assert !file(own, "Info.plist").contains("LSUIElement")
+    assert has_line(file(own, "launch.toml"), "import = [\"/Apps/T3TUI.app/Contents/Resources/defaults.toml\", \"/c/window.toml\"]")
+    let plain = shortcut.mac_files("/x/t3tui", "/Apps/T3TUI.app", false, "", "")
+    assert file(plain, "MacOS/T3TUI").contains("exec open -a Terminal")
+    assert file(plain, "Info.plist").contains("LSUIElement")
+}
+
+test "the Mac's scripts are valid shell, and run what they should" {
+    provide { std.sys.SystemFs, std.sys.SystemProcess, std.sys.Env.Test } {
+        let t = std.r#test.TempDir.new_in("/tmp", "t3tui-app-it's ")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        let folder = t.path()
+        std.sys.Env.Test.set("PATH", "/usr/bin:/bin")
+        std.sys.Env.Test.set("TERM", "xterm")
+        // In a folder of its own: to a Mac, t3tui and T3TUI are one file.
+        disk.make_folder("$folder/bin")?
+        let program = "$folder/bin/t3tui"
+        disk.put(program, b"#!/bin/sh\necho it ran\nexit 3\n", 0o755)?
+        let plain = shortcut.mac_files(program, "/Apps/T3TUI.app", false, "", "")
+        let command = "$folder/T3TUI.command"
+        disk.put(command, std.bytes.of_str(file(plain, "T3TUI.command")), 0o755)?
+        let ran = disk.run(disk.Run { program: command, patience: 30_000 })
+        assert std.text.from_utf8_lossy(ran.out).contains("it ran\n\nt3tui ended with 3")
+
+        // A window that only runs what it is told to, after -e.
+        disk.put("$folder/alacritty", b"#!/bin/sh\necho \"$1\"\nshift 3\nexec \"$@\"\n", 0o755)?
+        let launcher = "$folder/T3TUI"
+        disk.put(launcher, std.bytes.of_str(file(shortcut.mac_files(program, "/Apps/T3TUI.app", true, "", ""), "MacOS/T3TUI")), 0o755)?
+        std.sys.Env.Test.set("SHELL", "/bin/bash")
+        std.sys.Env.Test.set("HOME", folder)
+        let shown = disk.run(disk.Run { program: launcher, patience: 30_000 })
+        let out = std.text.from_utf8_lossy(shown.out)
+        assert out.starts_with("--config-file\n") && out.ends_with("it ran\n")
+        assert !shown.ok
+    }
+}
+
+test "the Windows Terminal profile starts t3tui with its icon" {
+    let said = shortcut.windows_profile("C:\\a b\\t3tui.exe", "C:\\a b\\t3tui.ico")
+    assert said == r##"{
+  "profiles": [
+    {
+      "name": "T3TUI",
+      "commandline": "\"C:\\a b\\t3tui.exe\"",
+      "icon": "C:\\a b\\t3tui.ico",
+      "closeOnExit": "graceful"
+    }
+  ]
+}
+"##
+}
+
+test "the app is added, kept up to date, and left out once it was removed" {
+    provide { std.sys.SystemFs, std.sys.SystemProcess, std.sys.Env.Test } {
+        let t = std.r#test.TempDir.new_in("/tmp", "t3tui-added-")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        let home = t.path()
+        std.sys.Env.Test.set("HOME", home)
+        std.sys.Env.Test.set("T3TUI_HOME", "$home/own")
+        std.sys.Env.Test.set("PATH", "$home/bin")
+        disk.make_folder("$home/bin")?
+        let program = "$home/bin/t3tui"
+        let entry = "$home/.local/share/applications/t3tui.desktop"
+        let on_desktop = "$home/Desktop/t3tui.desktop"
+        // Without a screen there is nobody to add it for.
+        assert shortcut.refresh_app(program)? == ""
+        assert !disk.exists(entry)
+        std.sys.Env.Test.set("DISPLAY", ":7")
+        assert shortcut.refresh_app(program)? == "Added T3TUI to your applications. It opens in your desktop's terminal. Remove it with t3tui app remove."
+        assert disk.exists(entry) && !disk.exists(on_desktop)
+        assert disk.text_of("$home/own/app")? == "on\n"
+        assert shortcut.refresh_app(program)? == ""
+        disk.put("$home/bin/alacritty", b"", 0o755)?
+        assert shortcut.add_app(program, true)? == "Added T3TUI to your applications and to the desktop. It opens in Alacritty."
+        assert disk.text_of(on_desktop)? == disk.text_of(entry)?
+        assert shortcut.remove_app(program)? == "Removed T3TUI from your applications. t3tui itself is still here."
+        assert !disk.exists(entry) && !disk.exists(on_desktop)
+        assert disk.text_of("$home/own/app")? == "off\n"
+        assert shortcut.refresh_app(program)? == ""
+        assert !disk.exists(entry)
+        shortcut.forget_app(program)?
+        assert disk.text_of("$home/own/app")? == "off\n"
+        // Only Windows opens a window like this.
+        assert !shortcut.open_window(program)
+    }
+}
