@@ -5,8 +5,8 @@ namespace worker
 const MS: u64 = 1_000_000
 
 /// How many tasks there are for what is done on this machine, and for what waits for a server.
-pub const NEAR: u64 = 3
-pub const FAR: u64 = 4
+const NEAR: u64 = 3
+const FAR: u64 = 4
 /// How often to look whether another t3tui was put in the place of this one, in ms.
 const LOOK: u64 = 10_000
 
@@ -55,7 +55,7 @@ pub struct Shop {
     program: str
 }
 
-/// A shop, for the tasks that `near`, `far`, `ways`, `updates` and `saves` are.
+/// A shop, for the tasks of `Shop.run`.
 pub fn open(program: str) -> Shop {
     Shop {
         near: std.sync.Channel.unbounded<Order>()
@@ -180,8 +180,25 @@ priv fn less(left: Shared<Atomic<i64>>) { let _ = left.with { n => n.fetch_sub(1
 /// Says that the connection has ended.
 pub fn Shop.done(s: Shop) { less(s.tidy) }
 
+/// Runs all these tasks, until the shop stops and they have ended.
+pub fn Shop.run(s: Shop, bell: terminal.Waker)
+    needs {
+        std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, std.sys.Process,
+        std.tasks.Tasks, terminal.TermWakeSys, http.Client
+    } {
+    scope {
+        let tasks: Vec<std.tasks.Task<(), std.tasks.NoError>> = Vec.new_linear()
+        tasks.push(fork { s.keep(bell) })
+        tasks.push(fork { s.do_ways(bell) })
+        tasks.push(fork { s.do_updates(bell) })
+        for _ in 0..NEAR { tasks.push(fork { s.do_near(bell) }) }
+        for _ in 0..FAR { tasks.push(fork { s.do_far(bell) }) }
+        for each in move tasks { each.join_ok() }
+    }
+}
+
 /// Writes the settings, one after the other.
-pub fn Shop.keep(s: Shop, bell: terminal.Waker) needs { std.sys.Env, std.sys.Fs, std.sys.Process, terminal.TermWakeSys } {
+priv fn Shop.keep(s: Shop, bell: terminal.Waker) needs { std.sys.Env, std.sys.Fs, std.sys.Process, terminal.TermWakeSys } {
     loop {
         let last = s.saves.recv() catch { _ => break }
         // Of several, only the last counts.
@@ -192,7 +209,7 @@ pub fn Shop.keep(s: Shop, bell: terminal.Waker) needs { std.sys.Env, std.sys.Fs,
 }
 
 /// Does what this machine does by itself.
-pub fn Shop.do_near(s: Shop, bell: terminal.Waker)
+priv fn Shop.do_near(s: Shop, bell: terminal.Waker)
     needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Random, terminal.TermWakeSys } {
     loop {
         let order = s.near.recv() catch { _ => break }
@@ -249,7 +266,7 @@ priv fn watch(wanted: Shared<Atomic<i64>>) -> socket.Watch needs { std.sys.Poll 
 }
 
 /// Does what waits for a server.
-pub fn Shop.do_far(s: Shop, bell: terminal.Waker)
+priv fn Shop.do_far(s: Shop, bell: terminal.Waker)
     needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.Dns, std.sys.TlsRoots, std.sys.Env, std.sys.Process, terminal.TermWakeSys } {
     let opened = try watch(s.over)
     match move opened {
@@ -310,7 +327,7 @@ priv struct Way {
 }
 
 /// Opens ways to ports of the server's machine, and keeps them until they are closed.
-pub fn Shop.do_ways(s: Shop, bell: terminal.Waker)
+priv fn Shop.do_ways(s: Shop, bell: terminal.Waker)
     needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Process, terminal.TermWakeSys } {
     let opened = try watch(s.turn)
     match move opened {
@@ -351,17 +368,21 @@ pub fn Shop.do_ways(s: Shop, bell: terminal.Waker)
 
 /// The local address of a port there: that of the way there is, or of a new one.
 priv fn way_to(w: socket.Watch, mut ways: Vec<Way>, host: str, port: i64) -> str needs { std.sys.Net, std.sys.Clock, std.sys.Process } fails { api.Problem } {
-    let at: u64 = 0
-    while at < ways.len() {
-        if ways[at].host == host && ways[at].port == port {
-            if ways[at].tunnel.alive() { return ways[at].tunnel.base.clone() }
-            // Its ssh ended, as it does when the computer sleeps.
-            let gone = ways.remove(at) catch { _ => break }
-            tunnel.close(gone.tunnel)
-            break
+    let open: Vec<Way> = []
+    let found = ""
+    for each in move std.mem.replace(mut ways, []) {
+        if each.host == host && each.port == port {
+            // Its ssh may have ended, as it does when the computer sleeps.
+            if !each.tunnel.alive() {
+                tunnel.close(each.tunnel)
+                continue
+            }
+            found = each.tunnel.base.clone()
         }
-        at += 1
+        open.push(each)
     }
+    for each in move open { ways.push(each) }
+    if found != "" { return found }
     let way = tunnel.open(w, host, "http://127.0.0.1:$port")?
     let base = way.base.clone()
     ways.push(Way { host: host.clone(), port, tunnel: way })
@@ -373,7 +394,7 @@ priv fn close_all(mut ways: Vec<Way>) needs { std.sys.Process } {
 }
 
 /// Follows whether there is a newer t3tui, and installs it.
-pub fn Shop.do_updates(s: Shop, bell: terminal.Waker)
+priv fn Shop.do_updates(s: Shop, bell: terminal.Waker)
     needs { http.Client, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Random, terminal.TermWakeSys } {
     let u = update.Updates.new(s.program)
     loop {
