@@ -59,3 +59,10 @@ test "a stream that ends without a reason did what it was to do" {
         assert a.toast.text == said
     }
 }
+
+test "a wait ends at the first of what there is to do" {
+    assert stage.sooner(-1, 40) == 40
+    assert stage.sooner(30, 40) == 30
+    assert stage.sooner(50, 40) == 40
+    assert stage.sooner(-1, -5) == 0
+}

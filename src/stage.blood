@@ -373,7 +373,16 @@ priv fn Stage.rest(s: Stage) -> i64 needs { std.sys.Clock } {
         let left = until(at, std.perf.now_ns())
         if out < 0 || left < out { out = left }
     }
+    // Nothing else wakes it for what the terminal does not say.
+    if s.watch.on { out = sooner(out, s.watch_at - when.now()) }
+    if s.looks > 0 { out = sooner(out, s.look_at - when.now()) }
     out
+}
+
+/// The shorter of two waits, where one below 0 is for ever, or over already when it is `left`.
+pub fn sooner(wait: i64, left: i64) -> i64 {
+    let ms = std.num.max(0, left)
+    if wait < 0 || ms < wait { ms } else { wait }
 }
 
 /// Runs the app until it ends.
