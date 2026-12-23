@@ -10,7 +10,6 @@ Package {
         Dep { name: "tls.io", source: .Blood, caps: [.Fs, .Net] }
         Dep { name: "image", source: .Blood }
         Dep { name: "vt", source: .Blood, caps: [.Env] }
-        Dep { name: "regex", source: .Blood }
     ]
     grants: [
         Grant { via: ["http", "schedule"], caps: [.Clock] }

@@ -208,7 +208,7 @@ priv fn Run.ask(mut r: Run, name: str, input: std.json.Value) -> Option<std.json
                         ("image", js.b(file.image)),
                         ("bytes", js.s(encoded(file.bytes))),
                     ]
-                    if !file.swatches.is_empty() {
+                    if file.painted {
                         let colors: Vec<std.json.Value> = []
                         for each in file.swatches { colors.push(js.n(each)) }
                         fields.push(("swatches", js.items(colors)))

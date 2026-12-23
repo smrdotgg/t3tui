@@ -44,6 +44,7 @@ pub fn draw_browser(mut a: app.App, mut f: frame.Frame, l: look.Look, rect: cell
     let _ = f.cells.titled(area, l.accent, transcript.cut(title, width - 6), l.bold)
     let paint = editor.Paint { placeholder: "Pick a place to start, or type a path", plain: l.plain, dim: l.dim, chosen: l.selected }
     a.browser.area = a.browser.editor.draw(mut f, cells.Rect { x: x + 3, y: y + 1, columns: width - 6, rows: 1 }, paint)
+    a.fields.push(app.FieldArea { what: "browser", rect: a.browser.area })
     let list: i64 = y + 3
     let count = a.browser.rows.len().to_i64()
     let top: i64 = std.num.max(0, std.num.min(count - rows, a.browser.at - rows + 1))

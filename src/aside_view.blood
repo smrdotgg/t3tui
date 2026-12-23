@@ -134,28 +134,7 @@ priv fn line_of(x: i64, y: i64, columns: i64) -> cells.Rect { cells.Rect { x, y,
 /// timer, which `App.hide_terminal` ends.
 priv fn settle_soon(mut a: app.App) {
     a.cancel(a.settling)
-    let which = act.Args { a: a.terminal.thread_id.clone(), b: a.terminal.id.clone() }
-    a.settling = a.after(pane.SETTLE, act.Act { run: settled, with: which })
-}
-
-priv fn settled(mut a: app.App, move with: act.Args) {
-    a.settling = 0
-    if !a.terminal.on || a.terminal.thread_id != with.a || a.terminal.id != with.b { return }
-    let size = a.terminal.settle()
-    let columns = js.n(size.cols.to_i64())
-    let rows = js.n(size.rows.to_i64())
-    for i in 0..a.session.watches.len() {
-        if a.session.watches[i].name != "terminal" { continue }
-        // After a lost connection it goes on as it was: an ended shell stays ended, with what it said.
-        let payload = a.session.watches[i].payload.clone()
-        js.set(mut payload, "resume", js.b(true))
-        js.set(mut payload, "cols", columns.clone())
-        js.set(mut payload, "rows", rows.clone())
-        session.amend(mut a, "terminal", payload)
-        break
-    }
-    let payload = js.object([("threadId", js.s(with.a)), ("terminalId", js.s(with.b)), ("cols", columns), ("rows", rows)])
-    a.call("terminal.resize", payload, act.ignore())
+    a.settling = a.after(pane.SETTLE, act.of(app.terminal_sized))
 }
 
 /// The tabs above a terminal: those of the thread, and one for a new one.

@@ -208,6 +208,7 @@ priv fn Stage.obey(mut s: Stage, desk: net.Desk, shop: worker.Shop)
                 .Save => shop.save(s.a.config)
                 .Restart(left) => if s.a.installed && s.end is .None { s.restart(left) }
                 .Work { id, job } => shop.work(id, job, s.a.session.base, s.a.session.server.token)
+                .Suspend => s.h.stop()
                 _ => {}
             }
         }

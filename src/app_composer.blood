@@ -112,7 +112,10 @@ priv fn attached_swatches(mut a: App, move with: act.Args, move reply: act.Reply
     if reply.failed { return }
     for i in 0..a.attached.len() {
         for j in 0..a.attached[i].files.len() {
-            if a.attached[i].files[j].id == with.n { a.attached[i].files[j].swatches = reply.numbers.clone() }
+            if a.attached[i].files[j].id == with.n {
+                a.attached[i].files[j].swatches = reply.numbers.clone()
+                a.attached[i].files[j].painted = true
+            }
         }
     }
     a.redraw()

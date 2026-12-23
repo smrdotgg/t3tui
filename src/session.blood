@@ -209,7 +209,6 @@ priv fn stream_ended(mut a: app.App, move with: act.Args, move reply: act.Reply)
 /// Takes one item of the list of projects and threads.
 pub fn heard(mut a: app.App, move item: std.json.Value) {
     let whole = js.str(item, "kind") == "snapshot"
-    a.session.shell.note(a.now)
     let changed = a.session.shell.apply(item)
     if whole {
         for i in 0..a.session.shell.threads.len() { a.noticed(i) }

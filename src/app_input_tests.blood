@@ -274,7 +274,7 @@ test "a button says what it does after a while, once until the mouse leaves" {
 
 test "scrolling keeps to a block until it is at the end" {
     let a = start()
-    a.transcript.order = [transcript.Block { id: "a" }, transcript.Block { id: "b" }, transcript.Block { id: "c" }]
+    for id in ["a", "b", "c"] { a.transcript.add(transcript.Block { id: "${id}" }) }
     a.layout.starts = [0, 30, 60]
     a.layout.total = 100
     a.layout.rows = 10
