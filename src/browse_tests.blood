@@ -1,0 +1,184 @@
+namespace browse_tests
+
+priv fn split(typed: str) -> (str, str) {
+    let both = browse.parts(typed)
+    (both.folder.clone(), both.leaf.clone())
+}
+
+test "splits, joins and climbs paths, on Windows servers too" {
+    assert split("~/code/sh") == ("~/code/", "sh")
+    assert split("code") == ("~/", "code")
+    assert split("~") == ("~/", "")
+    assert split("  ") == ("", "")
+    assert split("/srv/..") == ("/srv/../", "")
+    assert split("C:\\work\\sh") == ("C:\\work\\", "sh")
+    assert split("/odd\\name") == ("/", "odd\\name")
+    assert browse.under("C:\\work", "shop") == "C:\\work\\shop"
+    assert browse.under("/", "srv") == "/srv"
+    let climbs: Vec<(str, str)> = [("/a/b/", "/a/"), ("/a/b", "/a/"), ("/a", "/"), ("/", ""), ("~/", ""), ("C:\\", ""), ("C:\\a", "C:\\")]
+    for (path, up) in climbs { assert browse.above(path) == up }
+    assert browse.trimmed("/a/b//") == "/a/b"
+    assert browse.trimmed("C:/") == "C:/"
+    assert browse.pasted_path("\n  '/srv/my app'\r\n") == "/srv/my app"
+    assert browse.pasted_path("file:///srv/my%20app") == "/srv/my app"
+    assert browse.pasted_path("file:///srv/100%") == "/srv/100%"
+    assert browse.pasted_path(" \n ") == ""
+}
+
+test "knows a path from the top from a name" {
+    for path in ["/", "/a", "~", "~/a", "~\\a", "C:\\", "c:/a", "\\\\host\\a"] { assert browse.rooted(path) }
+    for path in ["", "a", "~a", "C:", "C:a", "\\a", "a/b"] { assert !browse.rooted(path) }
+}
+
+/// An app that is connected, with the browser open at a folder.
+priv fn opened() -> app.App {
+    let a = app.App.new(config.read("{}"), 1_000_000, 1)
+    a.session.on = true
+    a.session.phase = .Online
+    browse.open(mut a, [browse.Row { kind: "place", label: "/home/dev/code/", path: "/home/dev/code/" }])
+    a
+}
+
+/// The calls that wait for an answer, each with its tag.
+priv fn asked(a: app.App) -> Vec<str> {
+    let out: Vec<str> = []
+    for each in a.out {
+        if each is .Call { tag, payload, .. } { out.push("$tag ${js.encode(payload)}") }
+    }
+    out
+}
+
+/// Answers the first call, with an error where `problem` is one.
+priv fn reply(mut a: app.App, json: str, problem: str) {
+    for i in 0..a.out.len() {
+        let id: i64 = if a.out[i] is .Call { id, .. } { id } else { 0 }
+        if id == 0 { continue }
+        let _ = a.out.try_remove(i)
+        let value = js.parse(json)
+        a.replied(id, if problem == "" { act.Reply { json: value } } else { act.Reply { failed: true, problem: problem.clone(), sent: value } })
+        return
+    }
+}
+
+const CODE: str = "{\"parentPath\":\"/home/dev/code\",\"entries\":[{\"name\":\".cache\",\"fullPath\":\"/home/dev/code/.cache\"},{\"name\":\"blog\",\"fullPath\":\"/home/dev/code/blog\"},{\"name\":\"shop\",\"fullPath\":\"/home/dev/code/shop\"},{\"name\":\"shop-admin\",\"fullPath\":\"/home/dev/code/shop-admin\"}]}"
+
+priv fn rows(a: app.App) -> Vec<str> {
+    let out: Vec<str> = []
+    for row in a.browser.rows { out.push("${row.kind} ${if row.kind == "folder" { row.label } else { row.path }}") }
+    out
+}
+
+priv fn press(mut a: app.App, name: keys.Name) { let _ = browse.key(mut a, keys.Key { name, alone: true }) }
+
+priv fn types(mut a: app.App, text: str) {
+    for each in text.chars() { let _ = browse.key(mut a, keys.char(std.text.from_scalar(each))) }
+}
+
+test "lists the folders where it opens, and asks which hold a repository" {
+    let a = opened()
+    assert asked(a) == ["filesystem.browse {\"partialPath\":\"/home/dev/code/\"}"]
+    assert a.browser.loading() && !a.browser.slow(1_000_150) && a.browser.slow(1_000_151)
+    reply(mut a, CODE, "")
+    assert rows(a) == ["add /home/dev/code", "folder blog", "folder shop", "folder shop-admin", "new /home/dev/code"]
+    // Enter by reflex opens a folder, and adds nothing.
+    assert a.browser.at == 1
+    assert asked(a) == ["filesystem.getMetadata {\"paths\":[\"/home/dev/code/blog/.git\",\"/home/dev/code/shop/.git\",\"/home/dev/code/shop-admin/.git\"]}"]
+    reply(mut a, "{\"entries\":[{\"kind\":\"directory\"},null,{}]}", "")
+    assert a.browser.repositories == ["/home/dev/code/blog", "/home/dev/code/shop-admin"]
+}
+
+test "typing narrows the folders, and offers to make one" {
+    let a = opened()
+    reply(mut a, CODE, "")
+    types(mut a, "shop")
+    assert rows(a) == ["add /home/dev/code/shop", "folder shop", "folder shop-admin"]
+    types(mut a, "x")
+    assert rows(a) == ["create /home/dev/code/shopx"]
+    types(mut a, " ")
+    assert rows(a).is_empty() && a.browser.note() == "Nothing matches."
+}
+
+test "names a new folder, and goes back" {
+    let a = opened()
+    reply(mut a, CODE, "")
+    browse.name(mut a)
+    assert a.browser.note() == "Type a name for the new folder."
+    types(mut a, "blog")
+    assert a.browser.note() == "This folder is already there."
+    types(mut a, "s")
+    assert rows(a) == ["create /home/dev/code/blogs"]
+    assert browse.unname(mut a) && !browse.unname(mut a)
+    assert a.browser.editor.value == "/home/dev/code/"
+}
+
+test "an early enter opens what is found, and never makes what is not there" {
+    let a = opened()
+    reply(mut a, CODE, "")
+    let _ = browse.key(mut a, keys.Key { name: .Paste, text: "/srv/a/b" })
+    a.out = [a.out[a.out.len() - 1].clone()]
+    press(mut a, .Enter)
+    reply(mut a, "{\"pathMissing\":true}", "Failed to browse.")
+    assert rows(a) == ["create /srv/a/b"]
+    assert asked(a).is_empty() && !a.browser.busy
+    press(mut a, .Enter)
+    assert a.browser.busy && asked(a)[0].starts_with("projects.mutate ") && asked(a)[0].contains("\"createWorkspaceRootIfMissing\":true")
+    reply(mut a, "{}", "")
+    assert !a.browser.on && a.toast.text == "Added b."
+}
+
+test "says what went wrong, and asks again" {
+    let a = opened()
+    reply(mut a, "{\"cause\":{\"cause\":{\"message\":\"ENOTDIR: not a directory\"}}}", "Failed to browse.")
+    assert a.browser.failed() && a.browser.note() == "That is a file, not a folder."
+    press(mut a, .Enter)
+    assert asked(a).len() == 1 && a.browser.loading()
+    reply(mut a, "{\"failure\":\"windows_path_unsupported\"}", "Failed to browse.")
+    assert a.browser.note() == "This server does not run Windows, so it has no such path."
+}
+
+test "a second slash and a ~ start over" {
+    let a = opened()
+    types(mut a, "/")
+    assert a.browser.editor.value == "/"
+    types(mut a, "srv/~")
+    assert a.browser.editor.value == "~/"
+}
+
+test "the answers of a browser that was left do nothing to the next" {
+    let a = opened()
+    let first = a.out[0].clone()
+    browse.open(mut a, [browse.Row { kind: "place", label: "/srv/", path: "/srv/" }])
+    a.out = [first]
+    reply(mut a, CODE, "")
+    assert a.browser.rows.is_empty() && a.browser.loading()
+}
+
+test "adds a folder, or says why it could not" {
+    let a = opened()
+    reply(mut a, "{\"parentPath\":\"/home/dev/code\",\"entries\":[]}", "")
+    browse.choose(mut a, 0)
+    assert a.browser.busy
+    let calls = asked(a)
+    assert calls.len() == 1
+    assert calls[0].contains("\"type\":\"project.create\"") && calls[0].contains("\"workspaceRoot\":\"/home/dev/code\"")
+    reply(mut a, "{}", "No room left.")
+    assert a.browser.on && !a.browser.busy
+    assert a.browser.error == "No room left."
+    assert !a.toast.on
+    browse.choose(mut a, 0)
+    assert a.browser.busy && a.browser.error == ""
+    reply(mut a, "{\"id\":\"p9\"}", "")
+    assert !a.browser.on && !a.browser.busy
+    assert a.toast.on && a.toast.text == "Added code."
+}
+
+test "a folder that was added after its browser closed is only said" {
+    let a = opened()
+    reply(mut a, "{\"parentPath\":\"/home/dev/code\",\"entries\":[]}", "")
+    browse.choose(mut a, 0)
+    a.browser.on = false
+    browse.open(mut a, [browse.Row { kind: "place", label: "/srv/", path: "/srv/" }])
+    reply(mut a, "{\"id\":\"p9\"}", "")
+    assert a.browser.on
+    assert a.toast.text == "Added code."
+}
