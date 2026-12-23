@@ -196,21 +196,26 @@ For scripts, `t3tui threads` prints each thread's title, project, and state, sep
 - The browser preview, the file browser, and phone and simulator panes of T3 Code's side panel are not here.
 - The usage view shows how many limit resets an account has, but spending one takes the T3 Code app.
 - Requests for secrets, sign-in links, and handoffs between machines have to be answered in the T3 Code app.
+- A server on `https` has to take TLS 1.3, and a certificate from an authority this computer trusts. Over SSH neither matters.
 - It speaks T3 Code's orchestration protocol 2, and says so if the server is older or newer.
 
 This is an independent project, not made by the T3 Code team.
 
 ## Develop
 
-Built with [tui](https://tui-sdk.dev), and compiled to native code with [scriptc](https://github.com/vercel-labs/scriptc). On Windows it reads the console with [a little C](native/console.c), which says why. [scripts/window.mjs](scripts/window.mjs) gathers what draws the app's window, and [its licenses](scripts/window-licenses.txt) come with it. Node 24 runs the source as it is.
+Written in [Blood](https://blood-lang.org), version 0.0.19, with no other library than the ones that come with it. [native/console.c](native/console.c) asks Windows for the three things that Blood does not. [scripts/window.mjs](scripts/window.mjs) gathers what draws the app's window, and [its licenses](scripts/window-licenses.txt) come with it.
 
 ```sh
-npm install
-npm run dev            # against your saved servers
-npm test
-npm run typecheck
-npm run build          # a binary for this machine, in dist/
-node scripts/smoke.mjs dist/t3tui
+sh scripts/get-blood.sh ~/blood    # the compiler, for Linux and for Macs with Apple silicon
+export PATH="$HOME/blood:$PATH"    # it needs Clang too
+blood pkg fetch
+blood check
+blood test
+mkdir -p dist
+blood build --dev src/main.blood -o dist/t3tui    # in a minute, and slower than a release
+npm ci --prefix scripts && node scripts/smoke.mjs dist/t3tui
 ```
 
-Pushing a tag such as `v0.1.0` builds every platform, installs and runs each one on its own system, and then publishes the release.
+The app is a state that knows no clock, network or terminal: [src/app.blood](src/app.blood) takes keys and answers, and gives back what it wants done. [src/stage.blood](src/stage.blood) is the terminal, [src/net.blood](src/net.blood) the connection, and [src/worker.blood](src/worker.blood) all that takes time. So `sh scripts/replay.sh` can play whole sessions to it, and compares each screen with what t3tui showed when it was written in TypeScript, up to version 0.7.21.
+
+Pushing a tag such as `v0.1.0` builds every platform, installs and runs each one on its own system, and then publishes the release. Blood makes LLVM's own language for all of them on Linux, and each system makes its program of that with Clang.

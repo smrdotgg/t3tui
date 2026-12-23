@@ -15,8 +15,7 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 24
-          cache: npm
-      - run: npm ci
+      - run: npm ci --prefix scripts --ignore-scripts
       - run: |
           node scripts/window.mjs windows window/windows
           node scripts/window.mjs macos window/macos
@@ -157,11 +156,9 @@ jobs:
       - name: Install node-pty
         shell: bash
         run: |
-          mkdir -p "$RUNNER_TEMP/pty" node_modules
-          npm i --prefix "$RUNNER_TEMP/pty" node-pty@1.1.0 "tui@$(node -p 'require("./package-lock.json").packages["node_modules/tui"].version')"
-          cp -R "$RUNNER_TEMP/pty/node_modules/." node_modules/
+          npm ci --prefix scripts
           # Its package leaves this without the right to run.
-          chmod +x node_modules/node-pty/prebuilds/darwin-*/spawn-helper
+          chmod +x scripts/node_modules/node-pty/prebuilds/darwin-*/spawn-helper
       - name: Install and run
         if: runner.os != 'Windows'
         run: |

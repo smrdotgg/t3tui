@@ -1,4 +1,4 @@
-/// docs/icon.svg as PNGs, by width. Made from src/icon.ts.
+/// docs/icon.svg as PNGs, by width. Made by scripts/icon.mjs.
 namespace icon
 
 pub const SIZES: [i64; 7] = [16, 32, 48, 64, 128, 256, 512]

@@ -6,8 +6,8 @@ import { chmodSync, existsSync, mkdtempSync, readFileSync, renameSync, rmSync, w
 import { homedir, tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
+import xterm from "@xterm/headless"
 import pty from "node-pty"
-import { Vt } from "../src/vt.ts"
 
 const [folder = "release", only = ""] = process.argv.slice(2)
 const PORT = 8126
@@ -35,16 +35,18 @@ const NATIVE = /web re(sponse|quest)|response stream|number of bytes|\[o+ |is in
 function watch(file, args, more = {}, columns = 100) {
   return new Promise((done) => {
     const terminal = pty.spawn(file, args, { name: "xterm-256color", cols: columns, rows: 30, env: { ...env, ...more }, cwd: process.cwd() })
-    const vt = new Vt(columns, 30, (reply) => terminal.write(reply))
+    const vt = new xterm.Terminal({ cols: columns, rows: 30, scrollback: 0, allowProposedApi: true })
+    vt.onData((reply) => terminal.write(reply))
     const screens = []
     let raw = ""
     terminal.onData((data) => {
       raw += data
-      vt.write(data)
-      const now = vt.screen.map((row) => row.text.join("").trimEnd()).join("\n").trimEnd()
-      if (now !== screens.at(-1)) {
-        screens.push(now)
-      }
+      vt.write(data, () => {
+        const now = Array.from({ length: 30 }, (_, row) => vt.buffer.active.getLine(row)?.translateToString(true) ?? "").join("\n").trimEnd()
+        if (now !== screens.at(-1)) {
+          screens.push(now)
+        }
+      })
     })
     const start = Date.now()
     // The last of what it wrote can come after its end.

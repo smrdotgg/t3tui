@@ -3,12 +3,11 @@ import { spawn, spawnSync } from "node:child_process"
 import { createHash } from "node:crypto"
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs"
 import { createServer } from "node:http"
-import type { AddressInfo } from "node:net"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { after, before, test } from "node:test"
 
-/** install.sh with a made-up release. The real ones are installed when they are built, on every system. */
+/** Run it with `node --test test/`. install.sh with a made-up release. The real ones are installed when they are built, on every system. */
 const skip = process.platform === "win32"
 const work = mkdtempSync(join(tmpdir(), "t3tui-install-"))
 const release = join(work, "release")
@@ -25,7 +24,7 @@ const server = createServer((request, response) => {
   response.end(existsSync(file) ? readFileSync(file) : "")
 })
 
-function program(folder: string, version: string): void {
+function program(folder, version) {
   writeFileSync(join(folder, "t3tui"), `#!/bin/sh\n[ "$1" != --version ] || echo ${version}\n`)
   chmodSync(join(folder, "t3tui"), 0o755)
 }
@@ -41,7 +40,7 @@ before(async () => {
   const names = ["linux-x64", "linux-arm64", "macos-x64", "macos-arm64"]
   writeFileSync(join(release, "SHA256SUMS"), names.map((name) => `${sum}  t3tui-${name}.tar.gz\n`).join(""))
   copyFileSync(join(import.meta.dirname, "..", "install.sh"), join(release, "install.sh"))
-  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done))
+  await new Promise((done) => server.listen(0, "127.0.0.1", done))
 })
 after(() => {
   server.close()
@@ -49,7 +48,7 @@ after(() => {
 })
 
 let count = 0
-function folder(version: string): string {
+function folder(version) {
   const dir = join(work, `it's bin ${count++}`)
   mkdirSync(dir)
   if (version !== "") {
@@ -57,9 +56,9 @@ function folder(version: string): string {
   }
   return dir
 }
-function install(dir: string, more: { [name: string]: string } = {}): Promise<{ code: number | null; said: string }> {
+function install(dir, more = {}) {
   return new Promise((done) => {
-    const env = { ...process.env, HOME: work, T3TUI_BASE_URL: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, T3TUI_INSTALL: dir, T3TUI_NO_MODIFY_PATH: "1", T3TUI_NO_APP: "1", ...more }
+    const env = { ...process.env, HOME: work, T3TUI_BASE_URL: `http://127.0.0.1:${server.address().port}`, T3TUI_INSTALL: dir, T3TUI_NO_MODIFY_PATH: "1", T3TUI_NO_APP: "1", ...more }
     const child = spawn("sh", [join(import.meta.dirname, "..", "install.sh")], { env })
     let said = ""
     child.stdout.on("data", (chunk) => (said += String(chunk)))
@@ -67,7 +66,7 @@ function install(dir: string, more: { [name: string]: string } = {}): Promise<{ 
     child.on("close", (code) => done({ code, said }))
   })
 }
-const versionIn = (dir: string) => spawnSync(join(dir, "t3tui"), ["--version"], { encoding: "utf8" }).stdout.trim()
+const versionIn = (dir) => spawnSync(join(dir, "t3tui"), ["--version"], { encoding: "utf8" }).stdout.trim()
 const auto = { T3TUI_AUTO: "1" }
 
 test("many that update by themselves at once leave one whole program, and nothing else", { skip }, async () => {
@@ -114,35 +113,4 @@ test("it waits for its turn, and not for one that crashed", { skip }, async () =
   assert.equal((await install(dir)).code, 0)
   assert.equal(versionIn(dir), "2.10.0")
   assert.deepEqual(readdirSync(dir), ["t3tui"])
-})
-
-test("t3tui installs a newer version by itself, and then only wants to be started again", { skip }, async () => {
-  const dir = folder("0.0.1")
-  const real = { ...process.env }
-  Object.assign(process.env, { T3TUI_BASE_URL: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, T3TUI_NO_APP: "1", HOME: work })
-  const { Updates } = await import("../src/update.ts")
-  let alone = false
-  const updates = new Updates(join(dir, "t3tui"), () => alone, () => {})
-  await updates.ask()
-  assert.equal(updates.state, "update")
-  assert.equal(versionIn(dir), "0.0.1")
-  alone = true
-  const waits = updates.install()
-  assert.equal(updates.state, "")
-  await waits
-  assert.equal(versionIn(dir), "2.10.0")
-  assert.equal(updates.state, "restart")
-  // Where it cannot, a person has to.
-  const locked = folder("0.0.1")
-  chmodSync(locked, 0o555)
-  const other = new Updates(join(locked, "t3tui"), () => true, () => {})
-  const had = downloads
-  await other.ask()
-  assert.equal(other.state, process.getuid?.() === 0 ? "restart" : "update")
-  assert.equal(downloads, process.getuid?.() === 0 ? had + 1 : had)
-  chmodSync(locked, 0o755)
-  for (const name of ["T3TUI_BASE_URL", "T3TUI_NO_APP"]) {
-    delete process.env[name]
-  }
-  process.env.HOME = real.HOME
 })
