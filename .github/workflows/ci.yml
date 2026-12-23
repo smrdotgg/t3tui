@@ -26,4 +26,4 @@ jobs:
       - run: blood pkg fetch
       - run: blood check --all-errors
       - run: blood test
-      - run: node --test test/
+      - run: node --test test/*.test.mjs

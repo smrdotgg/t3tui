@@ -7,7 +7,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { after, before, test } from "node:test"
 
-/** Run it with `node --test test/`. install.sh with a made-up release. The real ones are installed when they are built, on every system. */
+/** Run it with `node --test test/*.test.mjs`. install.sh with a made-up release. The real ones are installed when they are built, on every system. */
 const skip = process.platform === "win32"
 const work = mkdtempSync(join(tmpdir(), "t3tui-install-"))
 const release = join(work, "release")
