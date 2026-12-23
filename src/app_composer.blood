@@ -1,5 +1,14 @@
-/// The composer: what is written, its files and completions, sending, plans, and the answers to what the agent asks.
+/// The composer: what is written, its files and completions, sending, plans, and the answers to
+/// what the agent asks.
 namespace app
+
+const PLAN_PREFIX: str = "PLEASE IMPLEMENT THIS PLAN:\n"
+/// Longer than a terminal takes between the letters it types itself, and shorter than anyone does.
+const BURST_MS: i64 = 60
+/// The most files T3 Code takes with one message.
+const MOST_FILES: u64 = 100
+/// How long the draft stays as it is before the server is asked for files with such a name.
+const LOOK_MS: i64 = 100
 
 /// One way to answer a request for approval.
 pub struct Decision {
@@ -8,52 +17,682 @@ pub struct Decision {
     pub warning: str
 }
 
-pub fn App.draft_key(a: App) -> str { "" }
+pub fn App.draft_key(a: App) -> str { a.thread.clone() }
 
-pub fn App.text(a: App) -> str { "" }
+pub fn App.text(a: App) -> str { a.drafts.get_cloned(a.thread) ?? "" }
 
-pub fn App.typed(mut _a: App, text: str) {}
+/// The composer changed by typing. Whoever changes `editor` by a key calls this after it.
+pub fn App.typed(mut a: App, text: str) {
+    let _ = a.unpick()
+    a.drafts.insert(a.draft_key(), text.clone())
+    a.recall = -1
+    a.complete(text)
+}
 
-pub fn App.set_text(mut _a: App, text: str) {}
+/// Replaces what the composer holds and puts its cursor at the end.
+pub fn App.set_text(mut a: App, text: str) {
+    a.drafts.insert(a.draft_key(), text.clone())
+    a.editor.load(text)
+    a.close_completions()
+}
 
-pub fn App.files_at(a: App) -> i64 { -1 }
+/// Puts text where the cursor is, as typing it does.
+pub fn App.write_text(mut a: App, text: str) {
+    a.editor.insert(text)
+    let value = a.editor.value.clone()
+    a.typed(value)
+}
 
-pub fn App.clear_draft(mut _a: App) {}
+/// Where the files of the draft on screen are in `attached`, or -1.
+pub fn App.files_at(a: App) -> i64 { files_of(a.attached, a.thread) }
 
-pub fn App.detach(mut _a: App, at: i64) {}
+priv fn files_of(all: Vec<Files>, key: str) -> i64 {
+    for i in 0..all.len() {
+        if all[i].key == key { return i.to_i64() }
+    }
+    -1
+}
 
-pub fn App.take(mut _a: App, key: str, move clip: clip.Clip) {}
+/// How many files the draft on screen has.
+pub fn App.file_count(a: App) -> i64 {
+    let at = a.files_at()
+    if at < 0 { 0 } else { a.attached[at.to_u64()].files.len().to_i64() }
+}
 
-pub fn App.drop(mut _a: App, pasted: str) -> bool { false }
+priv fn App.set_files(mut a: App, key: str, move files: Vec<clip.Attached>) {
+    let at = files_of(a.attached, key)
+    if at < 0 { a.attached.push(Files { key: key.clone(), files }) } else { a.attached[at.to_u64()].files = files }
+}
 
-pub fn App.undrop(mut _a: App) -> bool { false }
+pub fn App.clear_draft(mut a: App) {
+    a.set_text("")
+    let key = a.draft_key()
+    a.attached.retain(|each| each.key != key)
+}
 
-pub fn App.follow_typed(mut _a: App, key: keys.Key) {}
+pub fn App.detach(mut a: App, at: i64) {
+    let slot = a.files_at()
+    if slot >= 0 && at >= 0 { let _ = a.attached[slot.to_u64()].files.try_remove(at.to_u64()) }
+}
 
-pub fn App.paste_clipboard(mut _a: App) {}
+/// `name`, or with a number where a file has it already: every pasted picture is called image.png,
+/// and the agent should be able to tell them apart.
+priv fn free_name(files: Vec<clip.Attached>, name: str) -> str {
+    let out = name.clone()
+    let count: i64 = 2
+    while files.any(|other| other.name == out) {
+        let dot: u64 = name.rfind(".") ?? 0
+        out = if dot > 0 { "${name[..dot]}-$count${name[dot..]}" } else { "$name-$count" }
+        count += 1
+    }
+    out
+}
 
-pub fn App.close_completions(mut _a: App) {}
+/// Adds what a paste held to the draft it was pasted in, which may no longer be on screen.
+pub fn App.take(mut a: App, key: str, move clip: clip.Clip) {
+    if files_of(a.attached, key) < 0 { a.attached.push(Files { key: key.clone(), files: [] }) }
+    let slot = files_of(a.attached, key).to_u64()
+    let problem = clip.problem.clone()
+    for file in clip.files {
+        if a.attached[slot].files.len() >= MOST_FILES {
+            problem = "T3 Code takes $MOST_FILES files with one message."
+            break
+        }
+        let id = a.id()
+        let added = clip.Attached { id, name: free_name(a.attached[slot].files, file.name), ..file.clone() }
+        if added.image { a.work(.Swatches { bytes: added.bytes.clone() }, act.Then { run: attached_swatches, with: act.Args { n: id } }) }
+        a.attached[slot].files.push(added)
+    }
+    if clip.text != "" && key == a.thread { a.write_text(clip.text) }
+    if problem != "" { a.say(problem, true) }
+}
 
-pub fn App.complete(mut _a: App, text: str) {}
+/// The colors of an image that was attached. Its draft may have moved on.
+priv fn attached_swatches(mut a: App, move with: act.Args, move reply: act.Reply) {
+    if reply.failed { return }
+    for i in 0..a.attached.len() {
+        for j in 0..a.attached[i].files.len() {
+            if a.attached[i].files[j].id == with.n { a.attached[i].files[j].swatches = reply.numbers.clone() }
+        }
+    }
+    a.redraw()
+}
 
-pub fn App.accept_completion(mut _a: App, at: i64) {}
+/// Attaches the files whose paths a terminal pasted, as it does when they are dropped on it: whoever
+/// runs the app read them into `dropping`. False when it is text.
+pub fn App.drop(mut a: App, pasted: str) -> bool {
+    let .Some(found) = std.mem.replace(mut a.dropping, .None) else { return false }
+    let key = a.draft_key()
+    let before = a.file_count().to_u64()
+    let count = found.files.len()
+    let sound = found.problem == ""
+    a.take(key, found)
+    let ids: Vec<i64> = []
+    let other = false
+    let slot = a.files_at().to_u64()
+    for i in before..a.attached[slot].files.len() {
+        ids.push(a.attached[slot].files[i].id)
+        if !a.attached[slot].files[i].image { other = true }
+    }
+    if sound && ids.len() == count && other {
+        // It could have been a path that was copied, to be written about.
+        a.say("Press ctrl+z for ${if count == 1 { "its path" } else { "their paths" }} instead.", false)
+    }
+    a.dropped = Dropped { on: true, key, ids, text: pasted.clone() }
+    true
+}
 
-pub fn App.submit(mut _a: App, queue: bool) {}
+/// Writes the paths of the files that were just dropped, in place of the files.
+pub fn App.undrop(mut a: App) -> bool {
+    let dropped = std.mem.replace(mut a.dropped, Dropped {})
+    let at = a.files_at()
+    if !dropped.on || dropped.key != a.thread || at < 0 { return false }
+    let files = std.mem.replace(mut a.attached[at.to_u64()].files, [])
+    let had = files.len()
+    files.retain(|file| !dropped.ids.contains(file.id))
+    let gone = files.len() < had
+    a.attached[at.to_u64()].files = files
+    if !gone { return false }
+    a.toast = Toast {}
+    a.write_text(dropped.text[..glyph.end_trimmed(dropped.text)])
+    true
+}
 
-pub fn App.restore(mut _a: App, key: str, text: str, move files: Vec<clip.Attached>) {}
+/// Whether text begins as a path or a link to a file does.
+priv fn is_path_like(text: str) -> bool {
+    if text == "" { return false }
+    let first = text.byte(0)
+    let letter = (first >= 'a' && first <= 'z') || (first >= 'A' && first <= 'Z')
+    first == '"' || first == '\'' || first == '/' || first == '~' || text.starts_with("file:") || (letter && text.len() > 1 && text.byte(1) == ':')
+}
 
-pub fn App.browse_history(mut _a: App, by: i64) -> bool { false }
+/// Some terminals, such as the one in VS Code and older Windows consoles, type the path of a dropped
+/// file rather than paste it. It comes faster than anyone types, and is a file's path from end to
+/// end. This hears of each letter before it is typed. `dropping` is to say what `burst.text` names
+/// when the timer in `burst_timer` runs.
+pub fn App.follow_typed(mut a: App, key: keys.Key) {
+    let (from, _): (i64, i64) = a.editor.range()
+    let goes = a.burst.on && a.now - a.burst.at < BURST_MS && from == a.burst.from + a.burst.text.len().to_i64()
+    if !goes { a.burst = Burst { on: true, from } }
+    a.burst.text.push(key.text)
+    a.burst.at = a.now
+    a.cancel(a.burst_timer)
+    a.burst_timer = 0
+    if store.units(a.burst.text) < 4 || !is_path_like(a.burst.text) { return }
+    let with = act.Args { a: a.burst.text.clone(), b: a.draft_key(), n: a.burst.from }
+    a.burst_timer = a.after(BURST_MS, act.Act { run: burst_ended, with })
+}
 
-pub fn App.plan_ready(a: App) -> i64 { -1 }
+priv fn burst_ended(mut a: App, move with: act.Args) {
+    a.burst_timer = 0
+    let text = a.text()
+    let from = with.n.to_u64()
+    if with.b != a.thread || from > text.len() || !text.is_char_boundary(from) || !text[from..].starts_with(with.a) || !a.drop(with.a) { return }
+    a.editor.select(with.n, with.n + with.a.len().to_i64())
+    a.write_text("")
+    a.redraw()
+}
 
-pub fn App.implement_plan(mut _a: App) {}
+/// Reads the clipboard itself, for what a terminal cannot paste: images and files.
+pub fn App.paste_clipboard(mut a: App) {
+    a.reading += 1
+    a.work(.Clipboard, act.Then { run: clipboard_read, with: act.Args { a: a.draft_key() } })
+}
 
-pub fn App.questions(a: App) -> Vec<Question> { [] }
+priv fn clipboard_read(mut a: App, move with: act.Args, move reply: act.Reply) {
+    a.reading -= 1
+    if reply.failed {
+        a.say(reply.problem, true)
+        return
+    }
+    let found = std.mem.replace(mut reply.clip, clip.Clip {})
+    let nothing = found.files.len() == 0 && found.text == "" && found.problem == ""
+    a.take(with.a, found)
+    if nothing { a.say("The clipboard is empty.", false) }
+    a.redraw()
+}
 
-pub fn App.decisions(a: App) -> Vec<Decision> { [] }
+pub fn App.close_completions(mut a: App) {
+    a.completions = []
+    a.completion_at = 0
+    a.completion_for = ""
+    a.cancel(a.completion_timer)
+    a.completion_timer = 0
+}
 
-pub fn App.decide(mut _a: App, at: i64) {}
+/// Where the last word of a text starts, which is its end after a space.
+priv fn last_word(text: str) -> u64 {
+    let from: u64 = 0
+    let at: u64 = 0
+    while at < text.len() {
+        let (c, next): (u32, u64) = glyph.point_at(text, at)
+        if glyph.is_space(c) { from = next }
+        at = next
+    }
+    from
+}
 
-pub fn App.pick_option(mut _a: App, at: i64) {}
+priv fn is_skill(name: str) -> bool {
+    for i in 0..name.len() {
+        let b = name.byte(i)
+        let plain = (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9')
+        if !plain && b != '_' && b != ':' && b != '-' { return false }
+    }
+    true
+}
 
-pub fn App.answer_current(mut _a: App) {}
+/// Offers what the end of the draft could be: a command, a skill, or a file.
+pub fn App.complete(mut a: App, text: str) {
+    a.close_completions()
+    if a.shelling() { return }
+    let from = last_word(text)
+    let word = text[from..].clone()
+    if !word.starts_with("/") && !word.starts_with("$$") && !word.starts_with("@") { return }
+    let query = word[1..].clone()
+    if from == 0 && word.starts_with("/") {
+        let all = a.local_commands()
+        let more = a.agent_commands("/", text)
+        for i in 0..more.len() { all.push(more[i].clone()) }
+        a.completions = ranked(query, all)
+    } else if word.starts_with("$$") && is_skill(query) {
+        a.completions = ranked(query, a.agent_commands("$$", text))
+    } else if word.starts_with("@") {
+        a.complete_file(text, query)
+    }
+}
+
+/// Those that match what was typed, the best first.
+priv fn ranked(query: str, all: Vec<Completion>) -> Vec<Completion> {
+    let found: Vec<(i64, i64)> = []
+    for i in 0..all.len() {
+        let (_, after): (u32, u64) = glyph.point_at(all[i].label, 0)
+        let value = format.score(query, all[i].label[after..])
+        if value >= 0 { found.push((value, i.to_i64())) }
+    }
+    if query != "" { found.sort_by(|left, right| right.0.cmp(left.0)) }
+    let out: Vec<Completion> = []
+    for each in found { out.push(all[each.1.to_u64()].clone()) }
+    out
+}
+
+/// The commands of t3tui itself, with what they do. Those after `/settings` need a thread.
+priv fn command_list() -> Vec<(str, str)> {
+    [
+        ("/new", "Start a new thread")
+        ("/editor", "Open the folder in your editor")
+        ("/model", "Change the model")
+        ("/permissions", "Change what the agent may do")
+        ("/plan", "Plan before building")
+        ("/build", "Leave plan mode")
+        ("/usage", "Show cost, tokens and limits")
+        ("/settings", "Change how t3tui looks and works")
+        ("/diff", "Show what changed")
+        ("/side", "Start a side chat")
+        ("/fork", "Fork this thread from a message")
+        ("/terminal", "Open a terminal")
+        ("/git", "Commit, push, or switch branch")
+        ("/rename", "Rename this thread")
+        ("/move", "Move this thread to another project")
+        ("/settle", "Settle this thread")
+        ("/copy", "Copy the last reply")
+    ]
+}
+
+const WITHOUT_THREAD: u64 = 8
+
+priv fn App.local_commands(a: App) -> Vec<Completion> {
+    let out: Vec<Completion> = []
+    for each in command_list() {
+        if a.thread == "" && out.len() == WITHOUT_THREAD { break }
+        out.push(Completion { label: each.0.clone(), detail: each.1.clone(), run: act.text(run_command, each.0) })
+    }
+    out
+}
+
+priv fn run_command(mut a: App, move with: act.Args) {
+    let id = a.thread.clone()
+    match with.a {
+        "/new" => a.new_thread("")
+        "/editor" => {
+            let editor = aside.editor(a)
+            aside.open_editor(mut a, editor)
+        }
+        "/model" => a.pick_model()
+        "/permissions" => a.pick_mode()
+        "/plan" => a.set_planning(true)
+        "/build" => a.set_planning(false)
+        "/usage" => usage.show(mut a, a.usage.metric)
+        "/settings" => a.pick_settings()
+        "/diff" => a.show_diff(.Thread)
+        "/side" => a.side_chat()
+        "/fork" => a.pick_fork()
+        "/terminal" => a.toggle_terminal()
+        "/git" => aside.pick_git(mut a)
+        "/rename" => a.rename(id)
+        "/move" => a.pick_move(id)
+        "/settle" => a.toggle_settled(id)
+        "/copy" => a.copy_reply()
+        _ => {}
+    }
+}
+
+/// The commands or skills of the agent that begin with `mark`, but those that t3tui has too.
+priv fn App.agent_commands(a: App, mark: str, text: str) -> Vec<Completion> {
+    let out: Vec<Completion> = []
+    let .Some(provider) = a.provider(js.str(a.selection(), "instanceId")) else { return out }
+    let before: view str = text[..(text.rfind(mark) ?? 0)]
+    let own = command_list()
+    for command in provider.commands {
+        if command.name.starts_with(mark) && !own.any(|each| each.0 == command.name) {
+            out.push(Completion { label: command.name.clone(), detail: command.detail.clone(), text: "$before${command.name} ", run: act.none() })
+        }
+    }
+    out
+}
+
+priv fn App.complete_file(mut a: App, text: str, query: str) {
+    let cwd = a.folder()
+    if !a.session.on || cwd == "" { return }
+    a.completion_for = text.clone()
+    a.completion_timer = a.after(LOOK_MS, act.Act { run: look_for_files, with: act.Args { a: text.clone(), b: query.clone(), c: cwd } })
+}
+
+priv fn look_for_files(mut a: App, move with: act.Args) {
+    a.completion_timer = 0
+    session.search_files(mut a, with.c, with.b, act.Then { run: files_found, with: act.Args { a: with.a.clone(), b: with.b.clone() } })
+}
+
+priv fn files_found(mut a: App, move with: act.Args, move reply: act.Reply) {
+    // The draft may have moved on while the server looked.
+    if reply.failed || a.completion_for != with.a || a.text() != with.a { return }
+    let before: view str = with.a[..with.a.len() - with.b.len() - 1]
+    let found: Vec<Completion> = []
+    for entry in js.list(reply.json, "entries") {
+        let path = js.str(entry, "path")
+        let label = if store.text(entry, "kind") == "directory" { "$path/" } else { path.clone() }
+        found.push(Completion { label, detail: "", text: "$before${transcript.mention(path)} ", run: act.none() })
+    }
+    a.completions = found
+    a.completion_at = 0
+    a.redraw()
+}
+
+pub fn App.accept_completion(mut a: App, at: i64) {
+    if at < 0 || at >= a.completions.len().to_i64() { return }
+    let text = a.completions[at.to_u64()].text.clone()
+    let what = a.completions[at.to_u64()].run.clone()
+    a.set_text(text)
+    if text != "" { return }
+    let run = what.run
+    run(mut a, what.with)
+}
+
+/// Sends what is written. With `queue` it waits for the turn that goes on.
+pub fn App.submit(mut a: App, queue: bool) {
+    let text = format.trimmed(a.text()).to_owned()
+    if !a.session.on { return }
+    if a.reading > 0 {
+        a.say("Still reading the clipboard.", false)
+        return
+    }
+    if text == "" && a.file_count() == 0 {
+        if !queue && a.plan_ready() >= 0 { a.implement_plan() }
+        return
+    }
+    for command in a.local_commands() {
+        if command.label == text {
+            let run = command.run.clone()
+            a.set_text("")
+            a.run(run)
+            return
+        }
+    }
+    if !a.online() {
+        a.say("Not connected. Your message is still here.", true)
+        return
+    }
+    if a.read_only() {
+        a.say("This agent is run by its provider, and takes no messages.", false)
+        return
+    }
+    if a.shelling() {
+        a.run_shell()
+        return
+    }
+    a.anchor = Anchor {}
+    if a.draft.on {
+        a.launch(text)
+        return
+    }
+    let at = a.kept()
+    if at < 0 { return }
+    let thread = a.thread.clone()
+    a.unused.retain(|each| each != thread)
+    let waits = queue && a.session.kept[at.to_u64()].active_run().is_some()
+    let files = a.take_files()
+    let id = a.id()
+    a.sending.push(Sending { id, thread_id: thread.clone(), text: text.clone(), queued: waits })
+    a.clear_draft()
+    let then = act.Then { run: message_sent, with: act.Args { a: thread.clone(), b: text.clone(), n: id, files: files.clone() } }
+    session.send(mut a, thread, text, waits, files, then)
+}
+
+/// The files of the draft on screen, which has none after this.
+priv fn App.take_files(mut a: App) -> Vec<clip.Attached> {
+    let at = a.files_at()
+    if at < 0 { [] } else { std.mem.replace(mut a.attached[at.to_u64()].files, []) }
+}
+
+priv fn message_sent(mut a: App, move with: act.Args, move reply: act.Reply) {
+    a.sending.retain(|each| each.id != with.n)
+    a.redraw()
+    if reply.failed {
+        a.restore(with.a, with.b, with.files)
+        a.say(reply.problem, true)
+    }
+}
+
+/// Puts a message that did not go out back in the composer, over nothing written since.
+pub fn App.restore(mut a: App, key: str, text: str, move files: Vec<clip.Attached>) {
+    let since = a.drafts.get_cloned(key) ?? ""
+    a.drafts.insert(key.clone(), if since == "" { text.clone() } else if text == "" { since } else { "$text\n$since" })
+    let at = files_of(a.attached, key)
+    if at >= 0 {
+        for file in std.mem.replace(mut a.attached[at.to_u64()].files, []) { files.push(file.clone()) }
+    }
+    a.set_files(key, files)
+    if key == a.thread {
+        let whole = a.text()
+        a.editor.load(whole)
+    }
+}
+
+/// Starts the thread that is being written with its first message.
+priv fn App.launch(mut a: App, text: str) {
+    if a.sending.len() > 0 { return }
+    if a.draft.project_id == "" {
+        a.pick_project()
+        return
+    }
+    if store.text(a.draft.model, "instanceId") == "" {
+        a.say("No provider on this server is ready to use.", true)
+        return
+    }
+    let files = a.take_files()
+    let id = a.id()
+    a.sending.push(Sending { id, thread_id: "", text: text.clone(), queued: false })
+    a.clear_draft()
+    let draft = a.draft.clone()
+    let then = act.Then { run: thread_launched, with: act.Args { b: text.clone(), n: id, m: draft.id, files: files.clone() } }
+    session.launch(mut a, draft, text, files, then)
+}
+
+priv fn thread_launched(mut a: App, move with: act.Args, move reply: act.Reply) {
+    // Another thread may have been opened or begun meanwhile.
+    let same = a.draft.on && a.draft.id == with.m
+    let id = reply.text.clone()
+    message_sent(mut a, with, reply)
+    if id != "" && same { a.open_thread(id) }
+}
+
+/// Goes through what was asked here before. False when there is nothing that way.
+pub fn App.browse_history(mut a: App, by: i64) -> bool {
+    let at = a.kept()
+    if at < 0 { return false }
+    let prompts = a.session.kept[at.to_u64()].prompts()
+    let count = prompts.len().to_i64()
+    if count == 0 { return false }
+    if a.recall < 0 {
+        if by > 0 { return false }
+        a.recalled = a.text()
+        a.recall = count
+    }
+    let next: i64 = a.recall + by
+    if next < 0 { return true }
+    if next >= count {
+        a.set_text(a.recalled.clone())
+        a.recall = -1
+        return true
+    }
+    a.set_text(prompts[next.to_u64()])
+    a.recall = next
+    true
+}
+
+// Plans
+
+/// The plan the thread ended on, while it waits for a decision: where it is in the thread's items,
+/// or -1.
+pub fn App.plan_ready(a: App) -> i64 {
+    let slot = a.kept()
+    if slot < 0 { return -1 }
+    let thread: view store.ThreadModel = a.session.kept[slot.to_u64()]
+    if !thread.loaded || !a.planning() || thread.active_run().is_some() { return -1 }
+    let at = thread.items.len()
+    while at > 0 {
+        at -= 1
+        if thread.items[at].kind == "proposed_plan" { return at.to_i64() }
+        if thread.items[at].kind == "user_message" { return -1 }
+    }
+    -1
+}
+
+pub fn App.implement_plan(mut a: App) {
+    let at = a.plan_ready()
+    if at < 0 { return }
+    let markdown = js.str(a.session.kept[a.kept().to_u64()].items[at.to_u64()].raw, "markdown")
+    let text = "$PLAN_PREFIX${format.trimmed(markdown)}"
+    a.anchor = Anchor {}
+    let thread = a.thread.clone()
+    let fields = js.object([("interactionMode", js.s("default"))])
+    session.command(mut a, "thread.interaction-mode.set", thread, fields, act.Then { run: plan_left, with: act.Args { a: thread.clone(), b: text } })
+}
+
+priv fn plan_left(mut a: App, move with: act.Args, move reply: act.Reply) {
+    if reply.failed {
+        a.say(reply.problem, true)
+        return
+    }
+    session.send(mut a, with.a, with.b, false, [], reported())
+}
+
+// Requests
+
+/// A list of the row that explains what the agent waits for.
+priv fn App.asked_list(a: App, key: str) -> Vec<std.json.Value> {
+    let slot = a.kept()
+    if slot < 0 { return [] }
+    let thread: view store.ThreadModel = a.session.kept[slot.to_u64()]
+    let .Some((_, item)) = thread.pending_request() else { return [] }
+    js.list(thread.items[item.to_u64()].raw, key)
+}
+
+/// True unless it says false.
+priv fn unless_off(v: std.json.Value, key: str) -> bool { !(js.get(v, key) is .Bool(false)) }
+
+pub fn App.questions(a: App) -> Vec<Question> {
+    let out: Vec<Question> = []
+    for item in a.asked_list("questions") {
+        let options: Vec<Answer> = []
+        for option in js.list(item, "options") {
+            let label = js.str(option, "label")
+            let value = js.str(option, "value")
+            options.push(Answer { detail: js.str(option, "description"), value: if value == "" { label.clone() } else { value }, label })
+        }
+        out.push(Question {
+            id: js.str(item, "id")
+            header: js.str(item, "header")
+            text: js.str(item, "question")
+            options
+            multi: js.bool(item, "multiSelect")
+            custom: unless_off(item, "allowCustomAnswer")
+            required: unless_off(item, "required")
+        })
+    }
+    out
+}
+
+pub fn App.decisions(a: App) -> Vec<Decision> {
+    let out: Vec<Decision> = []
+    for option in a.asked_list("options") {
+        out.push(Decision { id: js.str(option, "decision"), label: js.str(option, "label"), warning: js.str(option, "warning") })
+    }
+    if out.len() > 0 { return out }
+    [
+        Decision { id: "accept", label: "Allow once", warning: "" }
+        Decision { id: "acceptForSession", label: "Allow for this session", warning: "" }
+        Decision { id: "decline", label: "Decline", warning: "" }
+    ]
+}
+
+pub fn App.decide(mut a: App, at: i64) {
+    let all = a.decisions()
+    if !a.panel.on || at < 0 || at >= all.len().to_i64() || a.panel.sending { return }
+    a.respond("decision", js.s(all[at.to_u64()].id))
+}
+
+priv fn App.respond(mut a: App, key: str, move value: std.json.Value) {
+    if a.thread == "" || !a.session.on { return }
+    a.panel.sending = true
+    let id = a.panel.request_id.clone()
+    let fields = js.object([("requestId", js.s(id)), (key.clone(), value)])
+    session.command(mut a, "runtime-request.respond", a.thread.clone(), fields, act.Then { run: responded, with: act.Args { a: id } })
+}
+
+priv fn responded(mut a: App, move with: act.Args, move reply: act.Reply) {
+    if !reply.failed { return }
+    if a.panel.request_id == with.a { a.panel.sending = false }
+    a.say(reply.problem, true)
+}
+
+/// The question on screen.
+priv fn App.question(a: App) -> Option<Question> { a.questions().get_cloned(a.panel.step.to_u64()) }
+
+/// Picks an option of the question on screen, and answers it unless it takes several.
+pub fn App.pick_option(mut a: App, at: i64) {
+    let .Some(question) = a.question() else { return }
+    if !a.panel.on || a.panel.sending || at < 0 || at >= question.options.len().to_i64() { return }
+    let value = question.options[at.to_u64()].value.clone()
+    a.panel.at = at
+    if !question.multi {
+        a.answer_with(js.s(value))
+        return
+    }
+    let had = a.panel.picked.contains(value)
+    if had { a.panel.picked.retain(|each| each != value) } else { a.panel.picked.push(value) }
+}
+
+/// Answers with what is typed, checked, or under the keys.
+pub fn App.answer_current(mut a: App) {
+    let .Some(question) = a.question() else { return }
+    if !a.panel.on || a.panel.sending { return }
+    let custom = format.trimmed(a.panel.custom.value).to_owned()
+    if custom != "" && question.custom {
+        a.answer_with(js.s(custom))
+        return
+    }
+    if question.multi {
+        let picked: Vec<std.json.Value> = []
+        for option in question.options {
+            if a.panel.picked.contains(option.value) { picked.push(js.s(option.value)) }
+        }
+        if picked.len() > 0 {
+            a.answer_with(js.items(picked))
+        } else if !question.required {
+            a.answer_with(.Null)
+        } else {
+            a.say("Pick at least one with Space, or type an answer.", false)
+        }
+        return
+    }
+    if question.options.get_view(a.panel.at.to_u64()) is .Some(option) {
+        a.answer_with(js.s(option.value))
+    } else if !question.required {
+        a.answer_with(.Null)
+    }
+}
+
+/// Keeps the answer to the question on screen, null for none, and goes to the next one. After the
+/// last the agent gets them all.
+priv fn App.answer_with(mut a: App, move value: std.json.Value) {
+    let questions = a.questions()
+    let step = a.panel.step.to_u64()
+    if !a.panel.on || step >= questions.len() { return }
+    if value.is_null() {
+        let rest = js.empty()
+        for key in js.keys(a.panel.answers) {
+            if key != questions[step].id { js.set(mut rest, key, js.get(a.panel.answers, key)) }
+        }
+        a.panel.answers = rest
+    } else {
+        js.set(mut a.panel.answers, questions[step].id, value)
+    }
+    a.panel.picked = []
+    a.panel.custom = field.Field.new()
+    a.panel.at = 0
+    if step + 1 < questions.len() {
+        a.panel.step += 1
+        return
+    }
+    a.respond("answers", a.panel.answers.clone())
+}

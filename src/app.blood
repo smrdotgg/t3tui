@@ -73,6 +73,8 @@ pub struct Viewer {
 /// A thread that is not started yet.
 pub struct Draft {
     pub on: bool = false
+    /// Tells it from one that was begun later.
+    pub id: i64 = 0
     pub project_id: str = ""
     pub worktree: bool = false
     pub model: std.json.Value = .Null
@@ -347,6 +349,8 @@ pub struct App {
     pub config: config.Config
     pub session: session.Session
     pub connect: Connect = Connect {}
+    /// What stands for the fields of a thread that is not there: always null.
+    pub nothing: std.json.Value = .Null
     /// The id of the thread on screen, or "" while a new one is being written.
     pub thread: str = ""
     pub draft: Draft = Draft {}
@@ -431,6 +435,8 @@ pub struct App {
     pub terminal: pane.Terminal = pane.Terminal.none()
     /// The timer until a terminal that changed its size tells the server, or 0.
     pub settling: i64 = 0
+    /// What was typed in terminals and is not with the server yet, in order.
+    pub writes: Vec<Write> = []
     /// The cells a terminal gets, as last drawn.
     pub room_columns: i64 = 80
     pub room_rows: i64 = 24
@@ -557,7 +563,8 @@ pub fn App.tick(mut a: App, now: i64) {
         if a.timers[slot].every > 0 {
             a.timers[slot].at = at + a.timers[slot].every
         } else {
-            let _ = a.timers.try_remove(slot)
+            let id = a.timers[slot].id
+            a.timers.retain(|each| each.id != id)
         }
         let go = run.run
         go(mut a, run.with)
@@ -583,7 +590,7 @@ pub fn App.soon(mut a: App, move then: act.Then, move reply: act.Reply) {
 pub fn App.settle_ready(mut a: App) {
     while a.ready.len() > 0 {
         let next = a.ready[0].clone()
-        let _ = a.ready.try_remove(0)
+        a.ready.retain(|each| each.id != next.id)
         a.answer(next.id, next.reply)
     }
 }
@@ -600,7 +607,7 @@ pub fn App.answer(mut a: App, id: i64, move reply: act.Reply) {
     for i in 0..a.waiting.len() {
         if a.waiting[i].id == id {
             let then = a.waiting[i].then.clone()
-            let _ = a.waiting.try_remove(i)
+            a.waiting.retain(|each| each.id != id)
             let run = then.run
             run(mut a, then.with, reply)
             return

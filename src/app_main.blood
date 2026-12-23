@@ -105,7 +105,7 @@ pub fn App.settle(mut a: App) {
             a.open_thread(thread)
             if terminal != "" { a.open_terminal(terminal, "", false) }
         } else if rows.len() > 0 {
-            let id = a.session.shell.threads[rows[0].to_u64()].id().clone()
+            let id = a.session.shell.threads[rows[0].to_u64()].id().to_owned()
             a.open_thread(id)
         } else {
             a.new_thread("")
@@ -141,7 +141,7 @@ pub fn App.on_screen(a: App, id: str) -> bool { a.focused && !a.usage.open && a.
 /// A thread's row is new, or changed. `at` is where it is in the shell.
 pub fn App.noticed(mut a: App, at: u64) {
     let attention = a.session.shell.threads[at].attention()
-    let id = a.session.shell.threads[at].id().clone()
+    let id = a.session.shell.threads[at].id().to_owned()
     if a.on_screen(id) && (attention is .Done || attention is .Failed) { session.visit(mut a, id) }
     if a.notices.noticed(a.session.shell.threads[at], a.now) { a.ring(id) }
     a.await_notices()
