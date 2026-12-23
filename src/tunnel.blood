@@ -78,7 +78,8 @@ pub fn open(w: socket.Watch, target: str, base: str) -> Tunnel
         "BatchMode=yes",
         target.clone(),
     ]
-    let how = std.sys.SpawnOptions { stdin: .Null, stdout: .Null, ..std.sys.SpawnOptions.piped() }
+    // In this program's group, so that ctrl+c in the terminal, or its end, ends both.
+    let how = std.sys.SpawnOptions { stdin: .Null, stdout: .Null, own_group: false, ..std.sys.SpawnOptions.piped() }
     let child = std.sys.spawn_io(cmd, how) catch { e => fail unstarted(e) }
     let until = socket.after(20_000)
     while std.sys.Clock.now() < until {

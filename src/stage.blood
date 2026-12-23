@@ -1,0 +1,471 @@
+/// The app in its terminal: what is typed and what the server says goes in, and what the app wants
+/// done is done, by the terminal itself or by a task beside this one.
+namespace stage
+
+const MS: u64 = 1_000_000
+/// The least time between two frames while events pour in, in ns: more than an eye or a terminal
+/// makes use of.
+const FRAME: u64 = 12 * MS
+/// How long events are taken in before a frame that waits is drawn, in ns.
+const PATIENCE: u64 = 12 * MS
+
+/// What a t3tui ends with to be started again, by the one that started it.
+const AGAIN: i64 = 75
+/// What a shell calls the end of a program whose terminal went away.
+const HUNG_UP: i64 = 129
+
+pub struct Start {
+    pub config: config.Config
+    pub server: Option<config.Server> = .None
+    pub mouse: bool = true
+    /// The file of the t3tui that started this one and waits for it, or "".
+    pub resumed: str = ""
+    /// What that one had open, or null.
+    pub left: std.json.Value = .Null
+}
+
+enum End {
+    Quit
+    Gone
+    /// Goes on in the t3tui that is installed now, with what this file says.
+    Restart(str)
+}
+
+/// When frames were drawn, by the clock that never jumps.
+pub struct Pace {
+    /// When the last frame was, and what it cost.
+    pub at: u64 = 0
+    pub cost: u64 = 0
+    /// Whether a person did something that shows, and waits for it.
+    pub urgent: bool = false
+}
+
+/// When the next frame is due, or `.None` where nothing changes. One that costs much leaves as much
+/// time for the rest.
+pub fn Pace.due(p: Pace, dirty: bool, animated: bool) -> Option<u64> {
+    if dirty { return .Some(if p.urgent { p.at } else { p.at + std.num.max(FRAME, p.cost) }) }
+    if animated { .Some(p.at + look.SPIN_MS.to_u64() * MS) } else { .None }
+}
+
+/// The milliseconds until `at`, and not a moment less.
+pub fn until(at: u64, now: u64) -> i64 { if at <= now { 0 } else { ((at - now + MS - 1) / MS).to_i64() } }
+
+/// Gives the app the time, for its timers. The clock may have been set back, or the computer may
+/// have slept: then the timers go on from now, and a repeated one goes once.
+pub fn set_clock(mut a: app.App, now: i64) {
+    let back = a.now - now
+    for i in 0..a.timers.len() {
+        if back > when.SECOND { a.timers[i].at -= back }
+        if a.timers[i].every > 0 && a.timers[i].at + a.timers[i].every <= now { a.timers[i].at = now }
+    }
+    if back > when.SECOND { a.now = now }
+}
+
+/// The shape a sequence gives the pointer. The terminal keeps the way back from it.
+pub fn shape_in(sequence: str) -> Option<str> {
+    if !sequence.starts_with("\x1b]22;") { return .None }
+    let rest = sequence[5..]
+    let end = rest.find("\x1b") ?? (rest.find("\x07") ?? rest.len())
+    .Some(rest[..end].clone())
+}
+
+/// Whether what is typed is for what the screen shows, which has to be up to date for it. A run of
+/// letters, or of moves, is not.
+priv fn looks(key: keys.Key) -> bool {
+    if key.mouse is .Some(m) { return m.action is .Press | .Release | .Drag }
+    match key.name {
+        .Up | .Down | .Left | .Right | .Home | .End | .PageUp | .PageDown => false
+        _ => !key.types()
+    }
+}
+
+// The connection, which `t3tui threads` has too.
+
+/// Asks the connection for what is its to do. Gives back any other effect.
+pub fn ask(desk: net.Desk, move what: fx.Effect) -> Option<fx.Effect> {
+    match move what {
+        .Connect { epoch, server } => desk.ask(.Connect { epoch, server })
+        .Disconnect => desk.ask(.Disconnect)
+        .Call { id, tag, payload } => desk.ask(.Call { id, tag, payload })
+        .Stream { id, tag, payload } => desk.ask(.Stream { id, tag, payload })
+        .Cancel(id) => desk.ask(.Cancel(id))
+        other => return .Some(other)
+    }
+    .None
+}
+
+/// Tells the app what the connection said.
+pub fn hear(mut a: app.App, move event: net.Event) {
+    match move event {
+        .Opened { epoch, base } => session.opened(mut a, epoch, base)
+        .Lost { epoch, reason } => session.lost(mut a, epoch, reason)
+        .Blocked { epoch, problem } => session.blocked(mut a, epoch, problem)
+        .Reply { id, reply } => a.replied(id, reply)
+        .Item { id, value } => a.streamed(id, value)
+        .Ended { id, reason } => a.replied(id, act.failure(reason))
+    }
+    a.settle_ready()
+}
+
+// What the app does again and again.
+
+priv fn freshen(mut a: app.App, move _w: act.Args) {
+    usage.keep_fresh(mut a)
+    // The ages in the sidebar.
+    a.redraw()
+}
+
+priv fn see_usage(mut a: app.App, move _w: act.Args) {
+    if usage.due(a) { a.redraw() }
+}
+
+priv fn look_for_updates(mut a: app.App, move _w: act.Args) {
+    a.work(.Update { auto: a.config.auto_update }, act.Then { run: updates_told, with: act.Args {} })
+}
+
+priv fn updates_told(mut a: app.App, move _w: act.Args, move reply: act.Reply) {
+    if reply.failed { return }
+    a.updates = update.Updates.read(reply.json)
+    a.redraw()
+}
+
+priv fn editors_told(mut a: app.App, move _w: act.Args, move reply: act.Reply) {
+    let found: Vec<str> = []
+    for i in 0..js.size(reply.json) {
+        found.push(js.text(reply.json.at(i) catch { _ => continue }))
+    }
+    a.local_editors = found
+    a.redraw()
+}
+
+/// Whatever the time zone says, for the days of the usage view and the hours of a snooze.
+priv fn find_zone(mut a: app.App, now: i64) needs { std.sys.Env, std.sys.Fs, std.sys.Clock } {
+    a.zone = usage.Zone.here(zone.time_zone(), now)
+    a.local = zone.Local.here(now)
+}
+
+priv fn seed() -> u64 needs { std.sys.Random, std.sys.Clock } {
+    let bytes = std.sys.Random.bytes(8) catch { _ => return std.sys.Clock.now() }
+    let out: u64 = 0
+    for each in bytes { out = (out << 8) | each.to_u64() }
+    out
+}
+
+priv fn new_app(s: Start, program: str) -> app.App needs { std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Random } {
+    let now = when.now()
+    let a = app.App.new(s.config.clone(), now, seed())
+    a.mouse = s.mouse
+    a.home = disk.home()
+    a.installed = disk.is_installed(program)
+    a.has_window = a.installed && disk.os() == .Windows
+    a.updating = a.installed
+    find_zone(mut a, now)
+    let _ = a.every(30_000, act.of(freshen))
+    let _ = a.every(when.SECOND, act.of(see_usage))
+    if a.installed {
+        look_for_updates(mut a, act.Args {})
+        let _ = a.every(when.HOUR, act.of(look_for_updates))
+    }
+    a.work(.Editors, act.Then { run: editors_told, with: act.Args {} })
+    a.start(s.server)
+    if !(s.left is .Null) { a.resume(s.left) }
+    a.settle_ready()
+    a
+}
+
+/// The app with its terminal.
+priv struct Stage {
+    h: host.Host
+    f: frame.Frame
+    a: app.App
+    pace: Pace = Pace {}
+    began: u64
+    /// When to look at the time zone again.
+    zone_at: i64
+    /// The file that says where the app goes on after a restart: the one this t3tui was given, or "".
+    resumed: str
+    end: Option<End> = .None
+}
+
+/// Does what the app wants done, in its order.
+priv fn Stage.obey(mut s: Stage, desk: net.Desk, shop: worker.Shop)
+    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Clock, terminal.HostSys, std.os.Libc, std.os.ExitCleanup } {
+    s.a.settle_ready()
+    while s.a.out.len() > 0 {
+        for each in move std.mem.replace(mut s.a.out, []) {
+            let left = ask(desk, each)
+            let .Some(what) = move left else { continue }
+            match move what {
+                .Quit => if s.end is .None { s.end = .Some(.Quit) }
+                .Terminal(sequence) => {
+                    if shape_in(sequence) is .Some(shape) { s.h.point(shape) } else { let _ = s.h.write(sequence) }
+                }
+                .Copy(text) => {
+                    let _ = s.h.clip(text)
+                    // Terminal.app does not let an app set the clipboard.
+                    if disk.os() == .Mac { shop.hand_over(text) }
+                }
+                .Save => shop.save(s.a.config)
+                .Restart(left) => if s.a.installed && s.end is .None { s.restart(left) }
+                .Work { id, job } => shop.work(id, job, s.a.session.base, s.a.session.server.token)
+                _ => {}
+            }
+        }
+    }
+}
+
+/// Writes down where the app is, for the t3tui that goes on from there.
+priv fn Stage.restart(mut s: Stage, left: std.json.Value) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Clock } {
+    let dir = disk.config_dir()
+    let file = if s.resumed != "" { s.resumed.clone() } else { disk.join([dir.clone(), "resume-${std.sys.Process.pid()}-${when.now()}.json"]) }
+    let kept = try {
+        disk.make_private(dir)?
+        // It has messages in it, so only its owner can read it.
+        disk.put(file, std.bytes.of_str(js.encode(left)), 0o600)?
+    }
+    match kept {
+        .Ok(_) => s.end = .Some(.Restart(file))
+        .Err(disk.Failed { why }) => s.a.say("t3tui could not start again: $why", true)
+    }
+}
+
+/// Draws the app, without showing it.
+priv fn Stage.compose(mut s: Stage) {
+    s.a.dirty = false
+    s.f.time = ((std.perf.now_ns() - s.began) / MS).to_i64()
+    s.f.begin()
+    view.draw(mut s.a, mut s.f)
+}
+
+priv fn Stage.draw(mut s: Stage) needs { terminal.HostSys, std.os.Libc, std.os.ExitCleanup } {
+    let at = std.perf.now_ns()
+    s.compose()
+    // The last styles of a frame that had too many are wrong. They start over with the next.
+    if s.f.styles.full() { s.compose() }
+    let _ = s.h.show(s.f)
+    s.h.set_mouse(s.a.mouse)
+    s.pace = Pace { at, cost: std.perf.now_ns() - at }
+}
+
+/// Finds the files that a pasted text names, since a terminal gives those that are dropped on it as
+/// text. The app takes them when the text gets to it.
+priv fn Stage.look_at_paste(mut s: Stage, text: str) needs { std.sys.Env, std.sys.Fs } {
+    s.a.dropping = if clip.may_be_dropped(text) { clip.dropped_files(text) } else { .None }
+}
+
+/// Hands over the time.
+priv fn Stage.tick(mut s: Stage) needs { std.sys.Env, std.sys.Fs, std.sys.Clock } {
+    let now = when.now()
+    set_clock(mut s.a, now)
+    if now >= s.zone_at || (s.a.local.changes_at > 0 && now >= s.a.local.changes_at) {
+        find_zone(mut s.a, now)
+        s.zone_at = now + when.HOUR
+        s.a.redraw()
+    }
+    // What was typed too fast for a person can be a dropped file too, and ends with its timer.
+    if s.a.burst.on {
+        for each in s.a.timers {
+            if each.id == s.a.burst_timer && each.at <= now {
+                let text = s.a.burst.text.clone()
+                s.look_at_paste(text)
+                break
+            }
+        }
+    }
+    s.a.tick(now)
+    s.a.dropping = .None
+}
+
+priv fn Stage.take(mut s: Stage, move input: host.Input) needs { std.sys.Env, std.sys.Fs } {
+    match move input {
+        .Key(key) => {
+            if s.a.dirty && looks(key) { s.compose() }
+            if key.mouse is .Some(m) { s.f.pointer = frame.Point { x: m.x, y: m.y } }
+            if key.name is .Paste { s.look_at_paste(key.text) }
+            let moved = key.mouse is .Some(m) && m.action is .Move
+            s.a.input(key)
+            s.a.dropping = .None
+            if !moved { s.pace.urgent = true }
+        }
+        .Focus(on) => {
+            s.a.set_focused(on)
+            s.a.redraw()
+        }
+        .Resize { columns, rows } => {
+            let wide = if columns > 0 { columns } else { 80 }
+            let high = if rows > 0 { rows } else { 24 }
+            s.f.resize(wide, high)
+            s.a.columns = wide
+            s.a.rows = high
+            s.a.redraw()
+            s.pace.urgent = true
+        }
+        .Background(color) => {
+            s.f.set_background(color)
+            s.a.redraw()
+        }
+        .Heard => {
+            s.a.heard = true
+            s.a.redraw()
+        }
+    }
+}
+
+priv fn Stage.told(mut s: Stage, move answer: worker.Answer) {
+    match move answer {
+        .Reply { id, reply } => s.a.replied(id, reply)
+        .Updates(state) => {
+            s.a.updates = update.Updates.read(state)
+            s.a.redraw()
+        }
+        .NoMouse(why) => {
+            s.a.no_mouse = why
+            s.a.redraw()
+        }
+        .Unsaved(why) => s.a.say("The settings could not be written: $why", true)
+    }
+}
+
+/// How long there is nothing to do, in ms, or -1.
+priv fn Stage.rest(s: Stage) -> i64 needs { std.sys.Clock } {
+    let out: i64 = -1
+    let next = s.a.next_at()
+    if next > 0 { out = std.num.max(0, next - when.now()) }
+    if s.pace.due(s.a.dirty, s.a.animated()) is .Some(at) {
+        let left = until(at, std.perf.now_ns())
+        if out < 0 || left < out { out = left }
+    }
+    out
+}
+
+/// Runs the app until it ends.
+priv fn Stage.run(mut s: Stage, desk: net.Desk, shop: worker.Shop)
+    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Clock, terminal.HostSys, terminal.TermWakeCtlSys, std.os.Libc, std.os.ExitCleanup } {
+    s.obey(desk, shop)
+    // Whether there is more to take in already.
+    let more = false
+    while s.end is .None {
+        let got = s.h.read(if more { 0 } else { s.rest() })
+        let from = std.perf.now_ns()
+        s.tick()
+        s.obey(desk, shop)
+        for each in move got.inputs {
+            if s.end is .Some(_) { break }
+            s.take(each)
+            s.obey(desk, shop)
+        }
+        if got.gone && s.end is .None { s.end = .Some(.Gone) }
+        more = false
+        while s.end is .None && !more {
+            let answer = shop.next()
+            let event = desk.next()
+            if answer is .None && event is .None { break }
+            if move answer is .Some(answer) { s.told(answer) }
+            if move event is .Some(event) { hear(mut s.a, event) }
+            s.obey(desk, shop)
+            more = s.a.dirty && std.perf.now_ns() - from > PATIENCE
+        }
+        if s.end is .Some(_) { break }
+        if s.pace.due(s.a.dirty, s.a.animated()) is .Some(at) && at <= std.perf.now_ns() {
+            s.draw()
+            s.obey(desk, shop)
+        }
+    }
+    session.stop(mut s.a)
+    aside.stop(mut s.a)
+    s.obey(desk, shop)
+}
+
+priv fn connect(desk: net.Desk, shop: worker.Shop, bell: terminal.Waker)
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.Dns, std.sys.TlsRoots, std.sys.Process, terminal.TermWakeSys } {
+    net.run(desk, bell)
+    shop.done()
+}
+
+/// Opens the app in this terminal, and gives the status to end with.
+pub fn open(move start: Start) -> i64
+    needs {
+        std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, std.sys.Process,
+        std.os.Libc, std.os.ExitCleanup, std.tasks.Tasks, terminal.HostSys, terminal.TermWakeSys, terminal.TermWakeCtlSys, http.Client
+    } {
+    // Asked now, as an update puts another file in its place.
+    let program = disk.program()
+    let opened = try net.open()
+    match move opened {
+        .Err(e) => command.sorry("The connection could not be prepared: ${e.kind.message()}")
+        .Ok(desk) => {
+            let h = host.Host.open(start.mouse)
+            if h.status() != 0 {
+                let why = h.status()
+                host.Host.close(move h)
+                desk.close()
+                return command.sorry("The terminal could not be taken: error $why")
+            }
+            let end = play(start, program, h, desk)
+            finish(end, start, program)
+        }
+    }
+}
+
+/// Runs the app and its tasks, and puts away all they had.
+priv fn play(start: Start, program: str, move h: host.Host, move desk: net.Desk) -> End
+    needs {
+        std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, std.sys.Process,
+        std.os.Libc, std.os.ExitCleanup, std.tasks.Tasks, terminal.HostSys, terminal.TermWakeSys, terminal.TermWakeCtlSys, http.Client
+    } {
+    let shop = worker.open(if disk.is_installed(program) { program } else { "" })
+    let bell = h.waker()
+    let f = frame.Frame.new(h.columns, h.rows)
+    f.truecolor = h.depth is .Truecolor
+    let s = Stage { h, f, a: new_app(start, program), began: std.perf.now_ns(), zone_at: when.now() + when.HOUR, resumed: start.resumed.clone() }
+    s.a.columns = s.f.rect.columns
+    s.a.rows = s.f.rect.rows
+    let end: End = .Quit
+    scope {
+        let tasks: Vec<std.tasks.Task<(), std.tasks.NoError>> = Vec.new_linear()
+        tasks.push(fork { connect(desk, shop, bell) })
+        tasks.push(fork { shop.keep(bell) })
+        for _ in 0..worker.NEAR { tasks.push(fork { shop.do_near(bell) }) }
+        for _ in 0..worker.FAR { tasks.push(fork { shop.do_far(bell) }) }
+        tasks.push(fork { shop.do_ways(bell) })
+        tasks.push(fork { shop.do_updates(bell) })
+        if start.mouse { shop.ask_tmux() }
+        s.run(desk, shop)
+        let Stage { h: taken, end: how, .. } = move s
+        // Before all that can take a moment.
+        host.Host.close(move taken)
+        end = how ?? .Quit
+        desk.ask(.Quit)
+        shop.stop()
+        if !shop.rest() {
+            // Whatever still waits for something ends with the program.
+            std.sys.Process.exit(finish(end, start, program).to_u8())
+        }
+        for each in move tasks { each.join_ok() }
+    }
+    shop.close()
+    desk.close()
+    end
+}
+
+/// The status to end with, once the terminal is free.
+priv fn finish(end: End, start: Start, program: str) -> i64 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Process } {
+    match end {
+        .Quit => 0
+        .Gone => HUNG_UP
+        .Restart(file) => if start.resumed != "" { AGAIN } else { start_again(program, file, start.mouse) }
+    }
+}
+
+/// Starts the t3tui that is installed now, in this one's place and terminal, for as long as it is asked to.
+priv fn start_again(program: str, file: str, mouse: bool) -> i64 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let argv: Vec<str> = [program.clone(), command.RESUME.clone(), file.clone()]
+    if !mouse { argv.push("--no-mouse") }
+    // No program can turn into another one on every system, so this one waits for it.
+    let status = AGAIN
+    while status == AGAIN { status = host.run(argv) }
+    if status != 0 && disk.exists(file) {
+        return command.sorry("The new version did not start. What you had written is in $file")
+    }
+    if status < 0 { 1 } else { status }
+}

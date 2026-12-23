@@ -1,0 +1,6 @@
+/// Stands in for `App.input` until it is written.
+namespace app
+
+pub fn App.input(mut a: App, key: keys.Key) {
+    if key.is("ctrl+c") || key.is("ctrl+d") { a.out.push(.Quit) }
+}
