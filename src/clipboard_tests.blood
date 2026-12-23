@@ -1,0 +1,190 @@
+namespace clipboard_tests
+
+/// A PNG of one pixel.
+const PNG: str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+
+priv fn png() -> Vec<u8> { std.enc.base64_decode_vec(PNG, .Standard) ?? [] }
+
+priv fn base64(value: str) -> str { std.enc.base64_str(std.bytes.of_str(value), .Standard) }
+
+/// The names of the files that a paste is, or `text` when it is none.
+priv fn names(pasted: str) -> str needs { std.sys.Env, std.sys.Fs } {
+    let .Some(clip) = clip.dropped_files(pasted) else { return "text" }
+    let out: Vec<str> = []
+    for each in clip.files { out.push(each.name.clone()) }
+    std.text.join(out, "|")
+}
+
+/// Files to drop, with names that terminals have to quote.
+struct Drops { folder: str, shot: str, notes: str, plain: str }
+
+priv fn drops(home: str) -> Drops needs { std.sys.Fs } fails { disk.Failed } {
+    let folder = "$home/my folder"
+    disk.make_folder(folder)?
+    let d = Drops { folder: folder.clone(), shot: "$folder/a shot.png", notes: "$folder/it's (new) notes.txt", plain: "$home/plain.csv" }
+    disk.put(d.shot, png(), 0o644)?
+    disk.put(d.notes, b"hi", 0o644)?
+    disk.put(d.plain, b"a,b", 0o644)?
+    d
+}
+
+/// A path with a backslash before each of `odd`.
+priv fn escaped(path: str) -> str {
+    let out = ""
+    for c in path.chars() {
+        if c == '\\' || c == ' ' || c == '(' || c == ')' || c == '\'' || c == '"' { out.push("\\") }
+        out.push_char(std.text.Char(c))
+    }
+    out
+}
+
+test "files dropped on the terminal are attached, however it writes their paths" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+        let t = std.r#test.TempDir.with_prefix("t3tui-paste-")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        let d = drops(t.path())?
+        let all = "a shot.png|it's (new) notes.txt|plain.csv"
+        // Alacritty: as they are, one at a time, with a space after.
+        assert names("${d.shot} ") == "a shot.png"
+        assert names("${d.notes} ") == "it's (new) notes.txt"
+        assert names("${d.plain} ") == "plain.csv"
+        // Windows Terminal, and Windows itself.
+        assert names("\"${d.shot}\" \"${d.notes}\" ${d.plain}") == all
+        // Kitty: links, on lines of their own.
+        assert names("file://${d.shot.replace(" ", "%20")}\nfile://${d.notes.replace(" ", "%20")}\nfile://localhost${d.plain}") == all
+        // Ghostty and the Mac's own.
+        assert names("${escaped(d.shot)} ${escaped(d.notes)} ${escaped(d.plain)}") == all
+        assert names("${escaped(d.notes)}\n${escaped(d.plain)}\n") == "it's (new) notes.txt|plain.csv"
+        // GNOME, KDE, and VS Code.
+        assert names("'${d.shot}' '${d.notes.replace("'", "'\\''")}' '${d.plain}' ") == all
+        // What was read is what is there.
+        let .Some(clip) = clip.dropped_files(d.shot) else { return }
+        assert clip.files[0].bytes == png()
+        assert clip.files[0].mime == "image/png"
+        assert clip.files[0].image
+    }
+}
+
+test "what only looks like a drop stays text" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+        let t = std.r#test.TempDir.with_prefix("t3tui-paste-")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        let d = drops(t.path())?
+        assert names(d.folder) == "text"
+        assert names("/no/such.png") == "text"
+        assert names("/init") == "text"
+        assert names("plain.csv") == "text"
+        assert names("see ${d.plain}") == "text"
+        assert names("${d.plain} is wrong") == "text"
+        assert names("${d.plain}\nit's wrong") == "text"
+        assert names("") == "text"
+        // A folder among files does not keep the files out.
+        let .Some(clip) = clip.dropped_files("\"${d.folder}\" \"${d.shot}\"") else { return }
+        assert clip.files.len() == 1
+        assert clip.problem == "my folder is a folder."
+    }
+}
+
+test "a pasted path is read as this system has it" {
+    let linux = clip.Here { home: "/home/me" }
+    assert clip.local_path(linux, "/tmp/a\\ shot.png") == "/tmp/a shot.png"
+    assert clip.local_path(linux, "file:///tmp/a%20shot.png") == "/tmp/a shot.png"
+    assert clip.local_path(linux, "file:///tmp/%zz") == ""
+    assert clip.local_path(linux, " '~/a b' ") == "/home/me/a b"
+    let windows = clip.Here { on: .Windows, home: "C:\\me" }
+    assert clip.local_path(windows, "file:///C:/a%20b/c.png") == "C:/a b/c.png"
+    assert clip.local_path(windows, "C:\\a b\\c.png") == "C:\\a b\\c.png"
+    let wsl = clip.Here { wsl: true, home: "/home/me" }
+    assert clip.local_path(wsl, "\"C:\\a b\\c.png\"") == "/mnt/c/a b/c.png"
+    assert clip.local_path(wsl, "D:\\x\\y.png") == "/mnt/d/x/y.png"
+}
+
+test "a line is split as the shell of each system does" {
+    let line = "\"C:\\a b\\c.png\" C:\\it's\\d.png"
+    assert std.text.join(clip.words(.Windows, line) ?? [], "|") == "C:\\a b\\c.png|C:\\it's\\d.png"
+    assert clip.words(.Linux, "it's").is_none()
+    assert std.text.join(clip.words(.Linux, "a\\ b 'c d'\"e\\\"f\" é\\é") ?? [], "|") == "a b|c de\"f|éé"
+}
+
+test "reads what the clipboard scripts print" {
+    provide { std.sys.SystemFs } {
+        let c = clip.read_clip(std.bytes.of_str("name ${base64("über.txt")}\r\nfile ${base64("hi")}\r\nimage $PNG\r\n"))
+        assert c.files.len() == 2
+        assert c.files[0].name == "über.txt"
+        assert c.files[0].mime == "application/octet-stream"
+        assert !c.files[0].image
+        assert c.files[1].name == "image.png"
+        assert c.files[1].mime == "image/png"
+        assert c.files[1].image
+        assert clip.read_clip(std.bytes.of_str("name ${base64("src")}\nfolder\n")).problem == "src is a folder."
+        assert clip.read_clip(std.bytes.of_str("name ${base64("big")}\nlarge\n")).problem == "big is too large. T3 Code takes files up to 50 MB."
+        assert clip.read_clip(std.bytes.of_str("text ${base64("a\r\nb")}\n")).text == "a\nb"
+        assert clip.read_clip(std.bytes.of_str("path ${base64("/no/such")}\n")).problem == "such could not be read."
+    }
+    assert clip.image_type(b"RIFF....WEBPVP8 ") == "image/webp"
+    assert clip.image_type(b"\xff\xd8\xff\xe0") == "image/jpeg"
+    assert clip.image_type(b"RIFF") == ""
+}
+
+test "sizes are said as people read them" {
+    assert clip.size_of(3) == "1 KB"
+    assert clip.size_of(1536) == "2 KB"
+    assert clip.size_of(1_048_576) == "1.0 MB"
+    assert clip.size_of(52_428_801) == "50.0 MB"
+    assert clip.size_of(1_992_294) == "1.9 MB"
+}
+
+test "an opened image has one place, for its owner only, and is gone at the end" {
+    provide { std.sys.SystemFs, std.sys.Env.Test, std.sys.Random.Live } {
+        let t = std.r#test.TempDir.new_in("/tmp", "t3tui-shelf-")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        std.sys.Env.Test.set("TMPDIR", t.path())
+        let shelf = clip.Shelf {}
+        let path = shelf.shelve("../my  shot (2).sh.png", png())?
+        assert path.ends_with("-my-shot-2-sh.png")
+        assert path.starts_with(t.path())
+        assert shelf.shelve("../my  shot (2).sh.png", png())? == path
+        assert std.sys.Fs.stat(path)?.mode & 0o777 == 0o600
+        assert std.sys.Fs.stat(shelf.folder)?.mode & 0o777 == 0o700
+        let said = try { shelf.shelve("a.png", b"#!/bin/sh")? } catch { disk.Failed { why } => why }
+        assert said == "It is not an image."
+        shelf.clear()
+        assert !disk.exists(path)
+        assert shelf.folder == ""
+    }
+}
+
+/// Writes a program that stands in for the desktop's own.
+priv fn fake(folder: str, name: str, script: str) needs { std.sys.Fs } fails { disk.Failed } {
+    disk.put("$folder/$name", std.bytes.of_str("#!/bin/sh\n$script\n"), 0o755)?
+}
+
+test "the clipboard of a Linux desktop is read through its own tool" {
+    provide { std.sys.SystemFs, std.sys.SystemProcess, std.sys.Env.Test } {
+        let t = std.r#test.TempDir.new_in("/tmp", "t3tui-clip-")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        let bin = t.path()
+        std.sys.Env.Test.set("PATH", "$bin:/usr/bin:/bin")
+        assert clip.read_clipboard().problem == "There is no clipboard on the machine t3tui runs on."
+        std.sys.Env.Test.set("DISPLAY", ":7")
+        // No X tool of that name but the one made here is asked: this one says it holds an image.
+        fake(bin, "xclip", "case \"$$5\" in TARGETS) echo TARGETS; echo image/png;; image/png) echo $PNG | base64 -d;; esac")?
+        let c = clip.read_clipboard()
+        assert c.problem == ""
+        assert c.files.len() == 1
+        assert c.files[0].name == "image.png"
+        assert c.files[0].bytes == png()
+        std.sys.Env.Test.set("WAYLAND_DISPLAY", "wayland-7")
+        std.sys.Env.Test.set("PATH", bin)
+        assert clip.read_clipboard().problem == "Install wl-clipboard to paste images."
+        std.sys.Env.Test.set("PATH", "$bin:/usr/bin:/bin")
+        disk.put("$bin/a b.txt", b"hello", 0o644)?
+        fake(bin, "wl-paste", "case \"$$1\" in --list-types) echo text/uri-list; echo text/plain;; *) [ \"$$3\" = text/uri-list ] && printf 'file://$bin/a%%20b.txt\\r\\n';; esac")?
+        let files = clip.read_clipboard()
+        assert files.problem == ""
+        assert files.files.len() == 1
+        assert files.files[0].name == "a b.txt"
+        fake(bin, "wl-paste", "case \"$$1\" in --list-types) echo UTF8_STRING;; *) printf 'two\\nlines';; esac")?
+        assert clip.read_clipboard().text == "two\nlines"
+    }
+}

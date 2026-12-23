@@ -1,0 +1,77 @@
+namespace swatch_tests
+
+/// Four stripes on a dark ground, 144 by 32, as each kind of file.
+const FILES: [(str, str); 5] = [
+    ("jpeg", "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAA0JCgsKCA0LCgsODg0PEyAVExISEyccHhcgLikxMC4pLSwzOko+MzZGNywtQFdBRkxOUlNSMj5aYVpQYEpRUk//2wBDAQ4ODhMREyYVFSZPNS01T09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT0//wAARCAAgAJADASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwDz+iiiqJPT6KKK4z6Y8wooorsPmT2KiiivEMjx2iiivbNT1aiiivZOA8pooorxjvPouiiipKPnSiiiqJCiiigD0+iiiuM+mPMKKKK7D5k9iooorxDI8dooor2zU9Wooor2TgPKaKKK8Y7z6LoooqSj50oooqiT/9k="),
+    ("progressive", "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAA0JCgsKCA0LCgsODg0PEyAVExISEyccHhcgLikxMC4pLSwzOko+MzZGNywtQFdBRkxOUlNSMj5aYVpQYEpRUk//2wBDAQ4ODhMREyYVFSZPNS01T09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT0//wgARCAAgAJADASIAAhEBAxEB/8QAFgABAQEAAAAAAAAAAAAAAAAAAAYH/8QAGQEAAgMBAAAAAAAAAAAAAAAAAQQCAwUA/9oADAMBAAIQAxAAAAGfBFOKdOYF2ZYhGEcHp1YcXlAmxooBzoEB3U4p05gXZliEYRwenVhxeUCbGigHOgR//8QAFBABAAAAAAAAAAAAAAAAAAAAYP/aAAgBAQABBQIR/8QAFBEBAAAAAAAAAAAAAAAAAAAAQP/aAAgBAwEBPwEX/8QAFBEBAAAAAAAAAAAAAAAAAAAAQP/aAAgBAgEBPwEX/8QAFBABAAAAAAAAAAAAAAAAAAAAYP/aAAgBAQAGPwIR/8QAFBABAAAAAAAAAAAAAAAAAAAAYP/aAAgBAQABPyER/9oADAMBAAIAAwAAABADwAMAMDwADwAMAMDwD//EABQRAQAAAAAAAAAAAAAAAAAAAED/2gAIAQMBAT8QF//EABQRAQAAAAAAAAAAAAAAAAAAAED/2gAIAQIBAT8QF//EABQQAQAAAAAAAAAAAAAAAAAAAGD/2gAIAQEAAT8QEf/Z"),
+    ("restarts", "/9j/4AAQSkZJRgABAQAAAAAAAAD/2wBDAA0JCgsKCA0LCgsODg0PEyAVExISEyccHhcgLikxMC4pLSwzOko+MzZGNywtQFdBRkxOUlNSMj5aYVpQYEpRUk//2wBDAQ4ODhMREyYVFSZPNS01T09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT0//wAARCAAgAJADASIAAhEBAxEB/8QAFgABAQEAAAAAAAAAAAAAAAAAAAcI/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/EABkBAAMBAQEAAAAAAAAAAAAAAAIEBQMGAP/EABQRAQAAAAAAAAAAAAAAAAAAAAD/2gAMAwEAAhEDEQA/AJ+AIKngE3TJgAccysQCIyR0BbaqsAskEpARj7RYARM6ACCAPPKeATdMmABxzKxAIjJHQFtqqwCyQSkBGPtFgBEzoAIL/9k="),
+    ("gif", "R0lGODdhkAAgAIIAAPr6+qXQanqn9/BxeBQYHwAAAAAAAAAAACwAAAAAkAAgAEAI/wAJCBxIsCCBAQgTKlw4wKDDgQEiSpxIMcDDhwIyatzIUcBFhwBCihxJEsDHkycZqkyIkmDFlxJbDuxIU6NMgSVzirzJ8+BKlTxhwuRZsyZPnTp73vwJ9KbQl0SLdjyKtKRSmUwZBn1KMarUjVSrjrzaMuvCrVxj3vzKMazYkGRRmlWINq3FtWxt3nw7Nu7HuSyd2o3oNa/bt37/Am4oeHBhtofFJr64mLHMwYTx5vW4ly/cyQ4r1037+GvkqqBDLx7NtbTU00hTGxTd2K7rorCTyiZI+zLm20Y7e97Ne3Vt0poNC+dLfGDvlpjvytycMXfO5gKfo4wOnKZ1q9i1n5bknhzycsThjft2XN70ecnpAbN+2n3qe9Tx584XWr/t/dj5mbXfUO299p9uzYn3EXnTUfcdSdj5JN9xrRWI24HXBZjVgFBZGJxMnn2WoHrQ/eahdxiCN+KE69l2on0ghhihghcx2BJ1nMU4nIZMcVhRf2ClCCGPP/nY1Yv+6cgckSsZORGQeimJ3or6UUgfkkFKCZ9MAQEAOw=="),
+    ("interlaced", "iVBORw0KGgoAAAANSUhEUgAAAJAAAAAgBAMAAAF4pdxoAAAAD1BMVEUUGB/wcXil0Gp6p/f6+vomvO9HAAAAUklEQVRIx+2MsQ3AMBACb4Vf4Vf4Fbz/TBGRSOPOchXRITgOimZYcClRBd0wA+tt/lepVK1Bk0bNAj4kUKBAlyGDhn3wyUefLdgkEUUUUUTnogcSFaoBdRX7FwAAAABJRU5ErkJggg=="),
+]
+const STRIPES: [i64; 5] = [0x14181f, 0xf07178, 0xa5d06a, 0x7aa7f7, 0xfafafa]
+
+priv fn near(one: i64, other: i64, by: i64) -> bool {
+    for shift in [16i64, 8, 0] {
+        let apart = ((one >> shift) & 255) - ((other >> shift) & 255)
+        if apart > by || apart < -by { return false }
+    }
+    true
+}
+
+priv fn has(colors: Vec<i64>, color: i64, by: i64) -> bool {
+    for one in colors {
+        if near(one, color, by) { return true }
+    }
+    false
+}
+
+/// A PNG of the colors, as 0xRRGGBBAA, that `pixel` gives for each place.
+priv fn png(w: u64, h: u64, pixel: (u64, u64) -> i64) -> Vec<u8> fails { image.Error } {
+    let pixels: Vec<u8> = []
+    for y in 0..h {
+        for x in 0..w {
+            let color = pixel(x, y)
+            for shift in [24i64, 16, 8, 0] { pixels.push(((color >> shift) & 255).to_u8()) }
+        }
+    }
+    image.png_encode(image.Image { w: w.to_u32(), h: h.to_u32(), pixels })?
+}
+
+priv fn striped() -> Vec<u8> fails { image.Error } { png(300, 40, { x, _ => STRIPES[x / 60] * 256 + 255 })? }
+
+test "reads five colors of an image, whatever it is kept as" {
+    let exact = swatch.swatches_of(striped()?)
+    assert exact.len() == 5
+    for color in STRIPES { assert has(exact, color, 0) }
+    for file in FILES {
+        let got = swatch.swatches_of(std.enc.base64_decode_vec(file.1, .Standard)?)
+        assert got.len() == 5
+        for color in STRIPES { assert has(got, color, 12) }
+    }
+}
+
+test "a small part in a color of its own counts, and one that is clear does not" {
+    let picture = png(200, 200, { x, y => if y < 20 { 0xff00ff00 } else if x > 180 && y > 180 { 0x00c850ff } else { 0xfafafaff - ((x % 3) << 24).to_i64() } })?
+    let got = swatch.swatches_of(picture)
+    assert has(got, 0x00c850, 2)
+    assert !has(got, 0xff00ff, 40)
+    let plain = swatch.swatches_of(png(20, 20, { _, _ => 0x090909ff })?)
+    assert plain == [0x090909, 0x090909, 0x090909, 0x090909, 0x090909]
+}
+
+test "a broken image, or one of another kind, does no harm" {
+    let files: Vec<Vec<u8>> = [striped()?]
+    for file in FILES { files.push(std.enc.base64_decode_vec(file.1, .Standard)?) }
+    for file in files {
+        let cut = 0u64
+        while cut < file.len() {
+            let _ = swatch.swatches_of(file[0..cut])
+            let wrong = file.clone()
+            wrong[cut] = wrong[cut] ^ 0xff
+            let _ = swatch.swatches_of(wrong)
+            cut += (file.len() + 39) / 40
+        }
+    }
+    assert swatch.swatches_of(b"RIFF\0\0\0\0WEBPVP8 ").is_empty()
+    assert swatch.swatches_of([]).is_empty()
+}

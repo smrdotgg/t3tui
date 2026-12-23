@@ -1,0 +1,63 @@
+namespace disk_tests
+
+test "the settings folder is where each system keeps such things" {
+    provide { std.sys.Env.Test } {
+        std.sys.Env.Test.set("HOME", "/home/me")
+        assert disk.config_dir() == "/home/me/.config/t3tui"
+        std.sys.Env.Test.set("XDG_CONFIG_HOME", "/xdg")
+        assert disk.config_dir() == "/xdg/t3tui"
+        std.sys.Env.Test.set("T3TUI_HOME", "/own")
+        assert disk.config_dir() == "/own"
+    }
+}
+
+test "it saves servers where only their owner can read them" {
+    provide { std.sys.SystemFs, std.sys.SystemProcess, std.sys.Env.Test } {
+        let t = std.r#test.TempDir.new_in("/tmp", "t3tui-config-")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        let folder = "${t.path()}/a/b"
+        std.sys.Env.Test.set("T3TUI_HOME", folder)
+        let none = disk.load()?
+        assert none.servers.is_empty()
+        disk.save(none)?
+        let path = "$folder/config.json"
+        assert std.sys.Fs.stat(path)?.mode & 0o777 == 0o600
+        assert std.sys.Fs.stat(folder)?.mode & 0o777 == 0o700
+        assert disk.text_of(path)?.ends_with("}\n")
+        // It goes over what others could read, and leaves no half of a file behind.
+        disk.put(path, b"{}", 0o644)?
+        disk.save(disk.load()?)?
+        assert std.sys.Fs.stat(path)?.mode & 0o777 == 0o600
+        assert disk.names_in(folder).len() == 1
+    }
+}
+
+test "only a file is removed as one, and a rewritten file stays the same one" {
+    provide { std.sys.SystemFs, std.sys.SystemProcess, std.sys.Env.Test } {
+        let t = std.r#test.TempDir.new_in("/tmp", "t3tui-disk-")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        let folder = t.path()
+        disk.make_folder("$folder/kept")?
+        let why = ""
+        disk.remove_file("$folder/kept") catch { e => why = e.why.clone() }
+        assert why.contains("is a folder")
+        assert disk.is_folder("$folder/kept")
+        disk.remove_file("$folder/nothing")?
+        disk.put("$folder/real", b"one two", 0o640)?
+        std.sys.Fs.symlink("$folder/real", "$folder/link")?
+        disk.rewrite("$folder/link", "one")?
+        assert disk.text_of("$folder/real")? == "one"
+        assert std.sys.Fs.stat("$folder/real")?.mode & 0o777 == 0o640
+        assert std.sys.Fs.stat("$folder/link")?.kind is .Symlink
+        disk.remove_file("$folder/link")?
+        assert disk.exists("$folder/real")
+    }
+}
+
+test "only a t3tui by that name is installed" {
+    assert disk.is_installed("/usr/bin/t3tui")
+    assert !disk.is_installed("/usr/bin/node")
+    assert !disk.is_installed("/work/target/app.bin")
+}
+
+test "a script is encoded as PowerShell reads it" { assert disk.encoded("a é 😀") == "YQAgAOkAIAA92ADe" }

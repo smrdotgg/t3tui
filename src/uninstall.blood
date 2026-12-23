@@ -1,0 +1,217 @@
+/// Takes t3tui off this computer.
+namespace uninstall
+
+/// The folder of a line that puts it first on the PATH: `export PATH="<folder>:$$PATH"`, or fish's
+/// `set -gx PATH "<folder>" $$PATH`. None for every other line.
+priv fn folder_of(line: str) -> Option<str> {
+    let forms: [(str, str); 2] = [("export PATH=\"", ":$$PATH\""), ("set -gx PATH \"", "\" $$PATH")]
+    for form in forms {
+        if line.len() < form.0.len() + form.1.len() || !line.starts_with(form.0) || !line.ends_with(form.1) { continue }
+        let folder = line[form.0.len()..line.len() - form.1.len()].clone()
+        if !folder.contains("\"") { return .Some(folder.clone()) }
+    }
+    .None
+}
+
+/// Which lines of a startup file name the folders that install.sh put there. Each has a line `# t3tui`
+/// before it.
+pub fn folders_in(text: str) -> Vec<str> {
+    let lines: Vec<str> = text.split("\n")
+    let out: Vec<str> = []
+    // The last piece is what comes after the last end of a line, and no line of its own.
+    for i in 0..lines.len() {
+        if i + 2 < lines.len() && lines[i] == "# t3tui" && folder_of(lines[i + 1]) is .Some(folder) { out.push(folder.clone()) }
+    }
+    out
+}
+
+/// A startup file without the lines that install.sh put in it for one of these folders, and without
+/// the empty line before them.
+pub fn without_path(text: str, folders: [str]) -> str {
+    let lines: Vec<str> = text.split("\n")
+    let out: Vec<str> = []
+    let i = 0u64
+    while i < lines.len() {
+        let mark = if lines[i] == "" { i + 1 } else { i }
+        if theirs(lines, mark, folders) {
+            i = mark + 2
+        } else {
+            out.push(lines[i].clone())
+            i += 1
+        }
+    }
+    std.text.join(out, "\n")
+}
+
+/// Whether the two lines from `at` are the installer's, for one of these folders.
+priv fn theirs(lines: [str], at: u64, folders: [str]) -> bool {
+    if at + 2 >= lines.len() || lines[at] != "# t3tui" { return false }
+    let .Some(folder) = folder_of(lines[at + 1]) else { return false }
+    for one in folders {
+        if one == folder { return true }
+    }
+    false
+}
+
+/// Where a path really is.
+priv fn real(path: str) -> str needs { std.sys.Fs } { std.sys.Fs.resolve(path) ?? path.clone() }
+
+/// The startup files install.sh picks from.
+priv fn profiles() -> Vec<str> needs { std.sys.Env } {
+    let home = disk.home()
+    let zsh = disk.env("ZDOTDIR")
+    let own = disk.env("XDG_CONFIG_HOME")
+    let settings = if own != "" { own } else { disk.join([home.clone(), ".config"]) }
+    [
+        disk.join([if zsh != "" { zsh } else { home.clone() }, ".zshrc"]),
+        disk.join([home.clone(), ".bash_profile"]),
+        disk.join([home.clone(), ".bashrc"]),
+        disk.join([home.clone(), ".profile"]),
+        disk.join([settings, "fish", "conf.d", "t3tui.fish"]),
+    ]
+}
+
+/// `dir` is where t3tui really is, and the lines may name a link to it.
+priv fn leave_path(dir: str) needs { std.sys.Env, std.sys.Fs } fails { disk.Failed } {
+    let here = real(dir)
+    for file in profiles() {
+        if !disk.exists(file) { continue }
+        let bytes = disk.bytes_of(file)?
+        // What is not text cannot be written back whole.
+        let before = std.text.from_utf8(bytes) catch { _ => continue }
+        let ours: Vec<str> = []
+        for folder in folders_in(before) {
+            if real(folder) == here { ours.push(folder.clone()) }
+        }
+        let after = without_path(before, ours)
+        if after == before { continue }
+        if after.trim() == "" && file.ends_with("t3tui.fish") {
+            disk.remove_file(file)?
+        } else {
+            disk.rewrite(file, after)?
+        }
+    }
+}
+
+/// What is in a folder, without what a Mac puts in every one.
+priv fn inside(dir: str) -> Vec<str> needs { std.sys.Fs } {
+    let out: Vec<str> = []
+    for name in disk.names_in(dir) {
+        if name != ".DS_Store" { out.push(name.clone()) }
+    }
+    out
+}
+
+/// Takes the folder off the PATH, and leaves the rest to a second script, which outlives this t3tui:
+/// Windows does not delete a program that runs.
+pub const FINISH: str = r##"
+$ErrorActionPreference = "Stop"
+$ProgressPreference = "SilentlyContinue"
+try {
+  $dir = $env:T3TUI_DIR
+  if ($env:T3TUI_OFF_PATH -eq "1") {
+    # Read and written unexpanded, so entries such as %USERPROFILE%\bin stay as they are.
+    $key = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey("Environment")
+    $path = [string]$key.GetValue("Path", "", [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+    $left = @($path -split ";" | Where-Object { $_.TrimEnd("\") -ne $dir }) -join ";"
+    if ($left -ne $path) {
+      $key.SetValue("Path", $left, [Microsoft.Win32.RegistryValueKind]::ExpandString)
+      # Tells Explorer, so new terminals see the change.
+      [Environment]::SetEnvironmentVariable("T3TUI_PATH_CHANGED", "1", "User")
+      [Environment]::SetEnvironmentVariable("T3TUI_PATH_CHANGED", $null, "User")
+    }
+    $key.Close()
+  }
+  $last = {
+    for ($try = 0; $try -lt 120; $try++) {
+      Remove-Item (Join-Path $env:T3TUI_DIR "*.old-*"), (Join-Path $env:T3TUI_DIR "window\*.old-*") -Force -ErrorAction SilentlyContinue
+      if (-not (Get-ChildItem $env:T3TUI_DIR -Recurse -Filter "*.old-*" -ErrorAction SilentlyContinue)) { break }
+      Start-Sleep -Milliseconds 500
+    }
+    foreach ($folder in (Join-Path $env:T3TUI_DIR "window"), $env:T3TUI_DIR) {
+      if ((Test-Path $folder) -and -not (Get-ChildItem $folder -Force)) { Remove-Item $folder -Force -ErrorAction SilentlyContinue }
+    }
+  }
+  $code = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($last.ToString()))
+  Start-Process powershell -WindowStyle Hidden -WorkingDirectory $env:SystemRoot -ArgumentList "-NoProfile", "-ExecutionPolicy", "Bypass", "-EncodedCommand", $code
+} catch {
+  [Console]::Error.WriteLine($_.Exception.Message)
+  exit 1
+}
+"##
+
+/// Whether nothing of anybody else's was in the folder.
+priv fn remove_on_windows(program: str) -> bool needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process } fails { disk.Failed } {
+    let dir = disk.dirname(program)
+    let id = "${std.sys.Clock.wall()}-${std.sys.Process.pid()}"
+    let files = shortcut.window_files(program)
+    files.push(program.clone())
+    for file in files {
+        // Another t3tui may be open, and its files too. Windows lets those be renamed.
+        if disk.exists(file) { disk.rename(file, "$file.old-$id")? }
+    }
+    let alone = true
+    for name in inside(disk.join([dir.clone(), "window"])) { alone = alone && name.contains(".old-") }
+    for name in inside(dir) { alone = alone && (name.contains(".old-") || name == "window") }
+    let done = disk.run(disk.Run {
+        program: "powershell"
+        args: ["-NoProfile", "-ExecutionPolicy", "Bypass", "-EncodedCommand", disk.encoded(FINISH)]
+        env: [("T3TUI_DIR", dir.clone()), ("T3TUI_OFF_PATH", if alone { "1" } else { "" })]
+    })
+    if !done.ok { fail disk.Failed { why: "Windows did not remove all of it. ${done.said}".trim() } }
+    alone
+}
+
+/// Whether a file in the settings folder is t3tui's own.
+pub fn is_setting(name: str) -> bool {
+    if name == "app" || name == "window.toml" || name == "config.json" { return true }
+    numbered(name, "resume-", ".json", true) || numbered(name, "config.json.", ".tmp", false)
+}
+
+/// Whether a name has only digits, or dashes too, between these two ends.
+priv fn numbered(name: str, start: str, end: str, dashes: bool) -> bool {
+    if name.len() <= start.len() + end.len() || !name.starts_with(start) || !name.ends_with(end) { return false }
+    for i in start.len()..name.len() - end.len() {
+        let char = name.byte(i)
+        if !(char >= '0' && char <= '9' || dashes && char == '-') { return false }
+    }
+    true
+}
+
+/// Removes t3tui from this computer. `program` is this t3tui. With `all`, its servers and settings go
+/// too. Returns what to tell the person.
+pub fn uninstall(program: str, all: bool) -> str needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process } fails { disk.Failed } {
+    let dir = disk.dirname(program)
+    let settings = disk.config_dir()
+    let known = disk.exists(disk.join([settings.clone(), "config.json"]))
+    shortcut.forget_app(program)?
+    // An installation that crashed can leave it.
+    disk.remove(disk.join([dir.clone(), ".t3tui.lock"]))?
+    let alone = true
+    if disk.os() == .Windows {
+        alone = remove_on_windows(program)?
+    } else {
+        for file in shortcut.window_files(program) {
+            disk.remove(file)?
+            disk.drop_empty(disk.dirname(file))?
+        }
+        disk.remove_file(program)?
+        // What else is in there may count on the PATH that t3tui made.
+        alone = inside(dir).is_empty()
+        if alone { leave_path(dir)? }
+    }
+    if all {
+        for name in disk.names_in(settings) {
+            if is_setting(name) { disk.remove_file(disk.join([settings.clone(), name.clone()]))? }
+        }
+    }
+    disk.drop_empty(settings)?
+    let said: Vec<str> = ["Removed t3tui from $dir."]
+    if !alone { said.push("That folder has other files in it, so it stays, and so does its place on your PATH.") }
+    if known && all {
+        said.push("Your servers and settings are gone too. To revoke this computer's access, use T3 Code's connection settings.")
+    } else if known {
+        said.push("Your servers and settings are still in $settings. Delete that folder if you do not want them back.")
+    }
+    std.text.join(said, "\n")
+}
