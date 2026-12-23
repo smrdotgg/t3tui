@@ -1,0 +1,49 @@
+/// Text chosen with the mouse in the transcript.
+namespace pick
+
+/// A cell of the transcript, which stays with its text as that scrolls or grows.
+pub struct Spot {
+    pub block: str = ""
+    pub row: i64 = 0
+    pub column: i64 = 0
+}
+
+/// Text chosen with the mouse. Both ends are in it, whichever comes first.
+pub struct Pick {
+    pub from: Spot = Spot {}
+    pub to: Spot = Spot {}
+    /// Whether it takes only messages, and passes over the work between them.
+    pub said: bool = false
+}
+
+/// A piece of a row: byte indexes, the end not included.
+@derive(Copy)
+pub struct Part {
+    pub from: i64 = 0
+    pub to: i64 = 0
+}
+
+@derive(Copy)
+pub struct Place {
+    pub block: i64
+    pub row: i64
+    pub column: i64
+}
+
+@derive(Copy)
+pub struct Ends {
+    pub first: Place
+    pub last: Place
+}
+
+pub fn spot_at(layout: app.Layout, blocks: transcript.Transcript, x: i64, y: i64) -> Option<Spot> { .None }
+
+pub fn ends(blocks: transcript.Transcript, pick: Pick) -> Option<Ends> { .None }
+
+pub fn passes(pick: Pick, block: transcript.Block) -> bool { false }
+
+pub fn part_of(row: transcript.Row, block: i64, at: i64, first: Place, last: Place) -> Option<Part> { .None }
+
+pub fn seams_of(rows: Vec<str>, source: Vec<str>) -> Vec<Option<str>> { [] }
+
+pub fn word_at(text: str, index: i64) -> Part { Part {} }

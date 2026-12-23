@@ -1,0 +1,88 @@
+/// The panel at the right: the workspace, its Git state, agents, background work, terminals and
+/// servers. The functions take the app, whose `aside` this is.
+namespace aside
+
+/// How much the folder's changes add and take away.
+pub struct Changed {
+    pub added: i64
+    pub removed: i64
+    pub files: i64
+}
+
+@derive(Copy, Eq, Show)
+pub enum RowKind {
+    Heading
+    Row
+    Gap
+}
+
+/// A button at the right end of a row.
+pub struct Other {
+    pub word: str
+    pub run: act.Act
+}
+
+pub struct AsideRow {
+    pub id: str
+    pub kind: RowKind
+    pub mark: str = ""
+    pub tone: look.Tone = .Plain
+    /// Whether its mark turns.
+    pub spins: bool = false
+    pub label: str = ""
+    pub detail: str = ""
+    pub end: str = ""
+    pub run: Option<act.Act> = .None
+    pub other: Option<Other> = .None
+}
+
+pub struct Aside {
+    /// Drawn beside the thread, or over it, now.
+    pub shown: bool = false
+    /// Whether there is room for it beside the thread, and whether it is there.
+    pub fits: bool = false
+    pub beside: bool = false
+    pub focus: bool = false
+    pub at: str = ""
+    pub top: i64 = 0
+    /// Set while the wheel, not the selection, decides what shows.
+    pub held: bool = false
+    pub x: i64 = 0
+    /// The most columns there is room for.
+    pub most: i64 = 0
+    pub terminals: Vec<pane.TerminalRow> = []
+}
+
+pub fn reset(mut _a: app.App) {}
+
+pub fn stop(mut _a: app.App) {}
+
+pub fn follow(mut _a: app.App) {}
+
+pub fn branch(a: app.App) -> str { "" }
+
+pub fn doing(a: app.App) -> str { "" }
+
+pub fn changes(a: app.App) -> Option<Changed> { .None }
+
+pub fn own_terminals(a: app.App) -> Vec<pane.TerminalRow> { [] }
+
+pub fn running_agents(a: app.App) -> i64 { -1 }
+
+pub fn rows(a: app.App) -> Vec<AsideRow> { [] }
+
+pub fn visit(mut _a: app.App, link: str) {}
+
+pub fn open_link(mut _a: app.App, url: str) {}
+
+pub fn open_editor(mut _a: app.App, id: str) {}
+
+pub fn editor(a: app.App) -> str { "" }
+
+pub fn pick_editor(mut _a: app.App) {}
+
+pub fn git_actions(a: app.App) -> Vec<app.Choice> { [] }
+
+pub fn pick_git(mut _a: app.App) {}
+
+pub fn pick_branch(mut _a: app.App) {}

@@ -1,0 +1,6 @@
+/// Draws the panel at the right, and a terminal in the thread's place.
+namespace aside_view
+
+pub fn draw_aside(mut _a: app.App, mut _f: frame.Frame, l: look.Look, rect: cells.Rect) {}
+
+pub fn draw_terminal(mut _a: app.App, mut _f: frame.Frame, l: look.Look, rect: cells.Rect) {}

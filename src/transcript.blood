@@ -1,0 +1,79 @@
+/// Lays a thread out as rows.
+namespace transcript
+
+/// The image a row names, over these columns, and whether its colors are yet to be read.
+pub struct Pictured {
+    pub id: str
+    pub name: str
+    pub from: i64
+    pub columns: i64
+    pub unread: bool
+}
+
+/// One drawn row.
+pub struct Row {
+    pub line: Vec<ink.Span>
+    /// Drawn on the raised background, the full width.
+    pub raised: bool = false
+    /// Its first cell turns while the work it names goes on.
+    pub spins: bool = false
+    /// The item a click on it opens or closes, or "".
+    pub item: str = ""
+    /// The thread a click on it goes to, or "".
+    pub thread: str = ""
+    /// The columns before its text, which are not part of what it says, or -1 where nothing is.
+    pub lead: i64 = 0
+    pub image: Option<Pictured> = .None
+}
+
+pub struct Block {
+    pub id: str
+    pub rows: Vec<Row> = []
+    /// Whether it is a message, or a plan.
+    pub said: bool = false
+    /// One row of work: such blocks sit together without a blank row between.
+    pub tight: bool = false
+    /// Whether its last row is for what can be done with it.
+    pub bar: bool = false
+    /// The steps of the batch it stands for.
+    pub steps: Vec<str> = []
+}
+
+/// How much of the work shows.
+@derive(Copy)
+pub struct Shown {
+    /// Whether a batch of steps is one row until it is opened.
+    pub fold: bool = false
+    /// Whether steps are open, with what they wrote, unless they are in `toggled`.
+    pub details: bool = false
+    /// Whether messages have a row for what can be done with them.
+    pub bars: bool = false
+}
+
+pub struct Transcript {
+    pub order: Vec<Block> = []
+}
+
+pub fn turn_fold(steps: Vec<str>, details: bool, mut _toggled: Vec<str>, mut _folds: Vec<str>) {}
+
+pub fn Transcript.new() -> Transcript { Transcript {} }
+
+pub fn Transcript.lay(mut _t: Transcript, model: store.ThreadModel, mut _styles: ink.Styles, l: look.Look, width: i64, root: str, home: str, shown: Shown, toggled: Vec<str>, folds: Vec<str>, swatches: Map<str, Vec<i64>>) {}
+
+pub fn Transcript.count(t: Transcript) -> i64 { -1 }
+
+pub fn Transcript.at(t: Transcript, at: i64) -> view Block { t.order[at.to_u64()] }
+
+pub fn Transcript.add(mut _t: Transcript, move block: Block) {}
+
+pub fn Transcript.block_at(t: Transcript, id: str) -> i64 { -1 }
+
+pub fn Transcript.whole(t: Transcript, item: store.Item) -> Vec<str> { [] }
+
+pub fn boxes(l: look.Look, mut _styles: ink.Styles, swatches: Vec<i64>, raised: bool) -> Vec<ink.Span> { [] }
+
+pub fn cut(value: str, room: i64) -> str { "" }
+
+pub fn tokens(count: i64) -> str { "" }
+
+pub fn mention(path: str) -> str { "" }

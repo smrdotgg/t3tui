@@ -1,0 +1,92 @@
+/// Threads, terminals and models.
+namespace app
+
+pub fn App.row(a: App) -> i64 { -1 }
+
+pub fn App.thread_raw(a: App) -> view std.json.Value { a.config.model }
+
+pub fn App.thread_title(a: App) -> str { "" }
+
+pub fn App.project_id(a: App) -> str { "" }
+
+pub fn App.project_name(a: App, id: str) -> str { "" }
+
+pub fn App.folder(a: App) -> str { "" }
+
+pub fn App.remote_home(a: App) -> str { "" }
+
+pub fn App.parent(a: App) -> str { "" }
+
+pub fn App.title_of(a: App, id: str) -> str { "" }
+
+pub fn App.read_only(a: App) -> bool { false }
+
+pub fn App.listed_id(a: App) -> str { "" }
+
+pub fn App.leave(mut _a: App) {}
+
+pub fn App.side_chat(mut _a: App) {}
+
+pub fn App.open_thread(mut _a: App, id: str) {}
+
+pub fn App.ordered(a: App) -> Vec<i64> { [] }
+
+pub fn App.in_section(a: App, section: store.Section, now: i64) -> Vec<i64> { [] }
+
+pub fn App.move_thread(mut _a: App, id: str, section: store.Section, before: str) {}
+
+pub fn App.nudge(mut _a: App, id: str, by: i64) {}
+
+pub fn App.step(mut _a: App, by: i64) {}
+
+pub fn App.new_thread(mut _a: App, project_id: str) {}
+
+pub fn App.open_terminal(mut _a: App, id: str, first: str, again: bool) {}
+
+pub fn App.new_terminal(mut _a: App, first: str) {}
+
+pub fn App.run_script(mut _a: App, command: str) {}
+
+pub fn App.shelling(a: App) -> bool { false }
+
+pub fn App.run_shell(mut _a: App) {}
+
+pub fn App.hide_terminal(mut _a: App) {}
+
+pub fn App.toggle_terminal(mut _a: App) {}
+
+pub fn App.step_terminal(mut _a: App, by: i64) {}
+
+pub fn App.close_terminal(mut _a: App, id: str) {}
+
+pub fn App.terminal_key(mut _a: App, key: keys.Key) -> bool { false }
+
+pub fn App.terminal_mouse(mut _a: App, mouse: keys.Mouse) -> bool { false }
+
+pub fn App.provider(a: App, id: str) -> Option<view store.Provider> { .None }
+
+pub fn App.default_model(a: App, project_id: str) -> std.json.Value { .Null }
+
+pub fn App.selection(a: App) -> std.json.Value { .Null }
+
+pub fn App.model(a: App) -> Option<view store.Model> { .None }
+
+pub fn App.model_label(a: App) -> str { "" }
+
+pub fn App.option_value(a: App, descriptor: std.json.Value) -> std.json.Value { .Null }
+
+pub fn App.effort(a: App) -> std.json.Value { .Null }
+
+pub fn App.option_label(a: App, descriptor: std.json.Value) -> str { "" }
+
+pub fn App.set_model(mut _a: App, move selection: std.json.Value) {}
+
+pub fn App.set_option(mut _a: App, id: str, move value: std.json.Value) {}
+
+pub fn App.runtime_mode(a: App) -> str { "" }
+
+pub fn App.planning(a: App) -> bool { false }
+
+pub fn App.set_mode(mut _a: App, mode: str) {}
+
+pub fn App.set_planning(mut _a: App, on: bool) {}

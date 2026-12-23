@@ -1,0 +1,8 @@
+/// Draws the usage view, and the limits at the sidebar.
+namespace usage_view
+
+pub fn draw_usage(mut _a: app.App, mut _f: frame.Frame, l: look.Look, rect: cells.Rect) {}
+
+pub fn draw_usage_button(mut _a: app.App, mut _f: frame.Frame, l: look.Look, rect: cells.Rect) {}
+
+pub fn until(at: i64, now: i64) -> str { "" }

@@ -1,0 +1,57 @@
+/// The folders on the server, one at a time, to find the one a project should be made of.
+namespace browse
+
+/// A row of the browser: `kind` is "place", "folder", "create" or what browse.ts says.
+pub struct Row {
+    pub kind: str
+    pub label: str
+    pub path: str
+    pub detail: str = ""
+}
+
+pub struct Browser {
+    pub on: bool = false
+    pub editor: editor.Editor = editor.Editor.one_line()
+    pub rows: Vec<Row> = []
+    pub at: i64 = 0
+    pub busy: bool = false
+    /// While a new folder is given its name: what is typed is only that, and finds nothing.
+    pub naming: bool = false
+    /// Why the server did not add the folder, or "".
+    pub error: str = ""
+    pub repositories: Vec<str> = []
+}
+
+pub fn open(mut _a: app.App, move places: Vec<Row>) {}
+
+pub fn Browser.note(b: Browser) -> str { "" }
+
+pub fn Browser.slow(b: Browser, now: i64) -> bool { false }
+
+pub fn Browser.failed(b: Browser) -> bool { false }
+
+pub fn Browser.can_create(b: Browser) -> bool { false }
+
+pub fn Browser.can_rise(b: Browser) -> bool { false }
+
+pub fn name(mut _a: app.App) {}
+
+pub fn Browser.unname(mut _b: Browser) -> bool { false }
+
+pub fn rise(mut _a: app.App) {}
+
+pub fn choose(mut _a: app.App, at: i64) {}
+
+pub fn Browser.move_by(mut _b: Browser, by: i64, around: bool) {}
+
+pub fn key(mut _a: app.App, key: keys.Key) -> bool { false }
+
+pub fn rooted(value: str) -> bool { false }
+
+pub fn under(folder: str, name: str) -> str { "" }
+
+pub fn inside(path: str) -> str { "" }
+
+pub fn trimmed(path: str) -> str { "" }
+
+pub fn above(path: str) -> str { "" }

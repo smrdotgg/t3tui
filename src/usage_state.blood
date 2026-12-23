@@ -1,0 +1,63 @@
+/// What the usage view shows, and what it asks the server for. The functions take the app, whose
+/// `usage` this is.
+namespace usage
+
+/// The usage view.
+pub struct Usage {
+    pub open: bool = false
+    pub metric: Metric = .Cost
+    pub days: i64 = 30
+    /// Whether the table is by day rather than by model.
+    pub by_time: bool = false
+    pub top: i64 = 0
+    /// How far down the view can go, as last drawn.
+    pub most: i64 = 0
+    pub rows: i64 = 0
+    /// The column of the chart the keys are on, or -1, and how many it has.
+    pub at: i64 = -1
+    pub columns: i64 = 0
+    /// What a column stands for.
+    pub unit: str = "day"
+    pub error: str = ""
+    /// Of the agents asked about: the row the keys are on, and those not to read.
+    pub choice: i64 = 0
+    pub declined: Vec<str> = []
+    pub answering: bool = false
+}
+
+/// The view as it was left: `kept` is `config.usage`.
+pub fn Usage.of(kept: str) -> Usage { Usage {} }
+
+pub fn summary(a: app.App) -> Option<view Summary> { .None }
+
+pub fn loading(a: app.App) -> bool { false }
+
+pub fn asked(a: app.App) -> Vec<Asked> { [] }
+
+pub fn answer(mut _a: app.App, allow: bool) {}
+
+pub fn current(a: app.App) -> Option<store.Provider> { .None }
+
+pub fn glance(mut _a: app.App) -> Option<usage_limits.Glance> { .None }
+
+pub fn due(a: app.App) -> bool { false }
+
+pub fn keep_fresh(mut _a: app.App) {}
+
+pub fn show(mut _a: app.App, metric: Metric) {}
+
+pub fn close(mut _a: app.App) {}
+
+pub fn set(mut _a: app.App, metric: Metric) {}
+
+pub fn set_days(mut _a: app.App, days: i64) {}
+
+pub fn set_by_time(mut _a: app.App, by_time: bool) {}
+
+pub fn refresh(mut _a: app.App) {}
+
+pub fn Usage.toggle(mut _u: Usage, id: str) {}
+
+pub fn next(mut _a: app.App, by: i64) {}
+
+pub fn Usage.move_by(mut _u: Usage, by: i64) {}

@@ -1,0 +1,72 @@
+/// What a message offers, choosing text in the transcript, and what shows of it.
+namespace app
+
+pub fn App.put(mut _a: App, text: str, said: str) {}
+
+pub fn App.quote(mut _a: App, text: str) {}
+
+pub fn App.fork(mut _a: App, item: str) {}
+
+pub fn App.pick_fork(mut _a: App) {}
+
+pub fn App.actions(a: App, item: str) -> Vec<Action> { [] }
+
+pub fn App.open_menu(mut _a: App, x: i64, y: i64) -> bool { false }
+
+pub fn App.choose_action(mut _a: App, at: i64) {}
+
+pub fn App.menu_key(mut _a: App, key: keys.Key) -> bool { false }
+
+pub fn App.has_pick(a: App) -> bool { false }
+
+pub fn App.unpick(mut _a: App) -> bool { false }
+
+pub fn App.picked_text(a: App) -> str { "" }
+
+pub fn App.copy_picked(mut _a: App) {}
+
+pub fn App.quote_picked(mut _a: App) {}
+
+pub fn App.popup(a: App) -> Vec<Action> { [] }
+
+pub fn App.begin_pick(mut _a: App, mouse: keys.Mouse, hit: i64) {}
+
+pub fn App.copy_prompt(mut _a: App) {}
+
+pub fn App.toggle_details(mut _a: App) {}
+
+pub fn App.shown(a: App) -> transcript.Shown { transcript.Shown {} }
+
+pub fn App.toggle_folding(mut _a: App) {}
+
+pub fn App.choosing(a: App) -> bool { false }
+
+pub fn App.toggle_item(mut _a: App, id: str) {}
+
+pub fn App.toggle_mouse(mut _a: App) {}
+
+pub fn App.toggle_sidebar(mut _a: App) {}
+
+pub fn App.focus_sidebar(mut _a: App, on: bool) {}
+
+pub fn App.toggle_aside(mut _a: App) {}
+
+pub fn App.click_aside(mut _a: App) {}
+
+pub fn App.reveal(mut _a: App, agent: str) -> bool { false }
+
+pub fn App.reveal_item(mut _a: App, id: str) {}
+
+pub fn App.open_image(mut _a: App, name: str, move bytes: Vec<u8>) {}
+
+pub fn App.open_sent(mut _a: App, id: str, name: str) {}
+
+pub fn App.want_swatches(mut _a: App, id: str) {}
+
+pub fn App.want_output(mut _a: App, item: str) {}
+
+pub fn App.show_diff(mut _a: App, what: Changes) {}
+
+pub fn App.scroll_to(mut _a: App, top: i64) {}
+
+pub fn App.scroll(mut _a: App, by: i64) {}

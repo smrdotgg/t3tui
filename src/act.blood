@@ -12,8 +12,9 @@ pub struct Args {
     pub on: bool = false
     pub json: std.json.Value = .Null
     pub files: Vec<clip.Attached> = []
-    /// Another one, for what goes on after this.
-    pub next: Vec<Act> = []
+    /// Who waits for the answer to what goes on now, as `App.park` numbers it, or 0. (What an act
+    /// is made with holds no functions itself: the compiler cannot follow that.)
+    pub then: i64 = 0
 }
 
 pub struct Act {
@@ -28,9 +29,13 @@ pub fn text(run: fn(mut app.App, move Args) -> (), a: str) -> Act { Act { run, w
 
 pub fn number(run: fn(mut app.App, move Args) -> (), n: i64) -> Act { Act { run, with: Args { n } } }
 
-pub fn with(run: fn(mut app.App, move Args) -> (), move args: Args) -> Act { Act { run, with: args } }
-
 priv fn nothing(mut _a: app.App, move _with: Args) {}
+
+priv fn ignored(mut _a: app.App, move _with: Args, move _reply: Reply) {}
+
+priv fn untaken(mut _a: app.App, move _with: Args, move _item: std.json.Value) {}
+
+
 
 /// One that does nothing, as the inside of a box does.
 pub fn none() -> Act { of(nothing) }
@@ -56,12 +61,28 @@ pub struct Then {
     pub with: Args
 }
 
-pub fn then(run: fn(mut app.App, move Args, move Reply) -> (), move args: Args) -> Then { Then { run, with: args } }
-
 /// What takes each item of a stream.
 pub struct Take {
     pub run: fn(mut app.App, move Args, move std.json.Value) -> ()
     pub with: Args
 }
 
-pub fn take(run: fn(mut app.App, move Args, move std.json.Value) -> (), move args: Args) -> Take { Take { run, with: args } }
+/// Goes on with nothing, for what may fail without a word.
+pub fn ignore() -> Then { Then { run: ignored, with: Args {} } }
+
+pub fn leave() -> Take { Take { run: untaken, with: Args {} } }
+
+/// What takes a text a person gave.
+pub struct Say {
+    pub run: fn(mut app.App, move Args, str) -> ()
+    pub with: Args
+}
+
+/// What hears of the mouse while its button is held, wherever it is, until it goes up.
+pub struct Hold {
+    pub run: fn(mut app.App, move Args, keys.Mouse) -> ()
+    pub with: Args
+}
+
+/// A reply that says something failed.
+pub fn failure(problem: str) -> Reply { Reply { failed: true, problem: problem.clone() } }

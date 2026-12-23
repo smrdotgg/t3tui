@@ -1,0 +1,59 @@
+/// The composer: what is written, its files and completions, sending, plans, and the answers to what the agent asks.
+namespace app
+
+/// One way to answer a request for approval.
+pub struct Decision {
+    pub id: str
+    pub label: str
+    pub warning: str
+}
+
+pub fn App.draft_key(a: App) -> str { "" }
+
+pub fn App.text(a: App) -> str { "" }
+
+pub fn App.typed(mut _a: App, text: str) {}
+
+pub fn App.set_text(mut _a: App, text: str) {}
+
+pub fn App.files_at(a: App) -> i64 { -1 }
+
+pub fn App.clear_draft(mut _a: App) {}
+
+pub fn App.detach(mut _a: App, at: i64) {}
+
+pub fn App.take(mut _a: App, key: str, move clip: clip.Clip) {}
+
+pub fn App.drop(mut _a: App, pasted: str) -> bool { false }
+
+pub fn App.undrop(mut _a: App) -> bool { false }
+
+pub fn App.follow_typed(mut _a: App, key: keys.Key) {}
+
+pub fn App.paste_clipboard(mut _a: App) {}
+
+pub fn App.close_completions(mut _a: App) {}
+
+pub fn App.complete(mut _a: App, text: str) {}
+
+pub fn App.accept_completion(mut _a: App, at: i64) {}
+
+pub fn App.submit(mut _a: App, queue: bool) {}
+
+pub fn App.restore(mut _a: App, key: str, text: str, move files: Vec<clip.Attached>) {}
+
+pub fn App.browse_history(mut _a: App, by: i64) -> bool { false }
+
+pub fn App.plan_ready(a: App) -> i64 { -1 }
+
+pub fn App.implement_plan(mut _a: App) {}
+
+pub fn App.questions(a: App) -> Vec<Question> { [] }
+
+pub fn App.decisions(a: App) -> Vec<Decision> { [] }
+
+pub fn App.decide(mut _a: App, at: i64) {}
+
+pub fn App.pick_option(mut _a: App, at: i64) {}
+
+pub fn App.answer_current(mut _a: App) {}

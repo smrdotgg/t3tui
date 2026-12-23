@@ -1,0 +1,4 @@
+/// Draws the app.
+namespace view
+
+pub fn draw(mut _a: app.App, mut _f: frame.Frame) {}

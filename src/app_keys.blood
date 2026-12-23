@@ -1,0 +1,14 @@
+/// What each key does.
+namespace app
+
+pub fn App.key(mut _a: App, key: keys.Key) -> bool { false }
+
+pub fn App.warns(a: App) -> bool { false }
+
+pub fn App.typing(a: App) -> bool { false }
+
+pub fn App.press_aside(mut _a: App, at: i64) {}
+
+pub fn App.press_sidebar(mut _a: App, id: str) {}
+
+pub fn App.busy(a: App) -> bool { false }

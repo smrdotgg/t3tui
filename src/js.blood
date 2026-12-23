@@ -125,3 +125,17 @@ pub fn keys(v: std.json.Value) -> Vec<str> {
     }
     out
 }
+
+/// Adds to the end of a list. Anything but a list becomes one.
+pub fn push(mut v: std.json.Value, move value: std.json.Value) {
+    let whole = std.mem.replace(mut v, .Null)
+    v = match move whole {
+        .List { items } => {
+            items.push(value)
+            .List { items }
+        }
+        _ => items([value])
+    }
+}
+
+pub fn encode(v: std.json.Value) -> str { v.encode() }

@@ -54,6 +54,8 @@ pub enum Job {
     CloseTunnels
     /// Which of the known editors are on this machine: `json` is a list of their ids.
     Editors
-    /// Asks for the newest version, and installs it where that is turned on: `json` is the state.
-    Update { install: bool }
+    /// Asks for the newest version, and installs it where that is turned on: `json` is the state, for `update.Updates.read`.
+    Update { auto: bool }
+    /// Installs the version that was found, now that it is turned on: `json` is the state.
+    Install
 }

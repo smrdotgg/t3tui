@@ -1,0 +1,210 @@
+/// Connecting to a server, and what it says.
+namespace app
+
+const ARM_MS: i64 = 500
+
+/// Starts with a server, or asks for one.
+pub fn App.start(mut a: App, server: Option<config.Server>) {
+    if server is .Some(found) { a.use_server(found.clone()) } else { a.ask_server("") }
+}
+
+pub fn App.ask_server(mut a: App, error: str) {
+    a.connect = Connect { on: true, error: error.clone() }
+    a.picker.on = false
+    a.browser.on = false
+    a.redraw()
+}
+
+pub fn App.use_server(mut a: App, move server: config.Server) {
+    session.stop(mut a)
+    a.notices.stop()
+    a.connect = Connect {}
+    a.browser.on = false
+    a.thread = ""
+    a.terminal = pane.Terminal.none()
+    aside.reset(mut a)
+    a.usage.open = false
+    a.panel = Panel {}
+    a.anchor = Anchor {}
+    a.draft = Draft {}
+    a.sidebar_at = ""
+    a.toggled = []
+    a.folds = []
+    a.asked = []
+    if a.config.last != server.id {
+        a.config.last = server.id.clone()
+        a.save()
+    }
+    session.start(mut a, server)
+    a.redraw()
+}
+
+/// Pairs from what was given: a link, an address and a code, or an SSH host.
+pub fn App.submit_connect(mut a: App) {
+    if !a.connect.on || a.connect.busy { return }
+    let text = "${format.trimmed(a.connect.text.value)}"
+    if text == "" { return }
+    a.connect.busy = true
+    a.connect.error = ""
+    a.redraw()
+    if a.connect.link != "" {
+        if link.parse_pairing(a.connect.link) is .Some(known) {
+            let job: fx.Job = .PairSsh { host: text, base: known.base.clone(), code: known.code.clone() }
+            a.work(job, act.Then { run: paired, with: act.Args {} })
+        } else {
+            a.connect.busy = false
+        }
+        return
+    }
+    if link.parse_pairing(text) is .Some(given) && given.code != "" {
+        let job: fx.Job = .Pair { base: given.base.clone(), code: given.code.clone() }
+        a.work(job, act.Then { run: paired_there, with: act.Args { a: text, b: given.base.clone() } })
+        return
+    }
+    if text.contains("://") || text.contains(" ") {
+        a.connect.busy = false
+        a.connect.error = "That link has no pairing code. Run `t3 pair` on the server for a new one."
+        return
+    }
+    a.work(.PairSsh { host: text, base: "", code: "" }, act.Then { run: paired, with: act.Args {} })
+}
+
+priv fn paired_there(mut a: App, move with: act.Args, move reply: act.Reply) {
+    if reply.failed && remote.is_loopback(with.b) && a.connect.on {
+        // The address is the server's own name for itself: reach it the way the user does.
+        a.connect = Connect { on: true, link: with.a.clone() }
+        a.redraw()
+        return
+    }
+    paired(mut a, with, reply)
+}
+
+priv fn paired(mut a: App, move _with: act.Args, move reply: act.Reply) {
+    // Another server was chosen meanwhile.
+    if !a.connect.on { return }
+    a.connect.busy = false
+    a.redraw()
+    if reply.failed {
+        a.connect.error = reply.problem.clone()
+        return
+    }
+    let server = config.Server.from_json(reply.json)
+    a.config.remember(server.clone())
+    a.save()
+    a.use_server(server)
+}
+
+/// Brings the screen in line with what changed: the first thread, and what needs an answer.
+pub fn App.settle(mut a: App) {
+    if !a.session.on || !a.session.shell.ready { return }
+    if a.thread == "" && !a.draft.on {
+        let thread = std.mem.replace(mut a.resuming_thread, "")
+        let terminal = std.mem.replace(mut a.resuming_terminal, "")
+        let rows = a.ordered()
+        if a.session.shell.row_at(thread) >= 0 {
+            a.open_thread(thread)
+            if terminal != "" { a.open_terminal(terminal, "", false) }
+        } else if rows.len() > 0 {
+            let id = a.session.shell.threads[rows[0].to_u64()].id().clone()
+            a.open_thread(id)
+        } else {
+            a.new_thread("")
+        }
+    }
+    if a.draft.on && js.str(a.draft.model, "instanceId") == "" {
+        a.draft.model = a.default_model(a.draft.project_id)
+        if a.draft.runtime_mode == "" { a.draft.runtime_mode = js.str(a.session.settings, "defaultRuntimeMode") }
+    }
+    a.sync_panel()
+}
+
+pub fn App.sync_panel(mut a: App) {
+    let id = ""
+    let kind: store.AskKind = .Input
+    let at = a.kept()
+    if at >= 0 && a.session.kept[at.to_u64()].pending_request() is .Some(found) {
+        let (request, item): (str, i64) = found
+        id = request
+        if a.session.kept[at.to_u64()].items[item.to_u64()].kind == "approval_request" { kind = .Approval }
+    }
+    if id == "" {
+        a.panel = Panel {}
+        return
+    }
+    if a.panel.on && a.panel.request_id == id { return }
+    a.panel = Panel { on: true, request_id: id, kind, answers: js.empty(), armed_at: a.now + ARM_MS }
+    a.close_completions()
+}
+
+pub fn App.on_screen(a: App, id: str) -> bool { a.focused && !a.usage.open && a.thread != "" && a.thread == id }
+
+/// A thread's row is new, or changed. `at` is where it is in the shell.
+pub fn App.noticed(mut a: App, at: u64) {
+    let attention = a.session.shell.threads[at].attention()
+    let id = a.session.shell.threads[at].id().clone()
+    if a.on_screen(id) && (attention is .Done || attention is .Failed) { session.visit(mut a, id) }
+    if a.notices.noticed(a.session.shell.threads[at], a.now) { a.ring(id) }
+    a.await_notices()
+}
+
+priv fn App.ring(mut a: App, id: str) {
+    if !a.on_screen(id) { a.out.push(.Terminal("\x07")) }
+}
+
+priv fn App.await_notices(mut a: App) {
+    a.cancel(a.notice_timer)
+    let next = a.notices.next_at()
+    a.notice_timer = if next == 0 { 0 } else { a.after(next - a.now, act.of(notices_due)) }
+}
+
+priv fn notices_due(mut a: App, move _with: act.Args) {
+    a.notice_timer = 0
+    for id in a.notices.due(a.session.shell, a.now) { a.ring(id) }
+    a.await_notices()
+}
+
+pub fn App.set_focused(mut a: App, focused: bool) {
+    a.focused = focused
+    if !focused || a.thread == "" { return }
+    let at = a.session.shell.row_at(a.thread)
+    if at < 0 { return }
+    let state = a.session.shell.threads[at.to_u64()].attention()
+    if state is .Done || state is .Failed { session.visit(mut a, a.thread.clone()) }
+}
+
+/// Whether anything on screen is moving, so the app draws again without an event.
+pub fn App.animated(a: App) -> bool {
+    if a.spins || a.toast.on { return true }
+    if !a.sidebar_shown { return false }
+    // One that just stopped moves out of its section a little later.
+    for row in a.session.shell.threads {
+        if row.listed() && row.lingers(a.now) { return true }
+    }
+    false
+}
+
+pub fn App.update_title(mut a: App) {
+    let name = if a.thread == "" { "New thread" } else { a.thread_title() }
+    let next = if a.connect.on || (a.thread == "" && !a.draft.on) { "t3tui" } else { "$name · t3tui" }
+    if next != a.title {
+        a.out.push(.Terminal("\x1b]0;${format.clean(next)}\x07"))
+        a.title = next
+    }
+}
+
+pub fn App.copy_text(mut a: App, value: str, said: str) {
+    a.out.push(.Copy(value.clone()))
+    a.say(said, false)
+}
+
+/// Opens an address or a file on this machine. `then` hears in `on` whether it could.
+pub fn App.open(mut a: App, url: str, move then: act.Then) { a.work(.Open(url.clone()), then) }
+
+/// Work the person should know of before leaving: how many threads are running.
+pub fn App.running_note(a: App) -> str {
+    let count: i64 = 0
+    for row in a.session.shell.threads {
+        if row.listed() && (row.working() || row.attention() is .Waiting) { count += 1 }
+    }
+    if count == 0 { "" } else { "${format.plural(count, "thread")} still working" }
+}

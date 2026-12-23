@@ -1,0 +1,70 @@
+/// The lists to pick from, the settings, and the commands for threads.
+namespace app
+
+pub fn App.open_picker(mut _a: App, title: str, placeholder: str, choices: fn(App, act.Args) -> Vec<Choice>, move with: act.Args) {}
+
+pub fn App.ask_text(mut _a: App, title: str, placeholder: str, preset: str, move submit: act.Say) {}
+
+pub fn App.picked(a: App) -> Vec<Choice> { [] }
+
+pub fn App.choose(mut _a: App, at: i64) {}
+
+pub fn App.restart(mut _a: App) {}
+
+pub fn App.resume(mut _a: App, left: std.json.Value) {}
+
+pub fn App.press_update(mut _a: App) {}
+
+pub fn App.pick_settings(mut _a: App) {}
+
+pub fn App.open_palette(mut _a: App) {}
+
+pub fn App.pick_model(mut _a: App) {}
+
+pub fn App.pick_options(mut _a: App) {}
+
+pub fn App.pick_effort(mut _a: App) {}
+
+pub fn App.pick_mode(mut _a: App) {}
+
+pub fn App.pick_project(mut _a: App) {}
+
+pub fn App.add_project(mut _a: App) {}
+
+pub fn App.project_at(a: App, path: str) -> str { "" }
+
+pub fn App.pick_server(mut _a: App) {}
+
+pub fn App.pick_queued(mut _a: App) {}
+
+pub fn App.stop(mut _a: App) {}
+
+pub fn App.dismiss_question(mut _a: App) {}
+
+pub fn App.rename(mut _a: App, id: str) {}
+
+pub fn App.save_name(mut _a: App) {}
+
+pub fn App.rename_key(mut _a: App, key: keys.Key) -> bool { false }
+
+pub fn App.toggle_settled(mut _a: App, id: str) {}
+
+pub fn App.wake(mut _a: App, id: str) {}
+
+pub fn App.pick_snooze(mut _a: App, id: str) {}
+
+pub fn App.may_move(a: App, id: str) -> bool { false }
+
+pub fn App.pick_move(mut _a: App, id: str) {}
+
+pub fn App.menu_snooze(mut _a: App, id: str, x: i64, y: i64) {}
+
+pub fn App.thread_menu(mut _a: App, id: str, x: i64, y: i64) {}
+
+pub fn App.toggle_pinned(mut _a: App, id: str) {}
+
+pub fn App.archive(mut _a: App, id: str) {}
+
+pub fn App.copy_reply(mut _a: App) {}
+
+pub fn App.open_window(mut _a: App) {}
