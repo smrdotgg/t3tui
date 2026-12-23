@@ -363,6 +363,14 @@ test "draws in the terminal's colors, and what is chosen in its own" {
     assert f.cursor.is_none()
 }
 
+test "looks back past a full-screen program, to the screen behind it" {
+    let t = made("\x1b[31mred\r\n\n\n\n\x1b[?1049h\x1b[H\x1b[32mgreen", 10, 4)
+    t.scroll(1)
+    let f = drawn(t, 10, 4)
+    assert t.text(0) == "red" && t.text(1) == "green"
+    assert look(f, 0, 0).fg == 1 && look(f, 0, 1).fg == 2
+}
+
 test "fits any window" {
     let sizes: Vec<(i64, i64)> = [(80, 24), (30, 8), (12, 4), (3, 2), (1, 1), (200, 60)]
     for (columns, rows) in sizes {

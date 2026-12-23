@@ -939,14 +939,18 @@ pub fn Terminal.draw(t: Terminal, mut f: frame.Frame, area: cells.Rect, chosen: 
     let right: i64 = area.x + area.columns
     // The style of the last cell, which is mostly that of the next one.
     let (page, look, style): (i64, i64, i64) = (-1, -1, 0)
+    // The styles of the page by their number there, each asked for once: looking one up is slow.
+    let known: Vec<i64> = []
     let several = ""
     for row in 0..rows {
         let at: i64 = top + row
         let .Some(line) = t.line(at) else { break }
         let (start, end): (i64, i64) = picked_in(picked, at, area.columns)
-        if line.page.to_i64() != page || row == 0 {
-            page = line.page.to_i64()
+        let on: i64 = line.page.to_i64() * 2 + (if line.alternate { 1 } else { 0 })
+        if on != page {
+            page = on
             look = -1
+            known.clear()
         }
         let y: i64 = area.y + row
         for column in 0..std.num.min(area.columns, line.size) {
@@ -955,7 +959,15 @@ pub fn Terminal.draw(t: Terminal, mut f: frame.Frame, area: cells.Rect, chosen: 
             let next = look_of(cell)
             if next != look {
                 look = next
-                style = f.styles.id(style_of(vt.resolve_cell_style(cell, t.page(line).styles.get(cell.style_id()))))
+                let kept: i64 = if look < 0 { -1 } else { known.get(look.to_u64()) ?? -1 }
+                style = kept
+                if kept < 0 {
+                    style = f.styles.id(style_of(vt.resolve_cell_style(cell, t.page(line).styles.get(cell.style_id()))))
+                    if look >= 0 {
+                        while known.len() <= look.to_u64() { known.push(-1) }
+                        known[look.to_u64()] = style
+                    }
+                }
             }
             let ink_id = if column >= start && column < end { chosen } else { style }
             let x: i64 = area.x + column
