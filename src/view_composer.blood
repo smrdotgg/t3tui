@@ -57,11 +57,11 @@ priv fn file_line(mut f: frame.Frame, l: look.Look, file: clip.Attached) -> Vec<
     let out: Vec<ink.Span> = [part(" ", raised)]
     if file.swatches.len() > 0 {
         for each in transcript.boxes(l, mut f.styles, file.swatches, l.raised >= 0) { out.push(each.clone()) }
-    } else if file.image {
+    } else if file.image && !file.painted {
         // Dim until the colors are read, so that nothing moves when they are.
         out.push(part("■■■■■", l.raised_dim))
     }
-    let gap = if file.image { " " } else { "" }
+    let gap = if file.swatches.len() > 0 || (file.image && !file.painted) { " " } else { "" }
     out.push(part("$gap${transcript.cut(format.clean(file.name), 28)} ", raised))
     out.push(part("${clip.size_of(file.bytes.len().to_i64())} ", l.raised_dim))
     out
