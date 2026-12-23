@@ -1,0 +1,92 @@
+/// Whether the mouse reaches t3tui, and why it does not.
+namespace mouse
+
+/// Why the mouse does not reach t3tui: the terminal keeps it, or tmux does.
+@derive(Copy, Eq, Show)
+pub enum NoMouse {
+    Nothing
+    Terminal
+    Tmux
+}
+
+/// Pixels, and more than the largest cell: a move this long is one the terminal reports.
+const FAR: i64 = 60
+/// How many of those say enough.
+const MOVES: i64 = 5
+
+/// How often to look where the mouse is, in milliseconds.
+pub const EVERY: i64 = 100
+
+/// Counts the moves of the mouse over the window that the terminal said nothing of.
+pub struct Unheard {
+    last: i64 = 0
+    moves: i64 = 0
+}
+
+priv fn apart(a: i64, b: i64) -> i64 { std.num.max(a, b) - std.num.min(a, b) }
+
+/// Takes where the mouse is, x + y * 65536 or 0 for elsewhere, and returns whether it has moved
+/// enough to be sure.
+pub fn Unheard.at(mut u: Unheard, place: i64) -> bool {
+    if place != 0 && u.last != 0 {
+        let across: i64 = apart(place % 65536, u.last % 65536)
+        let down: i64 = apart(place / 65536, u.last / 65536)
+        if across < FAR && down < FAR { return false }
+        u.moves += 1
+    }
+    u.last = place
+    u.moves >= MOVES
+}
+
+/// Whether a terminal with these variables passes on what it is asked for sure, or shares its
+/// window with what is not t3tui. `var` gives a variable, or "".
+pub fn trusts(var: str -> str) -> bool {
+    if !var("WT_SESSION").is_empty() || !var("T3TUI_WINDOW").is_empty() || !var("TERMINAL_EMULATOR").is_empty() { return true }
+    let program = var("TERM_PROGRAM")
+    program == "vscode" || program == "WezTerm" || program == "Tabby" || program == "Hyper" || program == "zed"
+}
+
+/// The same, of the terminal t3tui runs in.
+pub fn trusted() -> bool needs { std.sys.Env } {
+    trusts({ name => std.sys.Env.var(name) ?? "" })
+}
+
+/// Whether tmux keeps the mouse, as it does until it is told not to.
+pub fn tmux_keeps() -> bool needs { std.sys.Env, std.sys.Process } {
+    if (std.sys.Env.var("TMUX") ?? "").is_empty() { return false }
+    let ask = std.sys.Command {
+        program: "tmux"
+        args: ["show-options", "-Av", "mouse"]
+        cwd: ""
+        stdout: .Capture
+        stderr: .Null
+        timeout_ns: 2_000_000_000
+    }
+    try { std.sys.Process.run_status(ask)?.stdout.trim() == "off" } catch { std.sys.IoError { .. } => false }
+}
+
+/// Finds out that the mouse does not get here. `Watch.look` is asked every `EVERY` while `on`.
+pub struct Watch {
+    pub on: bool = false
+    unheard: Unheard = Unheard {}
+}
+
+/// Starts to watch. `tmux` is what `tmux_keeps` says, `trusted` what `trusted` does, and
+/// `points` is whether this system tells where the mouse is: only Windows does.
+pub fn Watch.start(tmux: bool, trusted: bool, points: bool) -> (Watch, NoMouse) {
+    if tmux { return (Watch {}, .Tmux) }
+    (Watch { on: points && !trusted }, .Nothing)
+}
+
+/// Takes whether the terminal has said anything of the mouse, and where the mouse is now, and
+/// returns why it does not get here once that is sure.
+pub fn Watch.look(mut w: Watch, heard: bool, place: i64) -> NoMouse {
+    if !w.on { return .Nothing }
+    if heard {
+        w.on = false
+    } else if w.unheard.at(place) {
+        w.on = false
+        return .Terminal
+    }
+    .Nothing
+}
