@@ -127,7 +127,7 @@ test("a click still opens work and links, and a drag from them does not", () => 
 test("each sent message has its actions below it", () => {
   const t = open()
   const [, y] = find(t, "copy")
-  assert.match(t.screen.screen()[y] ?? "", /^ +copy {2}quote {2}reuse$/)
+  assert.match(t.screen.screen()[y] ?? "", /^ +copy {2}quote {2}reuse {2}fork$/)
   assert.equal(t.text().split("quote").length, 2)
   press(t, "copy")
   assert.deepEqual(t.log.copied, [LONG])
@@ -148,7 +148,7 @@ test("the right button opens a menu of what fits the place", async () => {
   const t = open()
   press(t, "always", 2)
   assert.match(t.text(), /Copy message[\s\S]*Quote in your message[\s\S]*Use again in your message/)
-  assert.doesNotMatch(t.text(), /Fork/)
+  assert.match(t.text(), /Fork from here, with this as your draft/)
   press(t, "Copy message")
   assert.deepEqual(t.log.copied, [LONG])
   assert.equal(t.app.menu, null)

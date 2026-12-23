@@ -3,6 +3,7 @@ import { ApiError, describe, download, historyPage, messageOf, PROTOCOL, protoco
 import { type Folder, type Found, under } from "./browse.ts"
 import type { Attached } from "./clipboard.ts"
 import type { Server } from "./config.ts"
+import type { ForkPoint } from "./fork.ts"
 import { bool, get, isObj, list, num, type Obj, obj, str } from "./json.ts"
 import { CallError, RpcSocket } from "./rpc.ts"
 import { type Provider, readProviders, Shell, ThreadModel, ThreadRow } from "./store.ts"
@@ -454,11 +455,11 @@ export class Session {
   /** Reads the colors of an image that was sent, once. */
   async readSwatches(id: string): Promise<void> {
     this.swatches.set(id, [])
-    this.swatches.set(id, await swatchesOf(await this.image(id)))
+    this.swatches.set(id, await swatchesOf(await this.attachment(id)))
   }
 
-  /** The bytes of an image that was sent. */
-  async image(id: string): Promise<Buffer> {
+  /** The bytes of an image or a file that was sent. */
+  async attachment(id: string): Promise<Buffer> {
     const slot = await this.call("assets.createUrl", { resource: { _tag: "attachment", attachmentId: id } })
     const path = str(slot, "relativeUrl")
     if (path === "") {
@@ -534,17 +535,17 @@ export class Session {
     return targetThreadId
   }
 
-  /** Starts a thread of its own with what this one held up to the end of a turn. */
-  async fork(sourceThreadId: string, runId: string, title: string): Promise<string> {
+  /** Starts a thread of its own with what another held up to the end of a turn. */
+  async fork(from: ForkPoint, title: string): Promise<string> {
     const targetThreadId = randomUUID()
     await this.call("orchestration.dispatchCommand", {
       type: "thread.fork",
       commandId: randomUUID(),
       createdBy: "user",
       creationSource: "web",
-      sourceThreadId,
+      sourceThreadId: from.threadId,
       targetThreadId,
-      sourcePoint: { type: "run", runId },
+      sourcePoint: { type: "run", runId: from.runId },
       title,
     })
     return targetThreadId
@@ -685,6 +686,20 @@ export class Session {
     } finally {
       model.loadingHistory = false
       this.events.changed()
+    }
+  }
+
+  /** Waits for one more page of history. */
+  async earlier(model: ThreadModel): Promise<void> {
+    const { cursor } = model
+    while (model.loadingHistory) {
+      await new Promise((done) => setTimeout(done, 50))
+    }
+    if (model.hasMore && model.cursor === cursor) {
+      await this.loadHistory(model)
+    }
+    if (model.hasMore && model.cursor === cursor) {
+      throw new Error("The earlier messages could not be loaded.")
     }
   }
 

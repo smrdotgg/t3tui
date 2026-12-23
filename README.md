@@ -95,12 +95,14 @@ Type and press enter. Everything else is in the palette, on `ctrl+k`.
 
 `@` mentions a file, `/` lists commands, and `$` lists skills. `?` in an empty message shows every key. The mouse works too.
 
-**Select and copy.** Drag over any text, in the thread or in the message you are writing. Two clicks take a word, and three a line. A drag that begins in a message takes only messages, and passes over the tool calls between them. To copy what a tool wrote, open it and begin there. Two buttons come up above what you selected: `quote` puts it in your message, and `copy` copies it, as `ctrl+c` does, without the line breaks that only the window made. Below each message you sent are `copy`, `quote`, and `reuse`, which puts it in the message box to change and send again. The right button has those for everything in the thread, and more: a command's output, a file's diff, a link's address, or a new thread forked from one of the agent's replies. To select the terminal's own way, hold shift, or start with `--no-mouse`.
+**Select and copy.** Drag over any text, in the thread or in the message you are writing. Two clicks take a word, and three a line. A drag that begins in a message takes only messages, and passes over the tool calls between them. To copy what a tool wrote, open it and begin there. Two buttons come up above what you selected: `quote` puts it in your message, and `copy` copies it, as `ctrl+c` does, without the line breaks that only the window made. Below each message you sent are `copy`, `quote`, `fork`, and `reuse`, which puts it in the message box to change and send again. The right button has those for everything in the thread, and more: a command's output, a file's diff, a link's address, or a fork of the thread. To select the terminal's own way, hold shift, or start with `--no-mouse`.
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="docs/menu-light.svg">
   <img alt="Selected text in a sent message, and the menu of the right button beside it" src="docs/menu.svg">
 </picture>
+
+**Fork.** Right-click a message and choose fork, or type `/fork` to pick one from a list. From a reply of the agent, the new thread has everything up to the end of that turn. From a message of your own, it has everything before it, and the message waits in the box with its files, to change and send again. Nothing is sent until you do. The thread you forked stays as it is.
 
 **Tool calls.** What the agent does between two messages folds into one line, such as `Ran 6 commands, changed 3 files`. Click it to see each call, and a call to see its output. While the agent works, the line says what it is doing now. To always see every call, turn folding off in the settings.
 

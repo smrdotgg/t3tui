@@ -7,9 +7,10 @@ import { type Attached, type Clip, droppedFiles, readClipboard, shelve } from ".
 import { ASIDE, type Config, SIDEBAR, rememberServer, saveConfig, type Server } from "./config.ts"
 import { type Diff, readDiff } from "./diff.ts"
 import { Editor } from "./editor.ts"
+import { endsTurn, forkAfter, forkBefore, forkPlaces, forks, gist } from "./fork.ts"
 import { isWork } from "./fold.ts"
-import { baseName, clean, plural, score, shortPath } from "./format.ts"
-import { bool, get, isObj, list, type Obj, obj, str } from "./json.ts"
+import { ago, baseName, clean, plural, score, shortPath } from "./format.ts"
+import { bool, get, isObj, list, type Obj, obj, str, time } from "./json.ts"
 import { parsePairing } from "./link.ts"
 import type { NoMouse } from "./mouse.ts"
 import { Notices } from "./notice.ts"
@@ -310,6 +311,7 @@ export class App {
   noMouse: NoMouse = ""
   focused = true
   private escapeAt = 0
+  private forking = false
   /** The last files that were dropped, and what the terminal pasted for them. */
   private dropped: { key: string; files: Attached[]; text: string } | null = null
   /** What came too fast to be typed by hand, and where in the message it begins. */
@@ -1255,6 +1257,7 @@ export class App {
       out.push(
         make("/diff", "Show what changed", () => this.showDiff("thread")),
         make("/side", "Start a side chat", () => this.sideChat()),
+        make("/fork", "Fork this thread from a message", () => this.pickFork()),
         make("/terminal", "Open a terminal", () => this.toggleTerminal()),
         make("/git", "Commit, push, or switch branch", () => this.aside.pickGit()),
         make("/rename", "Rename this thread", () => this.rename()),
@@ -1269,7 +1272,7 @@ export class App {
   private agentCommands(mark: string, text: string): Completion[] {
     const provider = this.provider(str(this.selection(), "instanceId"))
     const before = text.slice(0, text.lastIndexOf(mark))
-    const local = new Set(["/new", "/model", "/permissions", "/plan", "/build", "/diff", "/rename", "/settle", "/copy", "/editor", "/side", "/terminal", "/git", "/usage", "/settings", "/move"])
+    const local = new Set(["/new", "/model", "/permissions", "/plan", "/build", "/diff", "/rename", "/settle", "/copy", "/editor", "/side", "/fork", "/terminal", "/git", "/usage", "/settings", "/move"])
     const out: Completion[] = []
     for (const command of provider?.commands ?? []) {
       if (command.name.startsWith(mark) && !local.has(command.name)) {
@@ -1768,6 +1771,7 @@ export class App {
         this.command("Changes in this thread", "ctrl+g", () => this.showDiff("thread")),
         this.command("Changes in the last turn", "", () => this.showDiff("turn")),
         this.command("New side chat", "", () => this.sideChat()),
+        this.command("Fork from a message…", "", () => this.pickFork()),
         this.command("Terminal", "ctrl+t", () => this.toggleTerminal()),
         this.command("New terminal", "", () => this.newTerminal()),
         this.command("Copy the last reply", "", () => this.copyReply()),
@@ -2290,22 +2294,166 @@ export class App {
     this.put(`${lines.join("\n")}\n\n`, "Quoted in your message.")
   }
 
-  private fork(item: Item): void {
+  /** How this thread can be forked from a message. One that belongs to another cannot. */
+  private forks(item: Item): "" | "after" | "before" {
+    return this.thread === null || this.parent() !== "" ? "" : forks(this.thread, item)
+  }
+
+  /** Starts a thread with what this one held up to a message. One of the person's own is left out, and is its draft. */
+  fork(item: Item): void {
+    const session = this.session
+    const thread = this.thread
+    if (session === null || thread === null || this.forking) {
+      return
+    }
+    if (session.phase !== "online") {
+      this.say("Not connected.", true)
+      return
+    }
+    this.forking = true
+    this.say("Forking the thread.")
+    const work = this.forks(item) === "before" ? this.forkOwn(session, thread, item.id) : this.forkReply(session, thread, item)
+    work.then(
+      () => {
+        this.forking = false
+        this.deps.redraw()
+      },
+      (error: unknown) => {
+        this.forking = false
+        this.say(messageOf(error), true)
+      },
+    )
+  }
+
+  private async forkReply(session: Session, thread: ThreadModel, item: Item): Promise<void> {
+    const id = await session.fork(forkAfter(thread, item), `${this.threadTitle()} fork`)
+    this.toast = null
+    if (this.thread === thread) {
+      this.openThread(id)
+    }
+  }
+
+  private async forkOwn(session: Session, thread: ThreadModel, itemId: string): Promise<void> {
+    const title = `${this.threadTitle()} fork`
+    let from: ReturnType<typeof forkBefore>
+    for (;;) {
+      const item = thread.items.find((entry) => entry.id === itemId)
+      if (!item) {
+        throw new Error("That message is no longer in the thread.")
+      }
+      from = forkBefore(thread, item)
+      if (from.point !== null || !thread.hasMore) {
+        break
+      }
+      // The turn before it is further back than what is loaded.
+      await session.earlier(thread)
+    }
+    if (from.point === null && thread.error !== "") {
+      throw new Error(`The earlier messages could not be loaded: ${thread.error}`)
+    }
+    if (from.point === null && !from.first) {
+      throw new Error("T3 Code cannot fork before this message: what comes before it is not a turn of its own.")
+    }
+    const text = from.messages.map((item) => str(item.raw, "text").trim()).filter((part) => part !== "").join("\n\n")
+    const { point } = from
+    const [id, clip] = await Promise.all([point === null ? "" : session.fork(point, title), this.sentFiles(session, from.messages)])
+    this.toast = null
+    if (point === null) {
+      if (this.thread !== thread) {
+        return
+      }
+      const like = { model: { ...this.selection() }, runtimeMode: this.runtimeMode(), interactionMode: this.planning() ? "plan" : "default" }
+      const worktree = str(this.threadRaw(), "worktreePath") !== ""
+      this.newThread(this.projectId())
+      if (this.draft !== null) {
+        this.draft = { ...this.draft, ...like, worktree }
+      }
+    }
+    // Before the thread opens, so that it opens with them. They wait there if the person has moved on.
+    this.restore(id, text)
+    this.take(id, clip)
+    if (point !== null && this.thread === thread) {
+      this.openThread(id)
+    }
+    if (clip.problem === "" && point === null) {
+      this.say("Nothing came before that message, so this is a new thread.")
+    } else if (clip.problem === "" && from.messages.length > 1) {
+      this.say("The agent was at work when you sent that. The fork is from before that turn, with all you wrote in it.")
+    }
+  }
+
+  /** What was sent with messages, to be sent again. */
+  private async sentFiles(session: Session, messages: Item[]): Promise<Clip> {
+    const clip: Clip = { files: [], text: "", problem: "" }
+    const missing: string[] = []
+    const read = async (attachment: unknown): Promise<Attached | null> => {
+      const id = str(attachment, "id")
+      const image = str(attachment, "type") === "image"
+      const name = str(attachment, "name") || (image ? "image.png" : "file")
+      try {
+        return { name, mime: str(attachment, "mimeType") || "application/octet-stream", image, bytes: await session.attachment(id) }
+      } catch {
+        missing.push(name)
+        return null
+      }
+    }
+    const reads: Promise<Attached | null>[] = []
+    for (const item of messages) {
+      for (const attachment of list(item.raw, "attachments")) {
+        reads.push(read(attachment))
+      }
+    }
+    for (const file of await Promise.all(reads)) {
+      if (file !== null) {
+        clip.files.push(file)
+      }
+    }
+    if (missing.length > 0) {
+      clip.problem = `The server no longer has ${missing.join(", ")}. Attach ${missing.length === 1 ? "it" : "them"} again.`
+    }
+    return clip
+  }
+
+  /** Lists the messages of the thread, to fork it from one. */
+  pickFork(): void {
     const session = this.session
     const thread = this.thread
     if (session === null || thread === null) {
       return
     }
-    this.say("Forking the thread.")
-    this.report(
-      session.fork(thread.id, item.runId, `${this.threadTitle()} fork`).then((id) => {
-        this.toast = null
-        if (this.thread === thread) {
-          this.openThread(id)
+    if (this.parent() !== "") {
+      this.say("This thread belongs to another, and cannot be forked.")
+      return
+    }
+    if (forkPlaces(thread).length === 0) {
+      this.say("There is no message to fork from yet.")
+      return
+    }
+    this.openPicker("Fork from a message", "Search messages", () => {
+      const now = Date.now()
+      const out: Choice[] = forkPlaces(thread).map((item) => {
+        const when = time(item.raw, "completedAt") || time(item.raw, "startedAt")
+        return {
+          label: clean(gist(item)),
+          detail: "",
+          end: `${forks(thread, item) === "before" ? "You" : "Agent"}${when > 0 ? ` ${ago(when, now)}` : ""}`,
+          current: false,
+          run: () => this.fork(item),
         }
-        this.deps.redraw()
-      }),
-    )
+      })
+      if (thread.hasMore) {
+        out.push({
+          label: thread.loadingHistory ? "Loading earlier messages…" : "Load earlier messages",
+          detail: "",
+          end: "",
+          current: false,
+          stays: true,
+          keeps: true,
+          run: () => void session.loadHistory(thread),
+        })
+      }
+      return out
+    })
   }
 
   /** What can be done with a row of the thread, the likeliest first. */
@@ -2329,9 +2477,10 @@ export class App {
       if (writes && text !== "" && item.type === "user_message") {
         out.push({ short: "reuse", label: "Use again in your message", key: "", run: () => this.put(text, "It is in your message, to change and send again.") })
       }
-      const status = str(this.thread?.runs.get(item.runId), "status")
-      if (item.type === "assistant_message" && item.local && this.parent() === "" && ["completed", "failed", "interrupted", "cancelled"].includes(status)) {
-        out.push({ short: "fork", label: "Fork the thread from here", key: "", run: () => this.fork(item) })
+      const how = this.forks(item)
+      if (how !== "" && this.thread !== null) {
+        const label = how === "before" ? "Fork from here, with this as your draft" : endsTurn(this.thread, item) ? "Fork the thread from here" : "Fork the thread after this turn"
+        out.push({ short: "fork", label, key: "", run: () => this.fork(item) })
       }
     } else if (item.type === "command_execution") {
       copy("Copy command", str(raw, "input"), "Copied the command.")
@@ -2808,7 +2957,7 @@ export class App {
       return
     }
     this.say("Opening the image.")
-    session.image(id).then(
+    session.attachment(id).then(
       (bytes) => {
         this.toast = null
         this.openImage(name, bytes)

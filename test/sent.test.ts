@@ -37,5 +37,5 @@ test("a message sent in the middle of the work stands on its own, whole, between
   assert.doesNotMatch(text, /send_to_user|\*\*Yes|used 1 tool/)
   const sent = t.app.thread?.items.find((entry) => entry.type === "sent_message")
   assert.ok(sent)
-  assert.deepEqual(t.app.actions(sent).map((action) => action.label), ["Copy message", "Quote in your message"])
+  assert.deepEqual(t.app.actions(sent).map((action) => action.label), ["Copy message", "Quote in your message", "Fork the thread from here"])
 })
