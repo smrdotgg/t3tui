@@ -31,6 +31,9 @@ jobs:
   # The program as LLVM's own language, for every platform.
   emit:
     runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        name: [linux-x64, linux-arm64, macos-arm64, macos-x64, windows-x64]
     steps:
       - uses: actions/checkout@v7
       - name: The tag matches the version
@@ -42,10 +45,10 @@ jobs:
         run: |
           sh scripts/get-blood.sh "$RUNNER_TEMP/blood"
           echo "$RUNNER_TEMP/blood" >> "$GITHUB_PATH"
-      - run: for name in linux-x64 linux-arm64 macos-arm64 macos-x64 windows-x64; do sh scripts/emit.sh $name "emitted/$name"; done
+      - run: sh scripts/emit.sh ${{ matrix.name }} emitted
       - uses: actions/upload-artifact@v7
         with:
-          name: emitted
+          name: emitted-${{ matrix.name }}
           path: emitted
           if-no-files-found: error
 
@@ -65,7 +68,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
-          name: emitted
+          name: emitted-${{ matrix.name }}
           path: emitted
       - uses: actions/download-artifact@v8
         if: matrix.window
@@ -78,7 +81,7 @@ jobs:
           if [ "$RUNNER_OS" = Linux ]; then sudo apt-get update >/dev/null; sudo apt-get install -y musl-tools >/dev/null; fi
           clang --version
           mkdir out
-          sh scripts/link.sh "emitted/${{ matrix.name }}" out/t3tui
+          sh scripts/link.sh emitted out/t3tui
           ls -l out/t3tui
           files=t3tui
           if [ -n "${{ matrix.window }}" ]; then
@@ -93,7 +96,7 @@ jobs:
         run: |
           clang --version
           New-Item -ItemType Directory out | Out-Null
-          scripts/link.ps1 emitted\windows-x64 out\t3tui.exe
+          scripts/link.ps1 emitted out\t3tui.exe
           & "$(Split-Path (Get-Command clang).Source)\llvm-readobj.exe" --coff-imports out\t3tui.exe | Select-String "^  Name:"
           Copy-Item -Recurse window\windows out\window
           Compress-Archive out\* t3tui-windows-x64.zip

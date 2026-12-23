@@ -13,4 +13,5 @@ case "$1" in
 esac
 # By default a program needs a processor from 2013 or later.
 export BLOOD_CPU=generic
+blood pkg fetch
 blood build src/main.blood --target "$target" --emit-ir -o "$2"
