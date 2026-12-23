@@ -1,0 +1,382 @@
+namespace transcript_tests
+
+/// A style as the recordings write it.
+priv fn style_of(styles: ink.Styles, id: i64) -> str {
+    let own: view ink.Style = styles.all[id.to_u64()]
+    "${own.fg},${own.bg},${own.traits},${own.link}"
+}
+
+/// A row with all that it says of itself.
+priv fn shown_row(row: transcript.Row, styles: ink.Styles) -> str {
+    let out = "${if row.raised { "r" } else { "" }}${if row.spins { "s" } else { "" }}|${row.item}|${row.thread}|${row.lead}|"
+    if row.image is .Some(image) { out.push("${image.id},${image.name},${image.from},${image.columns},${image.unread}") }
+    out.push("|")
+    for each in row.line { out.push("{${each.text}}${style_of(styles, each.style)} ") }
+    out
+}
+
+/// All blocks of a transcript, a line for each and one for each of its rows.
+priv fn shown_blocks(t: transcript.Transcript, styles: ink.Styles) -> Vec<str> {
+    let out: Vec<str> = []
+    for i in 0..t.count() {
+        let block: view transcript.Block = t.at(i)
+        out.push("= ${block.id} ${if block.said { "said " } else { "" }}${if block.tight { "tight " } else { "" }}${if block.bar { "bar " } else { "" }}${std.text.join(block.steps, ",")}")
+        for row in block.rows { out.push(shown_row(row, styles)) }
+    }
+    out
+}
+
+priv fn strings(v: std.json.Value, key: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for each in js.list(v, key) { out.push(js.text(each)) }
+    out
+}
+
+priv fn colors_of(v: std.json.Value) -> Map<str, Vec<i64>> {
+    let out: Map<str, Vec<i64>> = Map.new()
+    for key in js.keys(v) {
+        let colors: Vec<i64> = []
+        for each in js.list(v, key) { colors.push((each.as_f64() ?? 0.0).to_i64()) }
+        out.insert(key.clone(), colors)
+    }
+    out
+}
+
+/// A frame on a terminal with this background, as six digits, or one with 16 colors for "".
+priv fn frame_on(background: str) -> frame.Frame {
+    let f = frame.Frame.new(120, 40)
+    if background == "" { return f }
+    f.truecolor = true
+    let color: i64 = 0
+    for i in 0..background.len() {
+        let b = background.byte(i)
+        color = color * 16 + (if b >= 'a' { b - 'a' + 10 } else { b - '0' }).to_i64()
+    }
+    f.set_background(ink.RGB + color)
+    f
+}
+
+priv fn model_of(snapshot: std.json.Value) -> store.ThreadModel {
+    let m = store.ThreadModel.new("t1", 0)
+    let _ = m.apply(snapshot.clone())
+    m
+}
+
+/// What a case was laid out with.
+priv struct Setup {
+    columns: i64
+    shown: transcript.Shown
+    toggled: Vec<str>
+    folds: Vec<str>
+    background: str
+}
+
+priv fn setup_of(each: std.json.Value) -> Setup {
+    Setup {
+        columns: js.int(each, "columns")
+        shown: transcript.Shown { fold: js.bool(each, "fold"), details: js.bool(each, "details"), bars: js.bool(each, "bars") }
+        toggled: strings(each, "toggled")
+        folds: strings(each, "folds")
+        background: js.str(each, "background")
+    }
+}
+
+priv fn lay(mut t: transcript.Transcript, mut f: frame.Frame, m: store.ThreadModel, s: Setup, swatches: Map<str, Vec<i64>>) {
+    let l = look.of(mut f)
+    t.lay(m, mut f.styles, l, s.columns, "/home/dev/shop", "/home/dev", s.shown, s.toggled, s.folds, swatches)
+}
+
+/// The first few rows that are not as wanted.
+priv fn differences(name: str, have: Vec<str>, want: Vec<str>) -> str {
+    let out = ""
+    let found: i64 = 0
+    for i in 0..std.num.max(have.len(), want.len()) {
+        let own = if i < have.len() { have[i].clone() } else { "nothing" }
+        let other = if i < want.len() { want[i].clone() } else { "nothing" }
+        if own == other { continue }
+        out.push("$name, row $i:\n  have $own\n  want $other\n")
+        found += 1
+        if found >= 4 { break }
+    }
+    out
+}
+
+priv fn read() -> std.json.Value needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } { js.parse(std.sys.Fs.read_text("test/transcript.json")?) }
+
+test "every kind of item is laid out as in TypeScript, cell for cell" {
+    provide { std.sys.Host } {
+        let all = read()?
+        let models: Vec<store.ThreadModel> = []
+        for each in js.list(all, "models") { models.push(model_of(each)) }
+        let swatches = colors_of(js.get(all, "swatches"))
+        let cases = js.list(all, "cases")
+        assert cases.len() > 10
+        // One that has laid out something else before gives the same as a new one.
+        let used = transcript.Transcript.new()
+        let plain = frame_on("")
+        let wrong = ""
+        for i in 0..cases.len() {
+            let s = setup_of(cases[i])
+            let at = js.int(cases[i], "model").to_u64()
+            let want = strings(cases[i], "rows")
+            let f = frame_on(s.background)
+            let t = transcript.Transcript.new()
+            lay(mut t, mut f, models[at], s, swatches)
+            wrong.push(differences("case $i", shown_blocks(t, f.styles), want))
+            if s.background != "" { continue }
+            for _ in 0..2 {
+                lay(mut used, mut plain, models[at], s, swatches)
+                wrong.push(differences("case $i again", shown_blocks(used, plain.styles), want))
+            }
+        }
+        assert wrong == ""
+    }
+}
+
+/// A row as it is on screen: its text, and where each style that is not the plain one goes.
+priv fn drawn_row(row: transcript.Row, styles: ink.Styles, l: look.Look, width: i64) -> str {
+    let runs = ""
+    let x: i64 = 0
+    let from: i64 = 0
+    let was = ""
+    for i in 0..row.line.len() + 1 {
+        let last = i == row.line.len()
+        let next = if !last { style_of(styles, row.line[i].style) } else if row.raised && l.raised >= 0 { style_of(styles, l.raised) } else { "-1,-1,0," }
+        if next != was {
+            if was != "-1,-1,0," && was != "" && x > from { runs.push("$from-$x:$was ") }
+            from = x
+            was = next
+        }
+        if !last { x += glyph.width(row.line[i].text) }
+        if last && was != "-1,-1,0," { runs.push("$from-$width:$was ") }
+    }
+    let text = ink.plain(row.line)
+    "${text[0..glyph.end_trimmed(text)]}\n${format.trimmed(runs)}"
+}
+
+test "threads are laid out as the recordings of the TypeScript app show them" {
+    provide { std.sys.Host } {
+        let all = read()?
+        let swatches = colors_of(js.get(all, "seen"))
+        let wrong = ""
+        let count: i64 = 0
+        for screen in js.list(all, "screens") {
+            let s = Setup { columns: js.int(screen, "width"), shown: transcript.Shown { fold: js.bool(screen, "fold"), bars: true }, toggled: [], folds: [], background: js.str(screen, "background") }
+            let f = frame_on(s.background)
+            let t = transcript.Transcript.new()
+            lay(mut t, mut f, model_of(js.get(screen, "model")), s, swatches)
+            let l = look.of(mut f)
+            let rows: Vec<str> = []
+            for each in js.list(screen, "rows") {
+                if each.at_view(0) is .Some(text) && each.at_view(1) is .Some(runs) { rows.push("${js.text(text)}\n${js.text(runs)}") }
+            }
+            let from: u64 = 0
+            for i in 0..t.count() {
+                for row in t.at(i).rows {
+                    let want = drawn_row(row, f.styles, l, s.columns)
+                    if want == "\n" { continue }
+                    let at: u64 = from
+                    while at < rows.len() && rows[at] != want { at += 1 }
+                    count += 1
+                    if at < rows.len() { from = at + 1 } else { wrong.push("${js.str(screen, "name")} has no\n$want\n") }
+                }
+            }
+        }
+        assert wrong == ""
+        assert count == 60
+    }
+}
+
+/// What a choice from one cell to another takes, as the app copies it.
+priv fn taken(t: transcript.Transcript, p: pick.Pick) -> str {
+    let .Some(range) = pick.ends(t, p) else { return "" }
+    let out: Vec<str> = []
+    for i in 0..t.count() {
+        let block: view transcript.Block = t.at(i)
+        if pick.passes(p, block) { continue }
+        for y in 0..block.rows.len() {
+            if pick.part_of(block.rows[y], i, y.to_i64(), range.first, range.last) is .Some(part) {
+                let text = ink.plain(block.rows[y].line)
+                out.push(text[part.from.to_u64()..part.to.to_u64()].clone())
+            }
+        }
+    }
+    std.text.join(out, "\n")
+}
+
+test "a choice takes what it does in TypeScript, and finds what the window broke" {
+    provide { std.sys.Host } {
+        let all = read()?
+        let m = model_of(js.list(all, "models")[0])
+        let swatches = colors_of(js.get(all, "swatches"))
+        let wrong = ""
+        let count: i64 = 0
+        for each in js.list(all, "cases") {
+            if !js.has(each, "picks") { continue }
+            let s = setup_of(each)
+            let f = frame_on(s.background)
+            let t = transcript.Transcript.new()
+            lay(mut t, mut f, m, s, swatches)
+            let layout = app.Layout { x: 3, y: 2, columns: s.columns, rows: 999 }
+            let total: i64 = 0
+            for i in 0..t.count() {
+                if i > 0 && !(t.at(i - 1).tight && t.at(i).tight) { total += 1 }
+                layout.starts.push(total)
+                total += t.at(i).rows.len().to_i64()
+            }
+            for choice in js.list(each, "picks") {
+                let n: Vec<i64> = []
+                for i in 0..4 {
+                    if choice.at_view(i) is .Some(v) { n.push((v.as_f64() ?? 0.0).to_i64()) }
+                }
+                let .Some(spots) = choice.at_view(4) else { continue }
+                let .Some(text) = choice.at_view(5) else { continue }
+                let from = pick.spot_at(layout, t, n[0], n[1]) ?? pick.Spot {}
+                let to = pick.spot_at(layout, t, n[2], n[3]) ?? pick.Spot {}
+                let have = "[\"${from.block}\",${from.row},${from.column},\"${to.block}\",${to.row},${to.column}]"
+                if have != js.text(spots) { wrong.push("spots $have, want ${js.text(spots)}\n") }
+                let got = taken(t, pick.Pick { from, to, said: count % 24 % 3 == 0 })
+                if got != js.text(text) { wrong.push("took $got\nwant ${js.text(text)}\n") }
+                count += 1
+            }
+            let seams: Vec<str> = []
+            for i in 0..t.count() {
+                let at = m.index_of(t.at(i).id)
+                if at < 0 { continue }
+                let rows: Vec<str> = []
+                for row in t.at(i).rows {
+                    let text = ink.plain(row.line)
+                    let from = glyph.index_at(text, glyph.Row { start: 0, end: text.len() }, std.num.max(0, row.lead))
+                    rows.push(text[from..].clone())
+                }
+                let line = ""
+                for seam in pick.seams_of(rows, t.whole(m.items[at.to_u64()])) {
+                    if seam is .Some(own) { line.push("<$own>") } else { line.push("-") }
+                }
+                seams.push(line)
+            }
+            wrong.push(differences("seams", seams, strings(each, "seams")))
+            let whole: Vec<str> = []
+            for item in m.items {
+                if item.kind != "command_execution" && item.kind != "file_change" { whole.push(std.text.join(t.whole(item), "\n")) }
+            }
+            wrong.push(differences("whole", whole, strings(each, "whole")))
+        }
+        assert wrong == ""
+        assert count == 48
+    }
+}
+
+test "what is short is cut, counted and named as in TypeScript" {
+    provide { std.sys.Host } {
+        let all = read()?
+        let wrong = ""
+        for each in js.list(all, "tokens") {
+            let .Some(count) = each.at_view(0) else { continue }
+            let .Some(want) = each.at_view(1) else { continue }
+            let have = transcript.tokens((count.as_f64() ?? 0.0).to_i64())
+            if have != js.text(want) { wrong.push("$have, want ${js.text(want)}\n") }
+        }
+        for each in js.list(all, "mentions") {
+            let .Some(path) = each.at_view(0) else { continue }
+            let .Some(want) = each.at_view(1) else { continue }
+            let have = transcript.mention(js.text(path))
+            if have != js.text(want) { wrong.push("$have, want ${js.text(want)}\n") }
+        }
+        for each in js.list(all, "cuts") {
+            let .Some(value) = each.at_view(0) else { continue }
+            let .Some(room) = each.at_view(1) else { continue }
+            let .Some(want) = each.at_view(2) else { continue }
+            let have = transcript.cut(js.text(value), (room.as_f64() ?? 0.0).to_i64())
+            if have != js.text(want) { wrong.push("$have, want ${js.text(want)}\n") }
+        }
+        assert wrong == ""
+    }
+}
+
+priv fn message(id: str, text: str) -> std.json.Value {
+    js.object([("visibility", js.s("local")), ("item", js.object([("id", js.s(id)), ("type", js.s("assistant_message")), ("status", js.s("completed")), ("text", js.s(text))]))])
+}
+
+priv fn thread_of(move items: Vec<std.json.Value>) -> std.json.Value {
+    js.object([("kind", js.s("snapshot")), ("projection", js.object([("visibleTurnItems", js.items(items))]))])
+}
+
+priv fn texts(t: transcript.Transcript) -> str {
+    let out = ""
+    for i in 0..t.count() { out.push("${t.at(i).id}:${if t.at(i).rows.is_empty() { "" } else { ink.plain(t.at(i).rows[0].line) }} ") }
+    out
+}
+
+test "blocks follow what is added, changed and gone, and blocks from outside last one layout" {
+    let s = Setup { columns: 40, shown: transcript.Shown {}, toggled: [], folds: [], background: "" }
+    let f = frame_on("")
+    let t = transcript.Transcript.new()
+    let m = model_of(thread_of([message("a", "One"), message("b", "Two"), message("c", "Three")]))
+    lay(mut t, mut f, m, s, Map.new())
+    t.add(transcript.Block { id: "~queue" })
+    assert texts(t) == "a:One b:Two c:Three ~queue: "
+    assert t.block_at("~queue") == 3
+    assert t.block_at("fold:b") == 1
+    assert t.block_at("none") == -1
+    let _ = m.items.try_remove(1)
+    let _ = m.apply(js.parse("{\"kind\":\"event\",\"event\":{\"type\":\"turn-item.updated\",\"payload\":{\"id\":\"c\",\"type\":\"assistant_message\",\"status\":\"completed\",\"text\":\"Changed\"}}}"))
+    lay(mut t, mut f, m, s, Map.new())
+    assert texts(t) == "a:One c:Changed "
+    let _ = m.apply(js.parse("{\"kind\":\"event\",\"event\":{\"type\":\"turn-item.updated\",\"payload\":{\"id\":\"d\",\"ordinal\":9,\"type\":\"error\",\"status\":\"completed\"}}}"))
+    lay(mut t, mut f, m, s, Map.new())
+    t.add(transcript.Block { id: "~queue" })
+    assert texts(t) == "a:One c:Changed d:× The agent failed. ~queue: "
+}
+
+test "blocks are drawn again once the styles start over" {
+    let s = Setup { columns: 40, shown: transcript.Shown {}, toggled: [], folds: [], background: "" }
+    let f = frame_on("")
+    let t = transcript.Transcript.new()
+    let m = model_of(thread_of([message("a", "A **bold** word")]))
+    lay(mut t, mut f, m, s, Map.new())
+    f.styles.start_over()
+    let _ = f.styles.plain(200, 0)
+    let _ = f.styles.plain(201, 0)
+    lay(mut t, mut f, m, s, Map.new())
+    assert f.styles.all[t.at(0).rows[0].line[1].style.to_u64()].traits == ink.BOLD
+}
+
+test "a batch is opened, and put away with what was open in it" {
+    let steps: Vec<str> = ["a", "b"]
+    let toggled: Vec<str> = []
+    let folds: Vec<str> = []
+    transcript.turn_fold(steps, false, mut toggled, mut folds)
+    assert folds == ["a"]
+    toggled.push("b")
+    toggled.push("c")
+    transcript.turn_fold(steps, false, mut toggled, mut folds)
+    assert folds.is_empty()
+    assert toggled == ["c"]
+    // One with a step open is open without being in `folds`.
+    toggled.push("b")
+    transcript.turn_fold(steps, false, mut toggled, mut folds)
+    assert folds.is_empty()
+    assert toggled == ["c"]
+    // Where everything is open, `folds` has those that are not.
+    transcript.turn_fold(steps, true, mut toggled, mut folds)
+    assert folds == ["a"]
+    transcript.turn_fold(steps, true, mut toggled, mut folds)
+    assert folds.is_empty()
+}
+
+test "an unchanged long thread is laid out without drawing it again" {
+    let s = Setup { columns: 80, shown: transcript.Shown { fold: true }, toggled: [], folds: [], background: "" }
+    let f = frame_on("")
+    let t = transcript.Transcript.new()
+    let items: Vec<std.json.Value> = []
+    for i in 0..3000 { items.push(message("a-message-with-a-long-id-$i", "Message **$i** with some words")) }
+    let m = model_of(thread_of(items))
+    let swatches: Map<str, Vec<i64>> = Map.new()
+    lay(mut t, mut f, m, s, swatches)
+    let before = std.perf.heap_allocs()
+    lay(mut t, mut f, m, s, swatches)
+    let made = std.perf.heap_allocs() - before
+    assert t.count() == 3000
+    assert made < 100
+}

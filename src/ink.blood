@@ -26,6 +26,8 @@ pub struct Style {
 pub struct Styles {
     pub all: Vec<Style>
     ids: Map<Style, i64>
+    /// How often the table started over. What keeps the numbers of styles drops them when it changes.
+    pub generation: i64 = 0
 }
 
 pub fn Styles.new() -> Styles {
@@ -48,6 +50,13 @@ pub fn Styles.id(mut s: Styles, move style: Style) -> i64 {
 
 /// Whether the table is so full that it should start over before the next frame.
 pub fn Styles.full(s: Styles) -> bool { s.all.len() >= MOST }
+
+/// Drops every style, so that their numbers are given out again.
+pub fn Styles.start_over(mut s: Styles) {
+    let generation: i64 = s.generation + 1
+    s = Styles.new()
+    s.generation = generation
+}
 
 pub fn Styles.plain(mut s: Styles, fg: i64, traits: i64) -> i64 { s.id(Style { fg, traits }) }
 

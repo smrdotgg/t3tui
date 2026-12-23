@@ -1,0 +1,32 @@
+namespace pick_tests
+
+priv fn said(seams: Vec<Option<str>>) -> str {
+    let out = ""
+    for each in seams {
+        if each is .Some(own) { out.push("<$own>") } else { out.push("-") }
+    }
+    out
+}
+
+test "finds where the window broke a line, and where the text did" {
+    assert said(pick.seams_of(["one two", "three", "four", "", "a", "b"], ["one two three", "four", "", "a", "b"])) == "< >-----"
+    assert said(pick.seams_of(["• a long", "  item", "│ quoted", "│ text", "abcd", "ef"], ["• a long item", "│ quoted  text", "abcdef"])) == "< >-<  >-<>-"
+    // The second place where the words are is the one that goes on.
+    assert said(pick.seams_of(["漢漢", "字"], ["漢漢漢 字"])) == "< >-"
+    assert pick.seams_of([], ["a"]).is_empty()
+}
+
+test "finds the word around a place" {
+    let part = pick.word_at("one two,three x", 5)
+    assert part.from == 4
+    assert part.to == 13
+    let wide = pick.word_at("a 漢字 b", 5)
+    assert wide.from == 2
+    assert wide.to == 8
+    let none = pick.word_at("a  b", 2)
+    assert none.from == 2
+    assert none.to == 2
+    let end = pick.word_at("ab", 2)
+    assert end.from == 0
+    assert end.to == 2
+}
