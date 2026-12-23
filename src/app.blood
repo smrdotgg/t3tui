@@ -26,9 +26,11 @@ pub struct Choice {
     pub run: act.Act
 }
 
-/// Asked for the choices on each draw, so that they follow the server.
+/// Asked for the choices on each draw, so that they follow the server. It changes nothing but
+/// `picker.found`, where it puts them: what a stored function gives back the compiler takes for a
+/// part of the app.
 pub struct Lister {
-    pub run: fn(App, act.Args) -> Vec<Choice>
+    pub run: fn(mut App, move act.Args) -> ()
     pub with: act.Args
 }
 
@@ -42,6 +44,8 @@ pub struct Picker {
     /// What it lists: one, or none where it only takes a text. (A list, as the language lets no struct
     /// hold a function of itself but in one.)
     pub lists: Vec<Lister> = []
+    /// Where that leaves them for `App.picked`.
+    pub found: Vec<Choice> = []
     /// Takes the typed text when nothing listed is picked: one, or none where it does not.
     pub submit: Vec<act.Say> = []
     /// Holds the text instead of `query` where `edits`: it starts with something to change.
@@ -557,7 +561,8 @@ pub fn App.tick(mut a: App, now: i64) {
         if a.timers[slot].every > 0 {
             a.timers[slot].at = at + a.timers[slot].every
         } else {
-            let _ = a.timers.try_remove(slot)
+            let id = a.timers[slot].id
+            a.timers.retain(|each| each.id != id)
         }
         let go = run.run
         go(mut a, run.with)
@@ -583,7 +588,7 @@ pub fn App.soon(mut a: App, move then: act.Then, move reply: act.Reply) {
 pub fn App.settle_ready(mut a: App) {
     while a.ready.len() > 0 {
         let next = a.ready[0].clone()
-        let _ = a.ready.try_remove(0)
+        a.ready.retain(|each| each.id != next.id)
         a.answer(next.id, next.reply)
     }
 }
@@ -600,7 +605,7 @@ pub fn App.answer(mut a: App, id: i64, move reply: act.Reply) {
     for i in 0..a.waiting.len() {
         if a.waiting[i].id == id {
             let then = a.waiting[i].then.clone()
-            let _ = a.waiting.try_remove(i)
+            a.waiting.retain(|each| each.id != id)
             let run = then.run
             run(mut a, then.with, reply)
             return

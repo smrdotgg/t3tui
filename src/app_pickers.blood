@@ -1,70 +1,600 @@
-/// The lists to pick from, the settings, and the commands for threads.
+/// The lists to pick from, and the settings.
 namespace app
 
-pub fn App.open_picker(mut _a: App, title: str, placeholder: str, choices: fn(App, act.Args) -> Vec<Choice>, move with: act.Args) {}
+/// Whose a model is: the provider's, and the service behind it where the name does not say both.
+priv fn source_of(provider: store.Provider, model: store.Model) -> str {
+    if model.from == "" { return provider.name.clone() }
+    if model.from.lower().starts_with(provider.name.lower()) { model.from.clone() } else { "${provider.name} · ${model.from}" }
+}
 
-pub fn App.ask_text(mut _a: App, title: str, placeholder: str, preset: str, move submit: act.Say) {}
+/// Opens a list of what `choices` puts in `picker.found`. That is asked again on each draw, so it
+/// changes nothing else.
+pub fn App.open_picker(mut a: App, title: str, placeholder: str, choices: fn(mut App, move act.Args) -> (), move with: act.Args) {
+    a.picker = Picker { on: true, title: title.clone(), placeholder: placeholder.clone(), lists: [Lister { run: choices, with }] }
+    let at: i64 = 0
+    for choice in a.picked() {
+        if choice.current {
+            a.picker.at = at
+            break
+        }
+        at += 1
+    }
+    a.close_completions()
+    a.redraw()
+}
 
-pub fn App.picked(a: App) -> Vec<Choice> { [] }
+/// Asks for one line of text. It starts with `preset`, all of it selected, where there is one to change.
+pub fn App.ask_text(mut a: App, title: str, placeholder: str, preset: str, move submit: act.Say) {
+    a.picker = Picker { on: true, title: title.clone(), placeholder: placeholder.clone(), submit: [submit], edits: preset != "" }
+    a.picker.editor.load(preset)
+    a.picker.editor.select_all()
+    a.close_completions()
+    a.redraw()
+}
 
-pub fn App.choose(mut _a: App, at: i64) {}
+/// Asks an open picker for its choices, and gives the places in `picker.found` of those it lists now: all
+/// of them in order, or what matches with the best first.
+priv fn App.find_choices(mut a: App) -> Vec<i64> {
+    a.picker.found = []
+    let out: Vec<i64> = []
+    if !a.picker.on || a.picker.lists.len() == 0 { return out }
+    let lister = a.picker.lists[0].clone()
+    let run = lister.run
+    run(mut a, lister.with)
+    let query: view str = a.picker.query.value
+    let all = format.trimmed(query) == ""
+    let matches: Vec<(i64, i64)> = []
+    let rest: Vec<i64> = []
+    for i in 0..a.picker.found.len() {
+        let choice: view Choice = a.picker.found[i]
+        if all {
+            out.push(i.to_i64())
+        } else if choice.stays {
+            rest.push(i.to_i64())
+        } else {
+            let label = format.score(query, choice.label)
+            let score = if label >= 0 { label + 60 } else { format.score(query, "${choice.label} ${choice.detail}") }
+            if score >= 0 { matches.push((score, i.to_i64())) }
+        }
+    }
+    matches.sort_by(|left, right| right.0.cmp(left.0))
+    for each in matches { out.push(each.1) }
+    for each in rest { out.push(each) }
+    out
+}
 
-pub fn App.restart(mut _a: App) {}
+/// What an open picker lists now, to look at: only `choose` knows what each of them does.
+pub fn App.picked(mut a: App) -> Vec<Choice> from {} {
+    let places = a.find_choices()
+    let out: Vec<Choice> = []
+    for at in places {
+        let each: view Choice = a.picker.found[at.to_u64()]
+        out.push(Choice {
+            label: each.label.clone()
+            detail: each.detail.clone()
+            end: each.end.clone()
+            current: each.current
+            stays: each.stays
+            keeps: each.keeps
+            run: act.none()
+        })
+    }
+    out
+}
 
-pub fn App.resume(mut _a: App, left: std.json.Value) {}
+/// Takes what is listed at a place, or the typed text where nothing is.
+pub fn App.choose(mut a: App, at: i64) {
+    if !a.picker.on { return }
+    let places = a.find_choices()
+    if at >= 0 && at < places.len().to_i64() {
+        let place = places[at.to_u64()].to_u64()
+        let what = a.picker.found[place].run.clone()
+        if !a.picker.found[place].keeps { a.picker = Picker {} }
+        let run = what.run
+        run(mut a, what.with)
+    } else if a.picker.submit.len() > 0 {
+        let typed = format.trimmed(if a.picker.edits { a.picker.editor.value } else { a.picker.query.value }).to_owned()
+        if typed != "" {
+            let submit = a.picker.submit[0].clone()
+            a.picker = Picker {}
+            let run = submit.run
+            run(mut a, submit.with, typed)
+        }
+    }
+    a.redraw()
+}
 
-pub fn App.press_update(mut _a: App) {}
+// Starting again, and newer versions.
 
-pub fn App.pick_settings(mut _a: App) {}
+/// Starts t3tui again where it was: the same thread, with everything that was written and not sent.
+/// The one that starts may be of another version, so what is handed on keeps its shape.
+pub fn App.restart(mut a: App) {
+    if !a.installed { return }
+    if a.sending.len() > 0 || a.reading > 0 {
+        a.say("Still sending. Try again in a moment.", false)
+        return
+    }
+    let files = js.empty()
+    for each in a.attached {
+        let some: Vec<std.json.Value> = []
+        for file in each.files {
+            some.push(js.object([
+                ("name", js.s(file.name)),
+                ("mime", js.s(file.mime)),
+                ("image", js.b(file.image)),
+                ("data", js.s(std.enc.base64_str(file.bytes, .Standard))),
+            ]))
+        }
+        js.set(mut files, each.key, js.items(some))
+    }
+    let texts = js.empty()
+    for key in a.drafts.keys_view() {
+        let text = a.drafts.get_cloned(key) ?? ""
+        if text != "" { js.set(mut texts, key, js.s(text)) }
+    }
+    let unused: Vec<std.json.Value> = []
+    for id in a.unused { unused.push(js.s(id)) }
+    let draft: std.json.Value = if a.draft.on {
+        js.object([
+            ("projectId", js.s(a.draft.project_id)),
+            ("worktree", js.b(a.draft.worktree)),
+            ("model", if a.draft.model.is_object() { a.draft.model.clone() } else { js.empty() }),
+            ("runtimeMode", js.s(a.draft.runtime_mode)),
+            ("interactionMode", js.s(a.draft.interaction_mode)),
+        ])
+    } else {
+        .Null
+    }
+    let left = js.object([
+        ("server", js.s(a.session.server.id)),
+        ("thread", js.s(a.thread)),
+        ("terminal", js.s(if a.terminal.on { a.terminal.id } else { "" })),
+        ("draft", draft),
+        ("unused", js.items(unused)),
+        ("texts", texts),
+        ("files", files),
+    ])
+    a.out.push(.Restart(left))
+}
 
-pub fn App.open_palette(mut _a: App) {}
+/// Goes on where the t3tui before this one was left by `restart`.
+pub fn App.resume(mut a: App, left: std.json.Value) {
+    let texts = js.obj(left, "texts")
+    for key in js.keys(texts) { let _ = a.drafts.insert(key.clone(), js.str(texts, key)) }
+    let files = js.obj(left, "files")
+    for key in js.keys(files) {
+        let some: Vec<clip.Attached> = []
+        for file in js.list(files, key) {
+            let data = js.str(file, "data")
+            let bytes: Vec<u8> = std.enc.base64_decode_vec_with(std.bytes.of_str(data), .Standard, .Lenient) catch { _ => [] }
+            some.push(clip.Attached { name: js.str(file, "name"), mime: js.str(file, "mime"), image: js.bool(file, "image"), bytes, id: a.id() })
+        }
+        a.attached.retain(|each| each.key != key)
+        a.attached.push(Files { key: key.clone(), files: some })
+    }
+    for id in js.list(left, "unused") {
+        if id.is_str() && !a.unused.contains(js.text(id)) { a.unused.push(js.text(id)) }
+    }
+    let draft = js.get(left, "draft")
+    if draft.is_object() {
+        a.draft = Draft {
+            on: true
+            project_id: js.str(draft, "projectId")
+            worktree: js.bool(draft, "worktree")
+            model: js.obj(draft, "model")
+            runtime_mode: js.str(draft, "runtimeMode")
+            interaction_mode: js.str(draft, "interactionMode")
+        }
+    } else {
+        a.resuming_thread = js.str(left, "thread")
+        a.resuming_terminal = js.str(left, "terminal")
+    }
+    let text = a.text()
+    a.editor.load(text)
+    a.redraw()
+}
 
-pub fn App.pick_model(mut _a: App) {}
+/// What the text at the end of the last row is for: a restart, or the command that updates.
+pub fn App.press_update(mut a: App) {
+    if a.updates.left(a.config.auto_update) is .Restart {
+        a.restart()
+    } else {
+        a.copy_text("t3tui update", "Copied: t3tui update. Run it in another terminal.")
+    }
+}
 
-pub fn App.pick_options(mut _a: App) {}
+/// Takes what is known of newer versions, as `update.Updates.json` has it.
+pub fn App.take_updates(mut a: App, json: std.json.Value) {
+    a.updates = update.Updates.read(json)
+    a.redraw()
+}
 
-pub fn App.pick_effort(mut _a: App) {}
+priv fn updates_told(mut a: App, move _with: act.Args, move reply: act.Reply) {
+    if !reply.failed { a.take_updates(reply.json) }
+}
 
-pub fn App.pick_mode(mut _a: App) {}
+// Settings
 
-pub fn App.pick_project(mut _a: App) {}
+priv fn setting(label: str, on: bool, run: fn(mut App, move act.Args) -> ()) -> Choice {
+    Choice { label: label.clone(), end: if on { "On" } else { "Off" }, keeps: true, run: act.of(run) }
+}
 
-pub fn App.add_project(mut _a: App) {}
+pub fn App.pick_settings(mut a: App) { a.open_picker("Settings", "Search settings", setting_choices, act.Args {}) }
 
-pub fn App.project_at(a: App, path: str) -> str { "" }
+priv fn setting_choices(mut a: App, move _with: act.Args) {
+    a.picker.found = [
+        setting("Quote and copy buttons above selected text", a.config.popup, switch_popup),
+        setting("Descriptions of buttons the mouse rests on", a.config.tips, switch_tips),
+        setting("Install updates automatically", a.config.auto_update, switch_auto_update),
+        setting("Notice when the mouse does not work", a.config.mouse_notice, switch_mouse_notice),
+        setting("Fold tool calls into one line", a.config.fold, chose_folding),
+        setting("Sidebar", a.config.sidebar, switch_sidebar),
+        setting("Panel at the right", a.config.aside, switch_aside),
+    ]
+}
 
-pub fn App.pick_server(mut _a: App) {}
+priv fn switch_popup(mut a: App, move _with: act.Args) {
+    a.config.popup = !a.config.popup
+    a.save()
+}
 
-pub fn App.pick_queued(mut _a: App) {}
+priv fn switch_tips(mut a: App, move _with: act.Args) {
+    a.config.tips = !a.config.tips
+    a.save()
+}
 
-pub fn App.stop(mut _a: App) {}
+priv fn switch_auto_update(mut a: App, move _with: act.Args) {
+    a.config.auto_update = !a.config.auto_update
+    a.save()
+    if a.updating && a.config.auto_update { a.work(.Install, act.Then { run: updates_told, with: act.Args {} }) }
+}
 
-pub fn App.dismiss_question(mut _a: App) {}
+priv fn switch_mouse_notice(mut a: App, move _with: act.Args) {
+    a.config.mouse_notice = !a.config.mouse_notice
+    a.save()
+}
 
-pub fn App.rename(mut _a: App, id: str) {}
+priv fn switch_sidebar(mut a: App, move _with: act.Args) {
+    a.config.sidebar = !a.config.sidebar
+    a.sidebar_focus = false
+    a.save()
+}
 
-pub fn App.save_name(mut _a: App) {}
+priv fn switch_aside(mut a: App, move _with: act.Args) {
+    a.config.aside = !a.config.aside
+    a.aside.focus = false
+    a.save()
+}
 
-pub fn App.rename_key(mut _a: App, key: keys.Key) -> bool { false }
+// Models, their options, and permissions.
 
-pub fn App.toggle_settled(mut _a: App, id: str) {}
+pub fn App.pick_model(mut a: App) { a.open_picker("Model", "Search models", model_choices, act.Args {}) }
 
-pub fn App.wake(mut _a: App, id: str) {}
+priv fn model_choices(mut a: App, move _with: act.Args) {
+    let out: Vec<Choice> = []
+    let selection = a.selection()
+    let instance = js.str(selection, "instanceId")
+    let slug = js.str(selection, "model")
+    for provider in a.session.providers {
+        if !provider.usable { continue }
+        for model in provider.models {
+            let current = provider.id == instance && model.slug == slug
+            let with = act.Args { a: provider.id.clone(), b: model.slug.clone(), on: current }
+            out.push(Choice { label: model.name.clone(), detail: source_of(provider, model), current, run: act.Act { run: chose_model, with } })
+        }
+    }
+    a.picker.found = out
+}
 
-pub fn App.pick_snooze(mut _a: App, id: str) {}
+priv fn chose_model(mut a: App, move with: act.Args) {
+    if !with.on { a.set_model(js.object([("instanceId", js.s(with.a)), ("model", js.s(with.b))])) }
+}
 
-pub fn App.may_move(a: App, id: str) -> bool { false }
+pub fn App.pick_options(mut a: App) {
+    let options: Vec<std.json.Value> = []
+    if a.model() is .Some(model) { options = model.options.clone() }
+    if options.len() == 0 {
+        a.say("${a.model_label()} has no options.", false)
+        return
+    }
+    if options.len() == 1 && js.str(options[0], "type") == "select" {
+        a.pick_value(options[0].clone())
+        return
+    }
+    a.open_picker("Model options", "Search options", option_choices, act.Args { json: js.items(options) })
+}
 
-pub fn App.pick_move(mut _a: App, id: str) {}
+priv fn option_choices(mut a: App, move with: act.Args) {
+    let out: Vec<Choice> = []
+    for i in 0..js.size(with.json) {
+        if with.json.at_view(i) is .Some(found) {
+            let descriptor = found.to_owned()
+            let detail = a.option_label(descriptor)
+            out.push(Choice { label: js.str(descriptor, "label"), detail, run: act.Act { run: chose_option, with: act.Args { json: descriptor } } })
+        }
+    }
+    a.picker.found = out
+}
 
-pub fn App.menu_snooze(mut _a: App, id: str, x: i64, y: i64) {}
+priv fn chose_option(mut a: App, move with: act.Args) {
+    if js.str(with.json, "type") == "boolean" {
+        let on = a.option_value(with.json) is .Bool(true)
+        a.set_option(js.str(with.json, "id"), js.b(!on))
+    } else {
+        a.pick_value(with.json)
+    }
+}
 
-pub fn App.thread_menu(mut _a: App, id: str, x: i64, y: i64) {}
+/// The choices of one option.
+priv fn App.pick_value(mut a: App, move descriptor: std.json.Value) {
+    let title = js.str(descriptor, "label")
+    a.open_picker(title, "Search", value_choices, act.Args { json: descriptor })
+}
 
-pub fn App.toggle_pinned(mut _a: App, id: str) {}
+priv fn value_choices(mut a: App, move with: act.Args) {
+    let value = a.option_value(with.json)
+    let option = js.str(with.json, "id")
+    let out: Vec<Choice> = []
+    for each in js.list(with.json, "options") {
+        let id = js.str(each, "id")
+        out.push(Choice {
+            label: js.str(each, "label")
+            detail: js.str(each, "description")
+            current: value.is_str() && js.text(value) == id
+            run: act.Act { run: chose_value, with: act.Args { a: option.clone(), b: id } }
+        })
+    }
+    a.picker.found = out
+}
 
-pub fn App.archive(mut _a: App, id: str) {}
+priv fn chose_value(mut a: App, move with: act.Args) { a.set_option(with.a, js.s(with.b)) }
 
-pub fn App.copy_reply(mut _a: App) {}
+pub fn App.pick_effort(mut a: App) {
+    let effort = a.effort()
+    if effort is .Null { a.pick_options() } else { a.pick_value(effort) }
+}
 
-pub fn App.open_window(mut _a: App) {}
+pub fn App.pick_mode(mut a: App) {
+    let offered: Vec<std.json.Value> = []
+    if a.provider(js.str(a.selection(), "instanceId")) is .Some(provider) {
+        for mode in provider.modes { offered.push(js.s(mode)) }
+    }
+    a.open_picker("Permissions", "Search", mode_choices, act.Args { json: js.items(offered) })
+}
+
+/// Those that the agent offers, or all where it does not say.
+priv fn mode_choices(mut a: App, move with: act.Args) {
+    let offered: Vec<str> = []
+    for i in 0..js.size(with.json) {
+        if with.json.at_view(i) is .Some(id) { offered.push(js.text(id)) }
+    }
+    let now = a.runtime_mode()
+    let out: Vec<Choice> = []
+    for mode in modes() {
+        if offered.len() > 0 && !offered.contains(mode.id) { continue }
+        out.push(Choice { label: mode.label.clone(), detail: mode.detail.clone(), current: mode.id == now, run: act.text(chose_mode, mode.id) })
+    }
+    a.picker.found = out
+}
+
+priv fn chose_mode(mut a: App, move with: act.Args) { a.set_mode(with.a) }
+
+// Projects and servers.
+
+pub fn App.pick_project(mut a: App) {
+    if a.session.on && a.session.shell.projects.len() == 0 {
+        a.add_project()
+        return
+    }
+    a.open_picker("Project", "Search projects", project_choices, act.Args {})
+}
+
+priv fn project_choices(mut a: App, move _with: act.Args) {
+    let out: Vec<Choice> = []
+    let home = a.remote_home()
+    let now = a.project_id()
+    for project in a.session.shell.projects.values_view() {
+        out.push(Choice {
+            label: project.title.clone()
+            detail: format.short_path(project.root, "", home)
+            current: project.id == now
+            run: act.text(chose_project, project.id)
+        })
+    }
+    by_label(mut out)
+    out.push(Choice { label: "Add project…", stays: true, run: act.of(chose_add_project) })
+    a.picker.found = out
+}
+
+/// Sorts by name, whatever the case.
+priv fn by_label(mut choices: Vec<Choice>) { choices.sort_by(|left, right| left.label.lower().cmp(right.label.lower())) }
+
+priv fn chose_project(mut a: App, move with: act.Args) { a.new_thread(with.a) }
+
+priv fn chose_add_project(mut a: App, move _with: act.Args) { a.add_project() }
+
+/// Opens the server's folders, to make a project of one.
+pub fn App.add_project(mut a: App) {
+    if !a.session.on { return }
+    let places = a.places()
+    browse.open(mut a, places)
+    a.close_completions()
+    a.redraw()
+}
+
+/// The project a folder already is, or "".
+pub fn App.project_at(a: App, path: str) -> str {
+    let wanted = browse.trimmed(path)
+    for project in a.session.shell.projects.values_view() {
+        if browse.trimmed(project.root) == wanted { return project.id.clone() }
+    }
+    ""
+}
+
+/// A folder, and how many projects are in it.
+struct Holding {
+    path: str
+    count: i64
+}
+
+priv fn place(path: str, detail: str) -> browse.Row {
+    browse.Row { kind: "place", label: path.clone(), path: path.clone(), detail: detail.clone() }
+}
+
+/// Where to look for a new project's folder: first where most of the others are.
+priv fn App.places(a: App) -> Vec<browse.Row> {
+    let holding: Vec<Holding> = []
+    for project in a.session.shell.projects.values_view() {
+        let folder = browse.above(project.root)
+        // Not what tools keep for themselves, such as ~/.t3/scratch.
+        if !browse.rooted(folder) || folder.contains("/.") || folder.contains("\\.") { continue }
+        let known = false
+        for i in 0..holding.len() {
+            if holding[i].path == folder {
+                holding[i].count += 1
+                known = true
+            }
+        }
+        if !known { holding.push(Holding { path: folder, count: 1 }) }
+    }
+    let current = ""
+    if a.session.shell.projects.get_view(a.project_id()) is .Some(project) { current = browse.above(project.root) }
+    holding.sort_by(|left, right| {
+        if left.count != right.count { return right.count.cmp(left.count) }
+        let one: i64 = if left.path == current { 0 } else { 1 }
+        let other: i64 = if right.path == current { 0 } else { 1 }
+        one.cmp(other)
+    })
+    let out: Vec<browse.Row> = []
+    let usual = js.str(a.session.settings, "addProjectBaseDirectory")
+    let base = if browse.rooted(usual) { browse.inside(usual) } else { "" }
+    if base != "" { out.push(place(base, "from T3 Code's settings")) }
+    let most: u64 = std.num.min(8, holding.len())
+    for i in 0..most {
+        if holding[i].path != base { out.push(place(holding[i].path, format.plural(holding[i].count, "project"))) }
+    }
+    if !has_place(out, "~/") { out.push(place("~/", "home")) }
+    if !has_place(out, "/") { out.push(place("/", "everything")) }
+    out
+}
+
+priv fn has_place(rows: Vec<browse.Row>, path: str) -> bool {
+    for row in rows {
+        if row.path == path { return true }
+    }
+    false
+}
+
+pub fn App.pick_server(mut a: App) { a.open_picker("Server", "Search servers", server_choices, act.Args {}) }
+
+priv fn server_choices(mut a: App, move _with: act.Args) {
+    let out: Vec<Choice> = []
+    for server in a.config.servers {
+        out.push(Choice {
+            label: server.name.clone()
+            detail: if server.ssh == "" { server.base.clone() } else { "${server.ssh} (SSH)" }
+            current: server.id == a.session.server.id
+            run: act.text(chose_server, server.id)
+        })
+    }
+    out.push(command_of("Add server…", "", act.of(chose_add_server)))
+    a.picker.found = out
+}
+
+priv fn chose_server(mut a: App, move with: act.Args) {
+    if a.config.server(with.a) is .Some(server) { a.use_server(server.clone()) }
+}
+
+priv fn chose_add_server(mut a: App, move _with: act.Args) { a.ask_server("") }
+
+// Queued messages.
+
+pub fn App.pick_queued(mut a: App) {
+    let at = a.kept()
+    if at < 0 { return }
+    if a.session.kept[at.to_u64()].queued().len() == 0 {
+        a.say("No messages are queued.", false)
+        return
+    }
+    a.open_picker("Queued messages", "Search", queued_choices, act.Args { a: a.thread.clone() })
+}
+
+/// Text on one line, with a space for each run of them.
+priv fn flat(text: str) -> str {
+    let out = ""
+    let spaced = false
+    let at: u64 = 0
+    while at < text.len() {
+        let (c, next): (u32, u64) = glyph.point_at(text, at)
+        if !glyph.is_space(c) { out.push(text[at..next]) } else if !spaced { out.push(" ") }
+        spaced = glyph.is_space(c)
+        at = next
+    }
+    out
+}
+
+priv fn queued_choices(mut a: App, move with: act.Args) {
+    let at = a.session.kept_at(with.a)
+    if at < 0 { return }
+    let out: Vec<Choice> = []
+    for item in a.session.kept[at.to_u64()].queued() {
+        let label = flat(format.clean(item.text))
+        let run = act.Act { run: chose_queued, with: act.Args { a: item.run_id.clone(), b: item.text.clone() } }
+        out.push(Choice { label: if label == "" { "Message" } else { label }, run })
+    }
+    a.picker.found = out
+}
+
+/// What to do with the queued message of the run `a`, whose text is `b`.
+priv fn chose_queued(mut a: App, move with: act.Args) {
+    let at = a.kept()
+    if at < 0 { return }
+    if a.session.kept[at.to_u64()].active_run() is .Some(active) {
+        with.on = true
+        with.c = js.str(active, "id")
+    }
+    with.json = js.s(a.thread)
+    a.open_picker("Queued message", "Search", queued_actions, with)
+}
+
+priv fn queued_actions(mut a: App, move with: act.Args) {
+    let first = if with.on {
+        command_of("Send now", "", act.Act { run: chose_send_now, with: with.clone() })
+    } else {
+        command_of("Send the queue", "", act.Act { run: chose_send_queue, with: with.clone() })
+    }
+    a.picker.found = [
+        first,
+        command_of("Edit", "", act.Act { run: chose_edit_queued, with: with.clone() }),
+        command_of("Remove", "", act.Act { run: chose_remove_queued, with: with.clone() }),
+    ]
+}
+
+priv fn chose_send_now(mut a: App, move with: act.Args) {
+    let fields = js.object([("queuedRunId", js.s(with.a)), ("targetRunId", js.s(with.c))])
+    session.command(mut a, "queued-message.promote-to-steer", js.text(with.json), fields, reported())
+}
+
+priv fn chose_send_queue(mut a: App, move with: act.Args) {
+    session.command(mut a, "queue.resume", js.text(with.json), js.empty(), reported())
+}
+
+priv fn chose_edit_queued(mut a: App, move with: act.Args) {
+    let thread = js.text(with.json)
+    let fields = js.object([("runId", js.s(with.a))])
+    session.command(mut a, "queued-run.cancel", thread, fields, act.Then { run: queued_withdrawn, with })
+}
+
+/// What was queued is written again.
+priv fn queued_withdrawn(mut a: App, move with: act.Args, move reply: act.Reply) {
+    if reply.failed {
+        a.say(reply.problem, true)
+        return
+    }
+    a.restore(js.text(with.json), with.b, [])
+    a.redraw()
+}
+
+priv fn chose_remove_queued(mut a: App, move with: act.Args) {
+    session.command(mut a, "queued-run.cancel", js.text(with.json), js.object([("runId", js.s(with.a))]), reported())
+}

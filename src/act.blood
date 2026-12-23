@@ -74,7 +74,7 @@ pub fn leave() -> Take { Take { run: untaken, with: Args {} } }
 
 /// What takes a text a person gave.
 pub struct Say {
-    pub run: fn(mut app.App, move Args, str) -> ()
+    pub run: fn(mut app.App, move Args, move str) -> ()
     pub with: Args
 }
 
