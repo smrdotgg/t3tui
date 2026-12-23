@@ -274,7 +274,7 @@ pub fn unwatch(mut a: app.App, name: str) {
     if at < 0 { return }
     let stream = a.session.watches[at.to_u64()].stream
     if stream != 0 { a.end_stream(stream) }
-    let _ = a.session.watches.try_remove(at.to_u64())
+    a.session.watches.retain(|each| each.name != name)
 }
 
 priv fn watch_at(s: Session, name: str) -> i64 {
