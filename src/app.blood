@@ -77,6 +77,8 @@ pub struct Viewer {
 /// A thread that is not started yet.
 pub struct Draft {
     pub on: bool = false
+    /// Tells it from one that was begun later.
+    pub id: i64 = 0
     pub project_id: str = ""
     pub worktree: bool = false
     pub model: std.json.Value = .Null
@@ -351,6 +353,8 @@ pub struct App {
     pub config: config.Config
     pub session: session.Session
     pub connect: Connect = Connect {}
+    /// What stands for the fields of a thread that is not there: always null.
+    pub nothing: std.json.Value = .Null
     /// The id of the thread on screen, or "" while a new one is being written.
     pub thread: str = ""
     pub draft: Draft = Draft {}
@@ -435,6 +439,8 @@ pub struct App {
     pub terminal: pane.Terminal = pane.Terminal.none()
     /// The timer until a terminal that changed its size tells the server, or 0.
     pub settling: i64 = 0
+    /// What was typed in terminals and is not with the server yet, in order.
+    pub writes: Vec<Write> = []
     /// The cells a terminal gets, as last drawn.
     pub room_columns: i64 = 80
     pub room_rows: i64 = 24
