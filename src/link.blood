@@ -1,0 +1,108 @@
+/// Where a server is and the one-time code that pairs with it.
+namespace link
+
+@derive(Eq, Show)
+pub struct Pairing {
+    pub base: str
+    pub code: str
+}
+
+/// A text without the white space around it.
+priv fn trimmed(s: str) -> str {
+    let end = glyph.end_trimmed(s)
+    let at: u64 = 0
+    while at < end {
+        let (c, next): (u32, u64) = glyph.point_at(s, at)
+        if !glyph.is_space(c) { break }
+        at = next
+    }
+    s[at..end].clone()
+}
+
+priv fn param(source: str, name: str) -> str {
+    let from: u64 = if source.starts_with("?") || source.starts_with("#") { 1 } else { 0 }
+    let rest = source[from..].clone()
+    for part in rest.split("&") {
+        let at: u64 = part.find("=") ?? 0
+        if at > 0 && part[0..at] == name {
+            let value = part[at + 1..].clone()
+            return links.decoded(value.replace("+", " ")) ?? ""
+        }
+    }
+    ""
+}
+
+/// Where the text after a scheme and its `://` starts, or 0 when there is none.
+priv fn after_scheme(s: str) -> u64 {
+    let mark: u64 = s.find("://") ?? 0
+    if mark == 0 { return 0 }
+    for i in 0..mark {
+        let b = std.text.ascii_lower(s.byte(i))
+        let letter = b >= 'a' && b <= 'z'
+        let other = (b >= '0' && b <= '9') || b == '+' || b == '.' || b == '-'
+        if !letter && (i == 0 || !other) { return 0 }
+    }
+    mark + 3
+}
+
+/// The origin of an address, adding `http://` to a bare `host:port`. Empty when it isn't one.
+pub fn origin_of(input: str) -> str {
+    let value = trimmed(input)
+    let from = after_scheme(value)
+    let scheme = if from == 0 { "http" } else { value[0..from - 3].lower() }
+    if scheme != "http" && scheme != "https" { return "" }
+    let end: u64 = from
+    while end < value.len() {
+        let (c, next): (u32, u64) = glyph.point_at(value, end)
+        if c == '/' || c == '?' || c == '#' || glyph.is_space(c) { break }
+        end = next
+    }
+    let host = value[from..end].clone()
+    // Credentials in an address would be saved with it.
+    if host.is_empty() || host.contains("@") { "" } else { "$scheme://${host.lower()}" }
+}
+
+priv fn words_of(s: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let from: u64 = 0
+    let at: u64 = 0
+    while at < s.len() {
+        let (c, next): (u32, u64) = glyph.point_at(s, at)
+        if glyph.is_space(c) {
+            if at > from { out.push(s[from..at].clone()) }
+            from = next
+        }
+        at = next
+    }
+    if at > from { out.push(s[from..at].clone()) }
+    out
+}
+
+priv fn paired(move base: str, move code: str) -> Option<Pairing> {
+    if base.is_empty() { .None } else { .Some(Pairing { base, code }) }
+}
+
+priv fn is_app_link(s: str) -> bool { s.lower().starts_with("t3code://") }
+
+/// Reads what T3 Code hands out for pairing: a `/pair#token=` link, a `t3code://pair` app link, a
+/// hosted link that names its server in `host`, or an address and a code with a space between.
+pub fn parse_pairing(input: str) -> Option<Pairing> {
+    let value = trimmed(input)
+    if value.is_empty() { return .None }
+    if is_app_link(value) {
+        let mark: u64 = value.find("?") ?? value.len()
+        let inner = param(if mark < value.len() { value[mark + 1..].clone() } else { value.clone() }, "pairingUrl")
+        return if inner.is_empty() || is_app_link(inner) { .None } else { parse_pairing(inner) }
+    }
+    let words = words_of(value)
+    if words.len() == 2 { return paired(origin_of(words[0]), words[1].clone()) }
+    if words.len() > 2 { return .None }
+    let hash_at: u64 = value.find("#") ?? value.len()
+    let hash = if hash_at < value.len() { value[hash_at + 1..].clone() } else { "" }
+    let query_at: u64 = value[0..hash_at].find("?") ?? hash_at
+    let query = if query_at < hash_at { value[query_at + 1..hash_at].clone() } else { "" }
+    let code = param(hash, "token")
+    if code.is_empty() { code = param(query, "token") }
+    let host = param(query, "host")
+    paired(origin_of(if host.is_empty() { value } else { host }), code)
+}

@@ -1,0 +1,93 @@
+namespace markdown_tests
+
+/// A row as it is compared: each part's text with its color, traits and link.
+priv fn shown(row: Vec<ink.Span>, styles: ink.Styles) -> str {
+    let out = ""
+    for span in row {
+        let look = styles.all[span.style.to_u64()].clone()
+        out.push("{${span.text}}${look.fg},${look.traits},${look.link} ")
+    }
+    out
+}
+
+/// The same from the rows that tui's own Markdown made: texts and places in `styles`, in turns.
+priv fn wanted(row: std.json.Value, styles: std.json.Value) -> str {
+    let out = ""
+    let at: u64 = 0
+    while at < js.size(row) {
+        let .Some(text) = row.at_view(at) else { break }
+        let .Some(place) = row.at_view(at + 1) else { break }
+        let .Some(style) = styles.at_view((place.as_f64() ?? 0.0).to_u64()) else { break }
+        let parts: Vec<str> = []
+        for i in 0..2 {
+            if style.at_view(i) is .Some(each) { parts.push("${(each.as_f64() ?? 0.0).to_i64()}") }
+        }
+        if style.at_view(2) is .Some(link) { parts.push(js.text(link)) }
+        out.push("{${js.text(text)}}${std.text.join(parts, ",")} ")
+        at += 2
+    }
+    out
+}
+
+/// What differs from the rows in a file that tui's Markdown made, at most a few.
+priv fn differences(source: str) -> str {
+    let all = js.parse(source)
+    let docs = js.list(all, "docs")
+    let looks = js.get(all, "styles")
+    let cases = js.list(all, "cases")
+    let out = ""
+    let found: u64 = 0
+    let styles = ink.Styles.new()
+    let m = markdown.Markdown.new()
+    if cases.is_empty() { return "no cases" }
+    for each in cases {
+        let numbers: Vec<i64> = []
+        for i in 0..2 {
+            if each.at_view(i) is .Some(n) { numbers.push((n.as_f64() ?? 0.0).to_i64()) }
+        }
+        let .Some(rows) = each.at_view(2) else { return "a case without rows" }
+        let doc = js.text(docs[numbers[0].to_u64()])
+        let got = m.lines(doc, numbers[1], mut styles)
+        let most = std.num.max(got.len(), js.size(rows))
+        for y in 0..most {
+            let have = if y < got.len() { shown(got[y], styles) } else { "nothing" }
+            let want = if rows.at_view(y) is .Some(row) { wanted(row, looks) } else { "nothing" }
+            if have == want { continue }
+            out.push("document ${numbers[0]} at ${numbers[1]}, row $y:\n  have $have\n  want $want\n")
+            found += 1
+            break
+        }
+        if found >= 5 { break }
+    }
+    out
+}
+
+test "Markdown is laid out as tui does, cell for cell" {
+    provide { std.sys.Host } {
+        assert differences(std.sys.Fs.read_text("test/markdown.json")?) == ""
+    }
+}
+
+test "a layout is kept until the styles start over" {
+    let styles = ink.Styles.new()
+    let m = markdown.Markdown.new()
+    assert ink.plain(m.lines("a **b**", 20, mut styles)[0]) == "a b"
+    let size = styles.all.len()
+    let bold = m.lines("a **b**", 20, mut styles)[0][1].style
+    assert styles.all.len() == size
+    assert styles.all[bold.to_u64()].traits == ink.BOLD
+    styles = ink.Styles.new()
+    let _ = styles.plain(3, 0)
+    let _ = styles.plain(4, 0)
+    let again = m.lines("a **b**", 20, mut styles)[0][1].style
+    assert styles.all[again.to_u64()].traits == ink.BOLD
+}
+
+test "hostile nesting and markers end" {
+    let styles = ink.Styles.new()
+    assert markdown.layout("> ".repeat(500), 20, mut styles).len() > 0
+    assert markdown.layout("*a ".repeat(3000), 20, mut styles).len() > 0
+    assert markdown.layout("[a](".repeat(2000), 20, mut styles).len() > 0
+    assert markdown.layout("<a ".repeat(2000), 20, mut styles).len() > 0
+    assert markdown.layout("[".repeat(3000), 20, mut styles).len() > 0
+}

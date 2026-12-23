@@ -1,0 +1,26 @@
+namespace link_tests
+
+priv fn read(input: str) -> str {
+    if link.parse_pairing(input) is .Some(p) { "${p.base} ${p.code}" } else { "none" }
+}
+
+test "reads every form of a pairing link" {
+    let want = "http://127.0.0.1:3773 ABC123"
+    assert read("http://127.0.0.1:3773/pair#token=ABC123") == want
+    assert read("  http://127.0.0.1:3773/pair?token=ABC123\n") == want
+    assert read("t3code://pair?pairingUrl=http%3A%2F%2F127.0.0.1%3A3773%2Fpair%23token%3DABC123") == want
+    assert read("127.0.0.1:3773 ABC123") == want
+    assert read("https://app.t3.codes/pair?host=https%3A%2F%2Fbox.ts.net#token=ABC123") == "https://box.ts.net ABC123"
+    assert read("http://127.0.0.1:3773") == "http://127.0.0.1:3773 "
+    assert read("box/pair#x=1&token=a+b%2B") == "http://box a b+"
+    assert read("") == "none"
+    assert read("one two three") == "none"
+    assert read("t3code://pair?pairingUrl=t3code%3A%2F%2Fpair") == "none"
+}
+
+test "an address keeps only its origin, and never credentials" {
+    assert link.origin_of("HTTP://Box.Local:3773/a/b?c#d") == "http://box.local:3773"
+    assert link.origin_of("http://user:pass@box") == ""
+    assert link.origin_of("ftp://box") == ""
+    assert link.origin_of("http:///x") == ""
+}

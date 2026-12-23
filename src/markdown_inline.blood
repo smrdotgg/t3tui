@@ -1,0 +1,460 @@
+/// The inline parts of Markdown: code, strong and emphasis, strikethrough and links.
+namespace markdown
+
+// What a run of text is, as flags.
+const STRONG: i64 = 1
+const EMPHASIS: i64 = 2
+const CODE: i64 = 4
+const STRIKE: i64 = 8
+const LINK: i64 = 16
+const HEADING: i64 = 32
+const MUTED: i64 = 64
+const ACCENT: i64 = 128
+
+const MAX_INLINE_DEPTH: i64 = 32
+/// How deep a link address's parentheses may nest.
+const MAX_LINK_DEPTH: i64 = 32
+/// How long a title's quote may run.
+const MAX_TITLE: u64 = 4096
+
+/// A run of text and its flags, before it's wrapped.
+priv struct Piece {
+    text: str
+    flags: i64
+    /// Where a link goes, or "".
+    url: str = ""
+}
+
+/// Marks that Unicode counts as alphabetic but not as letters: from, to.
+const MARKS: [u32; 312] = [
+    0x345, 0x345, 0x363, 0x36f, 0x5b0, 0x5bd, 0x5bf, 0x5bf, 0x5c1, 0x5c2, 0x5c4, 0x5c5, 0x5c7, 0x5c7, 0x610, 0x61a, 0x64b, 0x657, 0x659, 0x65f, 0x670,
+    0x670, 0x6d6, 0x6dc, 0x6e1, 0x6e4, 0x6e7, 0x6e8, 0x6ed, 0x6ed, 0x711, 0x711, 0x730, 0x73f, 0x7a6, 0x7b0, 0x816, 0x817, 0x81b, 0x823, 0x825, 0x827,
+    0x829, 0x82c, 0x897, 0x897, 0x8d4, 0x8df, 0x8e3, 0x8e9, 0x8f0, 0x903, 0x93a, 0x93b, 0x93e, 0x94c, 0x94e, 0x94f, 0x955, 0x957, 0x962, 0x963, 0x981,
+    0x983, 0x9be, 0x9c4, 0x9c7, 0x9c8, 0x9cb, 0x9cc, 0x9d7, 0x9d7, 0x9e2, 0x9e3, 0xa01, 0xa03, 0xa3e, 0xa42, 0xa47, 0xa48, 0xa4b, 0xa4c, 0xa51, 0xa51,
+    0xa70, 0xa71, 0xa75, 0xa75, 0xa81, 0xa83, 0xabe, 0xac5, 0xac7, 0xac9, 0xacb, 0xacc, 0xae2, 0xae3, 0xafa, 0xafc, 0xb01, 0xb03, 0xb3e, 0xb44, 0xb47,
+    0xb48, 0xb4b, 0xb4c, 0xb56, 0xb57, 0xb62, 0xb63, 0xb82, 0xb82, 0xbbe, 0xbc2, 0xbc6, 0xbc8, 0xbca, 0xbcc, 0xbd7, 0xbd7, 0xc00, 0xc04, 0xc3e, 0xc44,
+    0xc46, 0xc48, 0xc4a, 0xc4c, 0xc55, 0xc56, 0xc62, 0xc63, 0xc81, 0xc83, 0xcbe, 0xcc4, 0xcc6, 0xcc8, 0xcca, 0xccc, 0xcd5, 0xcd6, 0xce2, 0xce3, 0xcf3,
+    0xcf3, 0xd00, 0xd03, 0xd3e, 0xd44, 0xd46, 0xd48, 0xd4a, 0xd4c, 0xd57, 0xd57, 0xd62, 0xd63, 0xd81, 0xd83, 0xdcf, 0xdd4, 0xdd6, 0xdd6, 0xdd8, 0xddf,
+    0xdf2, 0xdf3, 0xe31, 0xe31, 0xe34, 0xe3a, 0xe4d, 0xe4d, 0xeb1, 0xeb1, 0xeb4, 0xeb9, 0xebb, 0xebc, 0xecd, 0xecd, 0xf71, 0xf83, 0xf8d, 0xf97, 0xf99,
+    0xfbc, 0x102b, 0x1036, 0x1038, 0x1038, 0x103b, 0x103e, 0x1056, 0x1059, 0x105e, 0x1060, 0x1062, 0x1064, 0x1067, 0x106d, 0x1071, 0x1074, 0x1082,
+    0x108d, 0x108f, 0x108f, 0x109a, 0x109d, 0x1712, 0x1713, 0x1732, 0x1733, 0x1752, 0x1753, 0x1772, 0x1773, 0x17b6, 0x17c8, 0x1885, 0x1886, 0x18a9,
+    0x18a9, 0x1920, 0x192b, 0x1930, 0x1938, 0x1a17, 0x1a1b, 0x1a55, 0x1a5e, 0x1a61, 0x1a74, 0x1abf, 0x1ac0, 0x1acc, 0x1ace, 0x1b00, 0x1b04, 0x1b35,
+    0x1b43, 0x1b80, 0x1b82, 0x1ba1, 0x1ba9, 0x1bac, 0x1bad, 0x1be7, 0x1bf1, 0x1c24, 0x1c36, 0x1dd3, 0x1df4, 0x24b6, 0x24e9, 0x2de0, 0x2dff, 0xa674,
+    0xa67b, 0xa69e, 0xa69f, 0xa802, 0xa802, 0xa80b, 0xa80b, 0xa823, 0xa827, 0xa880, 0xa881, 0xa8b4, 0xa8c3, 0xa8c5, 0xa8c5, 0xa8ff, 0xa8ff, 0xa926,
+    0xa92a, 0xa947, 0xa952, 0xa980, 0xa983, 0xa9b4, 0xa9bf, 0xa9e5, 0xa9e5, 0xaa29, 0xaa36, 0xaa43, 0xaa43, 0xaa4c, 0xaa4d, 0xaa7b, 0xaa7d, 0xaab0,
+    0xaab0, 0xaab2, 0xaab4, 0xaab7, 0xaab8, 0xaabe, 0xaabe, 0xaaeb, 0xaaef, 0xaaf5, 0xaaf5, 0xabe3, 0xabea, 0xfb1e, 0xfb1e,
+]
+
+/// Whether a character is a letter or a number. One above 0xffff never is, as tui sees only half of it.
+priv fn is_alphanumeric(c: u32) -> bool {
+    if c > 0xffff || !std.text.is_alphanumeric(std.text.Char(c)) { return false }
+    if c < MARKS[0] { return true }
+    let low: u64 = 0
+    let high: u64 = MARKS.len() / 2
+    while low < high {
+        let middle: u64 = (low + high) / 2
+        if MARKS[middle * 2 + 1] < c { low = middle + 1 } else { high = middle }
+    }
+    low >= MARKS.len() / 2 || c < MARKS[low * 2]
+}
+
+/// The code point that ends at `at`, or 0 at the start.
+priv fn point_before(s: str, at: u64) -> u32 {
+    if at == 0 { return 0 }
+    let from: u64 = at - 1
+    while from > 0 && s.byte(from) & 0xc0 == 0x80 { from -= 1 }
+    let (c, _): (u32, u64) = glyph.point_at(s, from)
+    c
+}
+
+priv fn point_of(s: str, at: u64) -> u32 {
+    let (c, _): (u32, u64) = glyph.point_at(s, at)
+    c
+}
+
+/// The length of the run of `b` at `at`, counted up to `most`.
+priv fn run_at(s: str, at: u64, b: u8, most: u64) -> u64 {
+    let run: u64 = 0
+    while run < most && at + run < s.len() && s.byte(at + run) == b { run += 1 }
+    run
+}
+
+/// Text with each backslash before ASCII punctuation removed.
+priv fn unescaped(raw: str) -> str {
+    let out = ""
+    let from: u64 = 0
+    let at: u64 = 0
+    while at < raw.len() {
+        if raw.byte(at) == '\\' && is_escapable(byte_at(raw, at + 1)) {
+            out.push(raw[from..at])
+            from = at + 1
+            at += 1
+        }
+        at += 1
+    }
+    out.push(raw[from..])
+    out
+}
+
+/// Text without a title quoted at its end, which an address whose parentheses don't balance can
+/// carry after its white space.
+priv fn untitled(raw: str) -> str {
+    if raw.len() < 2 || !raw.ends_with("\"") { return raw.clone() }
+    let open: u64 = raw[0..raw.len() - 1].rfind("\"") ?? 0
+    if open < 1 { return raw.clone() }
+    let cut = glyph.end_trimmed(raw[0..open])
+    if cut < open { raw[0..cut].clone() } else { raw.clone() }
+}
+
+/// Whether a backslash after `floor` escapes the character at `at`.
+priv fn is_escaped(s: str, at: u64, floor: u64) -> bool {
+    let slashes: u64 = 0
+    while at - slashes > floor + 1 && s.byte(at - slashes - 1) == '\\' { slashes += 1 }
+    slashes % 2 == 1
+}
+
+/// A search for one character, remembered between calls: none lies in `from..at`, and `at` is the
+/// first one at or after `from`, or the end of the text when it has none.
+@derive(Copy)
+priv struct Spot {
+    char: u8
+    from: u64
+    at: u64
+}
+
+/// The searches the openers of one text share: the `]` that ends a label, the `)` that ends an
+/// address, the two quotes a title can close with, and the address that found no link. However
+/// many openers ask, a text is searched once.
+priv struct Ahead {
+    label: Spot
+    paren: Spot
+    quote: Spot
+    apostrophe: Spot
+    failed: u64
+}
+
+priv fn spot_of(char: u8) -> Spot { Spot { char, from: NOWHERE, at: NOWHERE } }
+
+priv fn aheads() -> Ahead {
+    Ahead { label: spot_of(']'), paren: spot_of(')'), quote: spot_of('"'), apostrophe: spot_of('\''), failed: NOWHERE }
+}
+
+priv fn find_byte(s: str, b: u8, from: u64, to: u64) -> u64 {
+    let at: u64 = from
+    while at < to && s.byte(at) != b { at += 1 }
+    at
+}
+
+/// The first of the spot's character at or after `at`, or `NOWHERE`.
+priv fn Spot.next(mut spot: Spot, s: str, at: u64) -> u64 {
+    if at > s.len() { return NOWHERE }
+    if spot.from == NOWHERE || at > spot.at {
+        spot.at = find_byte(s, spot.char, at, s.len())
+        spot.from = at
+    } else if at < spot.from {
+        let found = find_byte(s, spot.char, at, spot.from)
+        if found < spot.from { spot.at = found }
+        spot.from = at
+    }
+    if spot.at < s.len() { spot.at } else { NOWHERE }
+}
+
+/// The `)` that ends a link whose title starts at the white space at `at`, or `NOWHERE`. A title
+/// stops at its quote, so parentheses in it don't nest, and a quote that runs too long is no title.
+priv fn title_end(s: str, at: u64, mut ahead: Ahead) -> u64 {
+    let open = skip_blanks(s, at)
+    let kind = byte_at(s, open)
+    let limit: u64 = open + MAX_TITLE
+    let from: u64 = open + 1
+    while from < limit {
+        let end = match kind {
+            '"' => ahead.quote.next(s, from)
+            '\'' => ahead.apostrophe.next(s, from)
+            '(' => ahead.paren.next(s, from)
+            _ => NOWHERE
+        }
+        if end >= limit { return NOWHERE }
+        if !is_escaped(s, end, open) {
+            let after = skip_blanks(s, end + 1)
+            return if byte_at(s, after) == ')' { after } else { NOWHERE }
+        }
+        from = end + 1
+    }
+    NOWHERE
+}
+
+/// The `>` that closes an address in `<...>` at `start`, or `NOWHERE`: a new line or another `<`
+/// ends it without one.
+priv fn angle_close(s: str, start: u64) -> u64 {
+    let at: u64 = start + 1
+    while at < s.len() {
+        let b = s.byte(at)
+        if b == '\\' && is_escapable(byte_at(s, at + 1)) {
+            at += 2
+            continue
+        }
+        if b == '>' { return at }
+        if b == '<' || b == '\n' { return NOWHERE }
+        at += 1
+    }
+    NOWHERE
+}
+
+/// A link's address, and the `)` that ends the link, or `NOWHERE` when it is no link.
+priv struct Address {
+    url: str
+    end: u64
+}
+
+/// A link's address from `start`: balanced parentheses nest, an escaped punctuation character is
+/// literal, and a title after white space is dropped. An address whose parentheses don't balance
+/// ends at the first `)`. One in `<...>` loses its brackets when only a title or nothing follows.
+priv fn address_at(s: str, start: u64, mut ahead: Ahead) -> Address {
+    if start == ahead.failed { return Address { url: "", end: NOWHERE } }
+    let paren = ahead.paren.next(s, start)
+    if paren == NOWHERE {
+        ahead.failed = start
+        return Address { url: "", end: NOWHERE }
+    }
+    if byte_at(s, start) == '<' {
+        let close = angle_close(s, start)
+        if close != NOWHERE {
+            let after = skip_blanks(s, close + 1)
+            let end: u64 = if byte_at(s, after) == ')' { after } else { NOWHERE }
+            if end == NOWHERE && after > close + 1 { end = title_end(s, close + 1, mut ahead) }
+            if end != NOWHERE { return Address { url: unescaped(trimmed(s[start + 1..close])), end } }
+        }
+    }
+    let depth: i64 = 0
+    let title: u64 = NOWHERE
+    let end: u64 = NOWHERE
+    let at: u64 = start
+    while at < s.len() {
+        let b = s.byte(at)
+        if b == '\\' && is_escapable(byte_at(s, at + 1)) {
+            at += 2
+            continue
+        }
+        if b == '(' {
+            depth += 1
+            if depth > MAX_LINK_DEPTH { break }
+        } else if b == ')' {
+            if depth == 0 {
+                end = at
+                break
+            }
+            depth -= 1
+        } else if depth == 0 && is_line_space(b) && (at == start || !is_line_space(s.byte(at - 1))) {
+            // A title opens at the start of a run of white space outside the address's parentheses.
+            let titled = title_end(s, at, mut ahead)
+            if titled != NOWHERE {
+                title = at
+                end = titled
+                break
+            }
+        }
+        at += 1
+    }
+    if end == NOWHERE { return Address { url: unescaped(untitled(trimmed(s[start..paren]))), end: paren } }
+    Address { url: unescaped(trimmed(s[start..std.num.min(title, end)])), end }
+}
+
+/// Draws a link or image: its text links to the address, and the address follows in muted text.
+/// With no text, the address is the linked text. A `#fragment` has no target.
+priv fn emit_link(label: str, url: str, flags: i64, mut out: Vec<Piece>, depth: i64) {
+    let linked = !url.is_empty() && !url.starts_with("#")
+    if label.is_empty() {
+        if !url.is_empty() { out.push(Piece { text: url.clone(), flags: flags | LINK, url: if linked { url.clone() } else { "" } }) }
+        return
+    }
+    let first = out.len()
+    inline(label, flags | LINK, mut out, depth + 1)
+    if !linked { return }
+    for at in first..out.len() { out[at].url = url.clone() }
+    if url != label { out.push(Piece { text: " ($url)", flags: flags | MUTED }) }
+}
+
+/// Where the search for each marker's closer stopped: `*`, `_` and `~`, with a run of one, two or
+/// three. Openers come in order, so a search goes on at its cursor. Without this an opener that is
+/// never closed reads the rest of the text again, and many of them take squared time.
+priv fn closer_of(s: str, b: u8, run: u64, from: u64, mut cursors: [u64; 9]) -> u64 {
+    let slot: u64 = run - 1
+    if b == '_' { slot += 3 } else if b == '~' { slot += 6 }
+    let scan: u64 = std.num.max(cursors[slot], from)
+    // A closer follows text, not a space, and for `_` no letter or digit follows it.
+    while scan + run <= s.len() {
+        if s.byte(scan) == b && run_at(s, scan, b, run) == run && !glyph.is_space(point_before(s, scan)) {
+            let next = byte_at(s, scan + run)
+            if next != b && !(b == '_' && is_alphanumeric(point_of(s, scan + run))) {
+                cursors[slot] = scan + 1
+                return scan
+            }
+        }
+        scan += 1
+    }
+    cursors[slot] = s.len()
+    NOWHERE
+}
+
+/// The longest run of backticks at or after each index, so that one that closes nowhere is skipped.
+priv fn fences_from(s: str) -> Vec<u64> {
+    let widest: Vec<u64> = Vec.filled(s.len() + 1, 0)
+    let run: u64 = 0
+    let at: u64 = s.len()
+    while at > 0 {
+        at -= 1
+        run = if s.byte(at) == '`' { run + 1 } else { 0 }
+        widest[at] = std.num.max(run, widest[at + 1])
+    }
+    widest
+}
+
+/// The first run of at least `run` backticks at or after `from`, or `NOWHERE`.
+priv fn fence_close(s: str, run: u64, from: u64) -> u64 {
+    let at = find_byte(s, '`', from, s.len())
+    while at < s.len() {
+        let size = run_at(s, at, '`', s.len())
+        if size >= run { return at }
+        at = find_byte(s, '`', at + size, s.len())
+    }
+    NOWHERE
+}
+
+/// Whether a text is an address with a scheme, as in `<https://a.dev>`.
+priv fn is_autolink(s: str) -> bool {
+    if !is_letter(byte_at(s, 0)) { return false }
+    let at: u64 = 1
+    while is_letter(byte_at(s, at)) || is_digit(byte_at(s, at)) || byte_at(s, at) == '+' || byte_at(s, at) == '.' || byte_at(s, at) == '-' { at += 1 }
+    if byte_at(s, at) != ':' || at + 1 >= s.len() { return false }
+    at += 1
+    while at < s.len() {
+        let (c, next): (u32, u64) = glyph.point_at(s, at)
+        if glyph.is_space(c) || c == '<' || c == '>' { return false }
+        at = next
+    }
+    true
+}
+
+/// Adds the text that was read so far.
+priv fn flush(mut plain: str, flags: i64, mut out: Vec<Piece>) {
+    if plain.is_empty() { return }
+    out.push(Piece { text: std.mem.replace(mut plain, ""), flags })
+}
+
+/// Whether a byte may start something other than text.
+priv fn is_mark(b: u8) -> bool {
+    b == '\\' || b == '`' || b == '*' || b == '_' || b == '~' || b == '[' || b == '!' || b == '<'
+}
+
+/// The inline parts of a paragraph: code spans, strong and emphasis with `*` or `_`, `~~`
+/// strikethrough, links and autolinks, and backslash escapes. What doesn't close is text.
+/// Nesting is capped: deeper text shows as it is, so hostile input cannot exhaust the stack.
+priv fn inline(s: str, flags: i64, mut out: Vec<Piece>, depth: i64) {
+    if depth >= MAX_INLINE_DEPTH {
+        if !s.is_empty() { out.push(Piece { text: s.clone(), flags }) }
+        return
+    }
+    let ahead = aheads()
+    let closers = no_closers()
+    let table = no_table()
+    let fences: Vec<u64> = []
+    let cursors: [u64; 9] = [0, 0, 0, 0, 0, 0, 0, 0, 0]
+    let plain = ""
+    let index: u64 = 0
+    while index < s.len() {
+        let from: u64 = index
+        while index < s.len() && !is_mark(s.byte(index)) { index += 1 }
+        if index > from {
+            plain.push(s[from..index])
+            continue
+        }
+        let b = s.byte(index)
+        if b == '\\' && is_escapable(byte_at(s, index + 1)) {
+            plain.push(s[index + 1..index + 2])
+            index += 2
+            continue
+        }
+        if b == '`' {
+            let run = run_at(s, index, '`', s.len())
+            let start: u64 = index + run
+            let close: u64 = if fences.is_empty() || fences[start] >= run { fence_close(s, run, start) } else { NOWHERE }
+            if close != NOWHERE {
+                flush(mut plain, flags, mut out)
+                let padded = close - start > 2 && s.byte(start) == ' ' && s.byte(close - 1) == ' '
+                let text = if padded { s[start + 1..close - 1].clone() } else { s[start..close].clone() }
+                out.push(Piece { text, flags: flags | CODE })
+                index = close + run
+                continue
+            }
+            if fences.is_empty() { fences = fences_from(s) }
+            plain.push(s[index..start])
+            index = start
+            continue
+        }
+        if b == '*' || b == '_' || b == '~' {
+            let run = run_at(s, index, b, 3)
+            let start: u64 = index + run
+            // `_` inside a word, like snake_case, is text; so is a marker before a space.
+            let opens = start < s.len() && !glyph.is_space(point_of(s, start)) && !(b == '_' && index > 0 && is_alphanumeric(point_before(s, index)))
+                && !(b == '~' && run != 2)
+            if opens {
+                let close = closer_of(s, b, run, start, mut cursors)
+                if close != NOWHERE {
+                    flush(mut plain, flags, mut out)
+                    let added: i64 = if b == '~' { STRIKE } else if run == 1 { EMPHASIS } else if run == 2 { STRONG } else { STRONG | EMPHASIS }
+                    inline(s[start..close].clone(), flags | added, mut out, depth + 1)
+                    index = close + run
+                    continue
+                }
+            }
+            plain.push(s[index..start])
+            index = start
+            continue
+        }
+        if b == '[' || (b == '!' && byte_at(s, index + 1) == '[') {
+            let open: u64 = if b == '[' { index } else { index + 1 }
+            let label = ahead.label.next(s, open + 1)
+            // Only a `(` right after the `]` makes the link.
+            if label != NOWHERE && byte_at(s, label + 1) == '(' {
+                let address = address_at(s, label + 2, mut ahead)
+                if address.end != NOWHERE {
+                    flush(mut plain, flags, mut out)
+                    emit_link(s[open + 1..label].clone(), address.url, flags, mut out, depth)
+                    index = address.end + 1
+                    continue
+                }
+            }
+        }
+        if b == '<' {
+            fill_table(mut table, s)
+            if s[index..].starts_with("<!--") && table.comment[index + 4] != NOWHERE {
+                index = table.comment[index + 4] + 3
+                continue
+            }
+            // An autolink runs to the first `>`, so an apostrophe in its address is not a quote.
+            let near = table.greater[index + 1]
+            if near != NOWHERE && is_autolink(s[index + 1..near]) {
+                flush(mut plain, flags, mut out)
+                let url = s[index + 1..near].clone()
+                out.push(Piece { text: url.clone(), flags: flags | LINK, url })
+                index = near + 1
+                continue
+            }
+            let end = table.tag_end[index + 1]
+            let tag: Tag = if end == NOWHERE || !starts_tag(s, index) { .Text } else { tag_of(s, index + 1, end, mut closers) }
+            if tag != .Text {
+                if tag == .Break {
+                    flush(mut plain, flags, mut out)
+                    out.push(Piece { text: "\n", flags })
+                } else if tag == .Literal {
+                    plain.push(s[index..end + 1])
+                }
+                index = end + 1
+                continue
+            }
+        }
+        plain.push(s[index..index + 1])
+        index += 1
+    }
+    flush(mut plain, flags, mut out)
+}

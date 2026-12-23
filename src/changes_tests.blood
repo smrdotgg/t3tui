@@ -1,0 +1,46 @@
+namespace changes_tests
+
+test "reads a Git diff with a removed line that looks like a heading" {
+    let source = std.text.join([
+        "diff --git a/src/a.sql b/src/a.sql",
+        "index 1..2 100644",
+        "--- a/src/a.sql",
+        "+++ b/src/a.sql",
+        "@@ -4,3 +4,3 @@ select",
+        " one",
+        "--- old comment",
+        "+-- new comment",
+        " two",
+        "\\ No newline at end of file",
+        "diff --git a/new.ts b/new.ts",
+        "new file mode 100644",
+        "--- /dev/null",
+        "+++ b/new.ts",
+        "@@ -0,0 +1 @@",
+        "+export {}",
+        "",
+    ], "\n")
+    let diff = changes.read_diff(source)
+    let files: Vec<str> = []
+    for each in diff.files { files.push("${each.name} ${each.added} ${each.removed}") }
+    assert std.text.join(files, ",") == "src/a.sql 1 1,new.ts 1 0"
+    let rows: Vec<str> = []
+    for each in diff.lines { rows.push("${changes.diff_mark(each.kind)}${each.number} ${each.text}") }
+    assert std.text.join(rows, "|") == " 0 src/a.sql| 0 select| 4 one|-5 -- old comment|+5 -- new comment| 6 two| 0 | 0 new.ts| 0 New file| 0 |+1 export {}"
+    assert diff.lines[diff.files[1].row.to_u64()].text == "new.ts"
+}
+
+test "a bare patch gets a heading too" {
+    let diff = changes.read_diff("--- a/x.ts\n+++ b/x.ts\n@@ -1 +1 @@\n-a\n+b")
+    assert diff.files.len() == 1
+    assert diff.files[0].name == "x.ts"
+    assert changes.read_diff("--- a/gone.ts\n+++ /dev/null\n").files[0].name == "gone.ts"
+}
+
+test "old and new text make a diff without numbers" {
+    let lines = changes.replace_diff("a\nb\n", "c\n\n")
+    let rows: Vec<str> = []
+    for each in lines { rows.push("${changes.diff_mark(each.kind)}${each.text}") }
+    assert std.text.join(rows, "|") == "-a|-b|+c|+"
+    assert changes.replace_diff("", "").is_empty()
+}

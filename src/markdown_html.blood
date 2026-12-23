@@ -1,0 +1,300 @@
+/// The HTML in Markdown: which lines start a block of it, and its text without the tags.
+namespace markdown
+
+/// Where a search found nothing: past every index.
+const NOWHERE: u64 = 0xffffffffffffffff
+
+/// The byte at `at`, or 0 past the end.
+priv fn byte_at(s: str, at: u64) -> u8 { if at < s.len() { s.byte(at) } else { 0 } }
+
+priv fn is_letter(b: u8) -> bool { (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') }
+
+priv fn is_digit(b: u8) -> bool { b >= '0' && b <= '9' }
+
+/// ASCII punctuation, which a backslash escapes.
+priv fn is_escapable(b: u8) -> bool { b > ' ' && b < 0x7f && !is_letter(b) && !is_digit(b) }
+
+priv fn is_line_space(b: u8) -> bool { b == ' ' || b == '\t' }
+
+/// The first character at or after `at` that is no white space, or the end.
+priv fn skip_space(s: str, at: u64) -> u64 {
+    let from: u64 = at
+    while from < s.len() {
+        let (c, next): (u32, u64) = glyph.point_at(s, from)
+        if !glyph.is_space(c) { break }
+        from = next
+    }
+    from
+}
+
+priv fn is_blank(s: str) -> bool { skip_space(s, 0) >= s.len() }
+
+priv fn trimmed(s: str) -> str {
+    let from = skip_space(s, 0)
+    if from >= s.len() { "" } else { s[from..glyph.end_trimmed(s)].clone() }
+}
+
+/// Where the text after up to three spaces starts.
+priv fn indented(s: str) -> u64 {
+    let at: u64 = 0
+    while at < 3 && byte_at(s, at) == ' ' { at += 1 }
+    at
+}
+
+/// How a line starts an HTML block, and what ends it: a closing marker, or "" for a block the
+/// CommonMark rules end at a blank line.
+priv struct Html {
+    on: bool = false
+    end: str = ""
+    insensitive: bool = false
+    interrupt: bool = true
+}
+
+const RAW_TAGS: [str; 4] = ["script", "pre", "style", "textarea"]
+
+const BLOCK_TAGS: [str; 62] = [
+    "address", "article", "aside", "base", "basefont", "blockquote", "body", "caption", "center", "col", "colgroup", "dd", "details", "dialog",
+    "dir", "div", "dl", "dt", "fieldset", "figcaption", "figure", "footer", "form", "frame", "frameset", "h1", "h2", "h3", "h4", "h5", "h6", "head",
+    "header", "hr", "html", "iframe", "legend", "li", "link", "main", "menu", "menuitem", "nav", "noframes", "ol", "optgroup", "option", "p", "param",
+    "search", "section", "summary", "table", "tbody", "td", "tfoot", "th", "thead", "title", "tr", "track", "ul",
+]
+
+/// HTML elements that have no closing tag.
+const VOID_TAGS: [str; 14] = ["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"]
+
+priv fn among(names: [str], name: str) -> bool {
+    for each in names {
+        if each == name { return true }
+    }
+    false
+}
+
+/// A part of a text in small letters.
+priv fn small(s: str, from: u64, to: u64) -> str {
+    let part = s[from..to].clone()
+    std.text.ascii_lower_str(part).clone()
+}
+
+/// The letters and digits at `at`, in small letters, and where they end.
+priv fn word_at(s: str, at: u64) -> (str, u64) {
+    let end: u64 = at
+    while is_letter(byte_at(s, end)) || is_digit(byte_at(s, end)) { end += 1 }
+    (small(s, at, end), end)
+}
+
+priv fn html_kind(line: str) -> Html {
+    let at = indented(line)
+    if byte_at(line, at) != '<' { return Html {} }
+    let closing = byte_at(line, at + 1) == '/'
+    let (name, end): (str, u64) = word_at(line, if closing { at + 2 } else { at + 1 })
+    let follow = byte_at(line, end)
+    let ends = end >= line.len() || follow == '>' || skip_space(line, end) > end
+    if !closing && ends && among(RAW_TAGS, name) { return Html { on: true, end: "</$name>", insensitive: true } }
+    let rest = line[at..].clone()
+    if rest.starts_with("<!--") { return Html { on: true, end: "-->" } }
+    if rest.starts_with("<?") { return Html { on: true, end: "?>" } }
+    if rest.starts_with("<![CDATA[") { return Html { on: true, end: "]]>" } }
+    if rest.starts_with("<!") && is_letter(byte_at(rest, 2)) { return Html { on: true, end: ">" } }
+    let shut = follow == '/' && byte_at(line, end + 1) == '>'
+    if (ends || shut) && among(BLOCK_TAGS, name) { return Html { on: true } }
+    // A complete tag on its own line starts a block, but cannot interrupt a paragraph.
+    if is_complete_tag(line) { Html { on: true, interrupt: false } } else { Html {} }
+}
+
+priv fn skip_blanks(s: str, at: u64) -> u64 {
+    let from: u64 = at
+    while is_line_space(byte_at(s, from)) { from += 1 }
+    from
+}
+
+priv fn is_attribute(b: u8) -> bool { is_letter(b) || is_digit(b) || b == '_' || b == '.' || b == ':' || b == '-' }
+
+/// Whether a character ends an attribute's value that has no quotes.
+priv fn ends_value(b: u8) -> bool { is_line_space(b) || b == '"' || b == '\'' || b == '=' || b == '<' || b == '>' || b == '`' }
+
+/// Whether a line is one complete HTML open or closing tag, with nothing else on it: CommonMark's
+/// seventh HTML block kind. A malformed tag full of spaces is still scanned only once.
+priv fn is_complete_tag(line: str) -> bool {
+    let at = indented(line)
+    if byte_at(line, at) != '<' { return false }
+    at += 1
+    if byte_at(line, at) == '/' { at += 1 }
+    if !is_letter(byte_at(line, at)) { return false }
+    while is_letter(byte_at(line, at)) || is_digit(byte_at(line, at)) || byte_at(line, at) == '-' { at += 1 }
+    while true {
+        let before: u64 = at
+        at = skip_blanks(line, at)
+        if byte_at(line, at) == '>' {
+            at += 1
+            break
+        }
+        if byte_at(line, at) == '/' && byte_at(line, at + 1) == '>' {
+            at += 2
+            break
+        }
+        if at == before { return false }
+        let first = byte_at(line, at)
+        if !is_letter(first) && first != '_' && first != ':' { return false }
+        while is_attribute(byte_at(line, at)) { at += 1 }
+        let equals = skip_blanks(line, at)
+        if byte_at(line, equals) != '=' { continue }
+        at = skip_blanks(line, equals + 1)
+        let quote = byte_at(line, at)
+        if quote == '"' || quote == '\'' {
+            at += 1
+            while at < line.len() && line.byte(at) != quote { at += 1 }
+            if at >= line.len() { return false }
+            at += 1
+        } else {
+            let value: u64 = at
+            while at < line.len() && !ends_value(line.byte(at)) { at += 1 }
+            if at == value { return false }
+        }
+    }
+    skip_blanks(line, at) == line.len()
+}
+
+/// Where the tags and comments of a text end, from each index of it, or `NOWHERE`.
+priv struct ScanTable {
+    /// The next `>` at or after each index.
+    greater: Vec<u64>
+    /// The `>` that closes a tag scanned from each index. A `>` inside quotes is a part of an
+    /// attribute's value, not the end of the tag.
+    tag_end: Vec<u64>
+    /// The next `-->` at or after each index.
+    comment: Vec<u64>
+}
+
+priv fn no_table() -> ScanTable { ScanTable { greater: [], tag_end: [], comment: [] } }
+
+priv fn fill_table(mut t: ScanTable, source: str) {
+    if t.greater.is_empty() { t = scan_table_of(source) }
+}
+
+/// One pass over a source, so no `<` ever rescans the text after it.
+priv fn scan_table_of(source: str) -> ScanTable {
+    let size: u64 = source.len() + 1
+    let greater: Vec<u64> = Vec.filled(size, NOWHERE)
+    let double: Vec<u64> = Vec.filled(size, NOWHERE)
+    let single: Vec<u64> = Vec.filled(size, NOWHERE)
+    let comment: Vec<u64> = Vec.filled(size, NOWHERE)
+    let tag_end: Vec<u64> = Vec.filled(size, NOWHERE)
+    let at: u64 = source.len()
+    while at > 0 {
+        at -= 1
+        let b = source.byte(at)
+        greater[at] = if b == '>' { at } else { greater[at + 1] }
+        double[at] = if b == '"' { at } else { double[at + 1] }
+        single[at] = if b == '\'' { at } else { single[at + 1] }
+        comment[at] = if b == '-' && byte_at(source, at + 1) == '-' && byte_at(source, at + 2) == '>' { at } else { comment[at + 1] }
+        // The first `>` outside quotes, or nowhere when a quote has no partner. What follows a
+        // quote's partner is known by now, so each place takes one step.
+        let end = greater[at]
+        if end == NOWHERE { continue }
+        let quote = std.num.min(double[at], single[at])
+        if quote > end {
+            tag_end[at] = end
+            continue
+        }
+        let close = if quote == double[at] { double[quote + 1] } else { single[quote + 1] }
+        tag_end[at] = if close == NOWHERE { NOWHERE } else { tag_end[close + 1] }
+    }
+    ScanTable { greater, tag_end, comment }
+}
+
+/// The name of the tag whose inside is `source[from..to]`, in small letters, or "" for a
+/// declaration, a comment or text.
+priv fn tag_name(source: str, from: u64, to: u64) -> str {
+    let at: u64 = if from < to && source.byte(from) == '/' { from + 1 } else { from }
+    if at >= to || !is_letter(source.byte(at)) { return "" }
+    let end: u64 = at
+    while end < to && (is_letter(source.byte(end)) || is_digit(source.byte(end)) || source.byte(end) == '-') { end += 1 }
+    small(source, at, end)
+}
+
+/// The names that have a closing tag somewhere in a text, so an opening tag pairs with one.
+priv struct Closers {
+    known: bool = false
+    names: Set<str>
+}
+
+priv fn no_closers() -> Closers { Closers { names: Set.new() } }
+
+priv fn Closers.fill(mut c: Closers, source: str) {
+    if c.known { return }
+    c.known = true
+    let at: u64 = 0
+    while true {
+        let found: u64 = source.find_from("</", at) ?? NOWHERE
+        if found == NOWHERE { return }
+        let name = tag_name(source, found + 1, std.num.min(source.len(), found + 34))
+        if !name.is_empty() { let _ = c.names.insert(name) }
+        at = found + 2
+    }
+}
+
+/// Whether `<` at `index` can start a tag, a comment, a declaration or a processing instruction.
+priv fn starts_tag(source: str, index: u64) -> bool {
+    let next = byte_at(source, index + 1)
+    next == '!' || next == '?' || is_letter(next) || (next == '/' && is_letter(byte_at(source, index + 2)))
+}
+
+/// What a tag becomes in the text.
+@derive(Copy, Eq)
+priv enum Tag {
+    /// It is none: the `<` is text.
+    Text
+    Break
+    /// One that pairs with another, or needs no pair.
+    Dropped
+    /// An opening tag without a pair is literal text, as in `a <b> c` or `a<b>c`.
+    Literal
+}
+
+/// What the tag whose inside is `source[from..to]` becomes.
+priv fn tag_of(source: str, from: u64, to: u64, mut closers: Closers) -> Tag {
+    let first: u8 = if from < to { source.byte(from) } else { 0 }
+    let name = tag_name(source, from, to)
+    if name.is_empty() && first != '!' && first != '?' { return .Text }
+    if name == "br" && first != '/' { return .Break }
+    if first == '/' || first == '!' || first == '?' || among(VOID_TAGS, name) { return .Dropped }
+    if source[from..glyph.end_trimmed(source[0..to])].ends_with("/") { return .Dropped }
+    closers.fill(source)
+    if closers.names.contains(name) { .Dropped } else { .Literal }
+}
+
+/// The text of a run of HTML: its tags dropped, and each `<br>` a line break.
+priv fn plain_html(source: str) -> str {
+    let closers = no_closers()
+    let table = no_table()
+    let out = ""
+    let index: u64 = 0
+    while index < source.len() {
+        let open: u64 = source.find_from("<", index) ?? source.len()
+        out.push(source[index..open])
+        index = open
+        if index >= source.len() { break }
+        fill_table(mut table, source)
+        if source[index..].starts_with("<!--") {
+            let close = table.comment[index + 4]
+            // The rest after a comment without an end is a part of it.
+            if close == NOWHERE { break }
+            index = close + 3
+            continue
+        }
+        let close = table.tag_end[index + 1]
+        let tag: Tag = if close == NOWHERE || !starts_tag(source, index) { .Text } else { tag_of(source, index + 1, close, mut closers) }
+        match tag {
+            .Text => {
+                out.push("<")
+                index += 1
+                continue
+            }
+            .Break => out.push("\n")
+            .Dropped => {}
+            .Literal => out.push(source[index..close + 1])
+        }
+        index = close + 1
+    }
+    out
+}
