@@ -1,0 +1,313 @@
+styles 9
+-1,-1,0,
+-1,-1,2,
+-1,-1,1,
+5,-1,0,
+8,-1,0,
+-1,-1,8,
+5,-1,1,
+5,-1,8,
+-1,-1,17,
+rows 138
+  » Read the port                                            VS Code ↗   shop · main   «	2-3:1 4-17:2 61-68:1 69-70:1 73-84:1 87-88:1
+	
+                                        ⠋ Loading	40-49:1
+  ╭────────────────────────────────────────────────────────────────────────────────────╮	2-88:3
+  │ › Reply, @ for files, / for commands                                               │	2-3:3 4-5:3 6-40:1 87-88:3
+  ╰────────────────────────────────────────────────────────────────────────────────────╯	2-88:3
+  Claude Opus 5.6 · High · Full access · ? help	2-17:1 18-19:4 20-24:1 25-26:4 27-38:1 39-40:4 41-47:4
+  » Read the port from the environment                       VS Code ↗   shop · main   «	2-3:1 4-38:2 61-68:1 69-70:1 73-84:1 87-88:1
+  First.	
+  ▸ Ran 10 commands	2-19:1
+  Second.	
+  ▸ Ran 20 commands	2-19:1
+  Third.	
+  ▾ Ran 10 commands	2-19:1
+    ✓ $ ten 0	4-13:1
+    ✓ $ ten 1	4-13:1
+    ✓ $ ten 2	4-13:1
+    ✓ $ ten 3	4-13:1
+    ✓ $ ten 4	4-13:1
+    ✓ $ ten 5	4-13:1
+    ✓ $ ten 6	4-13:1
+    ✓ $ ten 7	4-13:1
+    ✓ $ ten 8	4-13:1
+    ✓ $ ten 9	4-5:5 5-6:1 6-7:5 7-8:1 8-11:5 11-12:1 12-13:5
+    ✓ $ ten 9	4-13:1
+    ✓ $ ten 3	4-5:5 5-6:1 6-7:5 7-8:1 8-11:5 11-12:1 12-13:5
+      │ out of ten 3	4-6:4 6-7:6 7-8:4 8-11:5 11-12:1 12-14:5 14-15:1 15-18:5 18-19:1 19-20:5
+      │ out of ten 3	4-8:4 8-20:1
+  ✓ $ npm test	2-14:1
+  ▸ Ran 2 commands	2-18:1
+  ⠋ $ three  3 steps	2-4:3 4-6:1 11-20:1
+  ⠋ Working 0s	2-3:3 3-14:1
+  │ › Steer the agent, or press tab to queue                                           │	2-3:3 4-5:3 6-44:1 87-88:3
+  ▸ $ three  3 steps	2-20:1
+  ⠋ $ four  4 steps	2-4:3 4-6:1 10-19:1
+  ▾ Ran 4 commands	2-18:1
+    ✓ $ one	4-11:1
+    ✓ $ two	4-11:1
+    ✓ $ three	4-13:1
+    ⠋ $ four	4-5:7 5-6:3 6-7:5 7-8:1 8-12:5
+  ▾ Ran 5 commands	2-18:1
+    ⠋ $ four	4-6:3 6-8:1
+    ⠋ $ five	4-5:7 5-6:3 6-7:5 7-8:1 8-12:5
+    ⠋ $ five	4-6:3 6-8:1
+  ⠋ $ five  5 steps	2-4:3 4-6:1 10-19:1
+  Done.	
+  ✓ $ six	2-9:1
+  ▸ Ran 3 commands	2-18:1
+  ▾ Ran 3 commands	2-18:1
+    ✓ $ a 0	4-11:1
+      │ out of a 0	4-8:4 8-18:1
+    ✓ $ a 1	4-11:1
+      │ out of a 1	4-8:4 8-18:1
+    ✓ $ a 2	4-11:1
+      │ out of a 2	4-8:4 8-18:1
+  ▾ Ran 2 commands	2-18:1
+    ✓ $ b 0	4-11:1
+      │ out of b 0	4-8:4 8-18:1
+    ✓ $ b 1	4-11:1
+      │ out of b 1	4-8:4 8-18:1
+    ✓ $ a 2	4-5:5 5-6:1 6-7:5 7-8:1 8-9:5 9-10:1 10-11:5
+      │ out of a 2	4-6:4 6-7:6 7-8:4 8-11:5 11-12:1 12-14:5 14-15:1 15-16:5 16-17:1 17-18:5
+  ▸ Ran 50 commands	2-19:1
+  Last words.	
+  ▾ Ran 50 commands	2-19:1
+    ✓ $ x 0                                                                            ▕	4-11:1 87-88:4
+    ✓ $ x 1                                                                            ▕	4-11:1 87-88:4
+    ✓ $ x 2                                                                            ▕	4-11:1 87-88:4
+    ✓ $ x 3                                                                            ▕	4-11:1 87-88:4
+    ✓ $ x 4                                                                            ▕	4-11:1 87-88:4
+    ✓ $ x 5	4-11:1
+    ✓ $ x 6	4-11:1
+    ✓ $ x 7	4-11:1
+    ✓ $ x 8	4-11:1
+    ✓ $ x 9	4-11:1
+    ✓ $ x 10	4-12:1
+    ✓ $ x 11	4-12:1
+    ✓ $ x 12	4-12:1
+    ✓ $ x 13	4-5:5 5-6:1 6-7:5 7-8:1 8-9:5 9-10:1 10-12:5
+    ✓ $ x 14	4-12:1
+    ✓ $ x 15                                                                 ↓ Latest	4-12:1 76-86:8
+    ✓ $ x 13	4-12:1
+  below 21	
+  below 22	
+  below 23	
+  below 24	
+  below 25	
+  below 26	
+  below 27	
+  below 28	
+                                                                                       ▕	87-88:4
+  below 29                                                                             ▕	87-88:4
+  ✓ $ x 15	2-10:1
+  ✓ $ x 16	2-10:1
+  ✓ $ x 17	2-10:1
+  ✓ $ x 18	2-10:1
+  ✓ $ x 19	2-10:1
+  ✓ $ x 20	2-10:1
+  ✓ $ x 21	2-10:1
+  ✓ $ x 22	2-10:1
+  ✓ $ x 23                                                                             ▕	2-10:1 87-88:4
+  ✓ $ x 24                                                                             ▕	2-10:1 87-88:4
+  ✓ $ x 25	2-10:1
+  ✓ $ x 26	2-10:1
+  ✓ $ x 27	2-10:1
+  ✓ $ x 28	2-10:1
+  ✓ $ x 29	2-10:1
+  below 0                                                                    ↓ Latest	76-86:8
+  Every tool call has its own line.	
+  ▸ Ran 30 commands	2-19:1
+  below 0	
+  below 1	
+  below 2	
+  below 3	
+  below 4                                                                              ▕	87-88:4
+  below 5	
+  below 6	
+  below 7                                                                    ↓ Latest	76-86:8
+  Tool calls between two messages are one line. Click it to see them.	
+  ▸ Ran 31 commands	2-19:1
+      ╭──────────────────────────╮	6-34:3
+  Seco│  Show 3 steps            │	6-7:3 33-34:3
+      │  Always show every step  │	6-7:3 33-34:3
+  ╭───╰──────────────────────────╯─────────────────────────────────────────────────────╮	2-88:3
+    ✓ ╭──────────────────────────╮	4-6:1 6-34:3
+    ✓ │  Hide steps              │	4-6:1 6-7:3 33-34:3
+    ✓ │  Always show every step  │	4-6:1 6-7:3 33-34:3
+      ╰──────────────────────────╯	6-34:3
+  ✓ $ a 0	2-9:1
+  ✓ $ a 1	2-9:1
+  ✓ $ a 2	2-3:5 3-4:1 4-5:5 5-6:1 6-7:5 7-8:1 8-9:5
+  ▸ Ran 2 commands and started 1 agent	2-38:1
+  ▾ Ran 2 commands and started 1 agent	2-38:1
+    ✓ $ a	4-9:1
+    ✓ Agent Look around	4-23:1
+      │ Found it	4-8:4 8-16:1
+    ✓ $ b	4-9:1
+  Second.                                                                    ↓ Latest	76-86:8
+shapes 46
+["columns","rows","config","truecolor","now","told"]
+["servers","last","model","sidebar","sidebarColumns","aside","asideColumns","fold","popup","tips","mouseNotice","autoUpdate","editor","open","usage"]
+["id","name","base","token","expiresAt","ssh","route"]
+["type","config"]
+["providers","settings"]
+["instanceId","displayName","enabled","installed","slashCommands","skills","models"]
+["name","description"]
+["name","description","enabled"]
+["slug","name","isDefault","capabilities"]
+["optionDescriptors"]
+["id","label","type","options"]
+["id","label"]
+["id","label","isDefault"]
+["slug","name","capabilities"]
+[]
+["defaultRuntimeMode"]
+["kind","snapshot"]
+["projects","threads"]
+["id","title","workspaceRoot","archivedAt"]
+["id","projectId","title","status","branch","worktreePath","modelSelection","runtimeMode","interactionMode","lineage","pendingRuntimeRequest","createdAt","latestUserMessageAt","latestRunCompletedAt","lastVisitedAt","archivedAt","deletedAt","settledOverride","snoozedUntil","pinnedAt"]
+["instanceId","model"]
+["relationshipToParent"]
+["op","said","input","drew","rows","calls","out","cursor"]
+["type","commandId","threadId","visitedAt"]
+["op","said","input","drew","rows","out"]
+["kind","snapshotSequence","historyCursor","hasMoreHistory","projection"]
+["thread","runs","runtimeRequests","messages","visibleTurnItems","checkpoints","providerThreads"]
+["id","status","startedAt","completedAt"]
+["position","visibility","item"]
+["id","type","ordinal","runId","status","title","startedAt","completedAt","text"]
+["id","type","ordinal","runId","status","title","startedAt","completedAt","input","output","exitCode"]
+["op","said","input","drew"]
+["op","said","input","drew","rows"]
+["op","said","input","replies"]
+["at","value"]
+["op","said","input"]
+["id","status","startedAt"]
+["id","status"]
+["op","said","input","drew","rows","gets"]
+["op","said","input","unseen","saved","config"]
+["id","row"]
+["op","said","input","drew","rows","saved","config"]
+["op","said","input","drew","rows","cursor"]
+["op","said","input","drew","rows","out","saved","config","cursor"]
+["id","type","ordinal","runId","status","title","startedAt","completedAt","subagentId","result"]
+["op","said","input","drew","rows","result"]
+values 23
+[0,[3,"env-1","devbox","http://127.0.0.1:3773","secret",1797126400000,"",""]]
+[2,[-1,0],"env-1",null,false,34,false,38,true,true,true,true,true,"",[0],""]
+[21,"claude","opus"]
+[22,null]
+"2026-12-01T07:00:00.000Z"
+"2026-12-01T08:40:00.000Z"
+"2026-12-01T08:50:00.000Z"
+"2026-12-01T11:59:00.000Z"
+[0,[4,"snapshot",[5,[0,[6,"claude","Claude",true,true,[0,[7,"review","Review the changes"]],[0,[8,"tidy","Tidy up",true]],[0,[9,"opus","Claude Opus 5.6",true,[10,[0,[11,"effort","Reasoning","select",[0,[12,"low","Low"],[13,"high","High",true]]]]]],[14,"haiku","Claude Haiku 5.5",[15]]]]],[16,"full-access"]]],[17,"snapshot",[18,[0,[19,"p1","shop","/home/dev/shop",null]],[0,[20,"t1","p1","Read the port","completed","main",null,[-1,2],"full-access","default",[-1,3],null,[-1,4],[-1,5],[-1,6],[-1,7],null,null,null,null,null]]]]]
+[1,90,60,[-1,1],false,1796126400000,[-1,8]]
+"2026-12-01T12:00:00.000Z"
+[0,[0,"orchestration.dispatchCommand",[24,"thread.visit","<<u1>>","t1",[-1,10]]]]
+[0,[0,"terminal","\u001b]0;t3tui\u0007"],[0,"terminal","\u001b]0;Read the port · t3tui\u0007"]]
+[20,"t1","p1","Read the port from the environment","completed","main",null,[-1,2],"full-access","default",[-1,3],null,[-1,4],[-1,5],[-1,6],[-1,7],null,null,null,null,null]
+"2026-12-01T11:55:00.000Z"
+[0,[28,"r1","completed","2026-12-01T11:54:00.000Z",[-1,14]]]
+[0,[0,"terminal","\u001b]0;Read the port from the environment · t3tui\u0007"]]
+[0,[0,"terminal","\u001b]22;pointer\u001b\\"]]
+[0,[0,"terminal","\u001b]22;default\u001b\\"]]
+[1,90,32,[-1,1],false,1796126400000,[-1,8]]
+"event turn-item.updated"
+[1,90,24,[-1,1],false,1796126400000,[-1,8]]
+[2,[-1,0],"env-1",null,false,34,false,38,false,true,true,true,true,"",[0],""]
+trace 13 fold-02 ten tool calls and twenty are two lines, which open and close
+12 [-1,9]
+[23,"start","start",null,true,[0,0,2,0,2,1,1,3,1,1,4,1,1,5,1,1,6,1,1,7,1,1,8,1,1,9,1,1,10,1,1,11,1,1,12,1,1,13,1,1,14,1,1,15,1,1,16,1,1,17,1,1,18,1,1,19,1,1,20,1,1,21,1,1,22,1,1,23,1,1,24,1,1,25,1,1,26,2,1,28,1,1,29,1,1,30,1,1,31,1,1,32,1,1,33,1,1,34,1,1,35,1,1,36,1,1,37,1,1,38,1,1,39,1,1,40,1,1,41,1,1,42,1,1,43,1,1,44,1,1,45,1,1,46,1,1,47,1,1,48,1,1,49,1,1,50,1,1,51,1,1,52,1,1,53,1,1,54,1,1,55,1,1,56,4,3],[-1,11],[-1,12],[0,6,57]]
+[25,"stream","stream",[0,[26,"snapshot",1,null,false,[27,[-1,13],[-1,15],[0],[0],[0,[29,0,"local",[30,"item-19","assistant_message",19,"r1","completed",null,[-1,14],[-1,14],"First."]],[29,1,"local",[31,"item-20","command_execution",20,"r1","completed",null,[-1,14],[-1,14],"ten 0","out of ten 0",0]],[29,2,"local",[31,"item-21","command_execution",21,"r1","completed",null,[-1,14],[-1,14],"ten 1","out of ten 1",0]],[29,3,"local",[31,"item-22","command_execution",22,"r1","completed",null,[-1,14],[-1,14],"ten 2","out of ten 2",0]],[29,4,"local",[31,"item-23","command_execution",23,"r1","completed",null,[-1,14],[-1,14],"ten 3","out of ten 3",0]],[29,5,"local",[31,"item-24","command_execution",24,"r1","completed",null,[-1,14],[-1,14],"ten 4","out of ten 4",0]],[29,6,"local",[31,"item-25","command_execution",25,"r1","completed",null,[-1,14],[-1,14],"ten 5","out of ten 5",0]],[29,7,"local",[31,"item-26","command_execution",26,"r1","completed",null,[-1,14],[-1,14],"ten 6","out of ten 6",0]],[29,8,"local",[31,"item-27","command_execution",27,"r1","completed",null,[-1,14],[-1,14],"ten 7","out of ten 7",0]],[29,9,"local",[31,"item-28","command_execution",28,"r1","completed",null,[-1,14],[-1,14],"ten 8","out of ten 8",0]],[29,10,"local",[31,"item-29","command_execution",29,"r1","completed",null,[-1,14],[-1,14],"ten 9","out of ten 9",0]],[29,11,"local",[30,"item-30","assistant_message",30,"r1","completed",null,[-1,14],[-1,14],"Second."]],[29,12,"local",[31,"item-31","command_execution",31,"r1","completed",null,[-1,14],[-1,14],"twenty 0","out of twenty 0",0]],[29,13,"local",[31,"item-32","command_execution",32,"r1","completed",null,[-1,14],[-1,14],"twenty 1","out of twenty 1",0]],[29,14,"local",[31,"item-33","command_execution",33,"r1","completed",null,[-1,14],[-1,14],"twenty 2","out of twenty 2",0]],[29,15,"local",[31,"item-34","command_execution",34,"r1","completed",null,[-1,14],[-1,14],"twenty 3","out of twenty 3",0]],[29,16,"local",[31,"item-35","command_execution",35,"r1","completed",null,[-1,14],[-1,14],"twenty 4","out of twenty 4",0]],[29,17,"local",[31,"item-36","command_execution",36,"r1","completed",null,[-1,14],[-1,14],"twenty 5","out of twenty 5",0]],[29,18,"local",[31,"item-37","command_execution",37,"r1","completed",null,[-1,14],[-1,14],"twenty 6","out of twenty 6",0]],[29,19,"local",[31,"item-38","command_execution",38,"r1","completed",null,[-1,14],[-1,14],"twenty 7","out of twenty 7",0]],[29,20,"local",[31,"item-39","command_execution",39,"r1","completed",null,[-1,14],[-1,14],"twenty 8","out of twenty 8",0]],[29,21,"local",[31,"item-40","command_execution",40,"r1","completed",null,[-1,14],[-1,14],"twenty 9","out of twenty 9",0]],[29,22,"local",[31,"item-41","command_execution",41,"r1","completed",null,[-1,14],[-1,14],"twenty 10","out of twenty 10",0]],[29,23,"local",[31,"item-42","command_execution",42,"r1","completed",null,[-1,14],[-1,14],"twenty 11","out of twenty 11",0]],[29,24,"local",[31,"item-43","command_execution",43,"r1","completed",null,[-1,14],[-1,14],"twenty 12","out of twenty 12",0]],[29,25,"local",[31,"item-44","command_execution",44,"r1","completed",null,[-1,14],[-1,14],"twenty 13","out of twenty 13",0]],[29,26,"local",[31,"item-45","command_execution",45,"r1","completed",null,[-1,14],[-1,14],"twenty 14","out of twenty 14",0]],[29,27,"local",[31,"item-46","command_execution",46,"r1","completed",null,[-1,14],[-1,14],"twenty 15","out of twenty 15",0]],[29,28,"local",[31,"item-47","command_execution",47,"r1","completed",null,[-1,14],[-1,14],"twenty 16","out of twenty 16",0]],[29,29,"local",[31,"item-48","command_execution",48,"r1","completed",null,[-1,14],[-1,14],"twenty 17","out of twenty 17",0]],[29,30,"local",[31,"item-49","command_execution",49,"r1","completed",null,[-1,14],[-1,14],"twenty 18","out of twenty 18",0]],[29,31,"local",[31,"item-50","command_execution",50,"r1","completed",null,[-1,14],[-1,14],"twenty 19","out of twenty 19",0]],[29,32,"local",[30,"item-51","assistant_message",51,"r1","completed",null,[-1,14],[-1,14],"Third."]]],[0],[0]]]],true,[0,0,1,7,27,1,1,46,1,8,48,1,9,50,1,10,52,1,11,54,1,12],[-1,16]]
+[32,"keys","input \"\\u001b[<0;6;49M\"",[0,[0,"mouse","press","left",5,48,0]],true]
+[25,"keys","input \"\\u001b[<0;6;49m\"",[0,[0,"mouse","release","left",5,48,0]],true,[0,36,1,8,38,11,13],[-1,17]]
+[25,"keys","input \"\\u001b[<0;8;43M\"",[0,[0,"mouse","press","left",7,42,0]],true,[0,48,1,24],[-1,18]]
+[25,"keys","input \"\\u001b[<0;8;43m\"",[0,[0,"mouse","release","left",7,42,0]],true,[0,35,1,8,36,1,1,37,4,13,41,2,25],[-1,17]]
+[25,"keys","input \"\\u001b[<0;6;38M\"",[0,[0,"mouse","press","left",5,37,0]],true,[0,41,1,17,42,1,27],[-1,18]]
+[33,"keys","input \"\\u001b[<0;6;38m\"",[0,[0,"mouse","release","left",5,37,0]],true,[0,35,1,1,37,1,1,38,1,1,39,1,1,40,1,1,41,1,1,42,1,1,43,1,1,44,1,1,45,1,1,46,1,8,47,1,1,48,1,9]]
+[32,"keys","input \"\\u001b[<0;6;49M\"",[0,[0,"mouse","press","left",5,48,0]],true]
+[25,"keys","input \"\\u001b[<0;6;49m\"",[0,[0,"mouse","release","left",5,48,0]],true,[0,36,1,8,38,11,13],[-1,17]]
+[34,"flush","flush",null,[0,[35,0,[15]]]]
+[36,"end","end",null]
+trace 5 fold-03 one call alone is shown as it is, and what draws nothing does not part a batch
+4 [-1,19]
+[23,"start","start",null,true,[0,0,2,0,2,1,1,3,1,1,4,1,1,5,1,1,6,1,1,7,1,1,8,1,1,9,1,1,10,1,1,11,1,1,12,2,1,14,1,1,15,1,1,16,1,1,17,1,1,18,1,1,19,1,1,20,1,1,21,1,1,22,1,1,23,1,1,24,1,1,25,1,1,26,1,1,27,1,1,28,4,3],[-1,11],[-1,12],[0,6,29]]
+[25,"stream","stream",[0,[26,"snapshot",1,null,false,[27,[-1,13],[-1,15],[0],[0],[0,[29,0,"local",[30,"item-52","assistant_message",52,"r1","completed",null,[-1,14],[-1,14],"First."]],[29,1,"local",[31,"item-53","command_execution",53,"r1","completed",null,[-1,14],[-1,14],"npm test","out of npm test",0]],[29,2,"local",[30,"item-54","assistant_message",54,"r1","completed",null,[-1,14],[-1,14],"Second."]],[29,3,"local",[31,"item-55","command_execution",55,"r1","completed",null,[-1,14],[-1,14],"a","out of a",0]],[29,4,"local",[30,"item-56","reasoning",56,"r1","completed",null,[-1,14],[-1,14],""]],[29,5,"local",[30,"item-57","assistant_message",57,"r1","completed",null,[-1,14],[-1,14],""]],[29,6,"local",[31,"item-58","command_execution",58,"r1","completed",null,[-1,14],[-1,14],"b","out of b",0]],[29,7,"local",[30,"item-59","assistant_message",59,"r1","completed",null,[-1,14],[-1,14],"Third."]]],[0],[0]]]],true,[0,0,1,7,13,1,1,18,1,8,20,1,28,22,1,10,24,1,29,26,1,12],[-1,16]]
+[34,"flush","flush",null,[0,[35,0,[15]]]]
+[36,"end","end",null]
+trace 16 fold-04 while the agent works, the line says what it does now
+15 [-1,19]
+[23,"start","start",null,true,[0,0,2,0,2,1,1,3,1,1,4,1,1,5,1,1,6,1,1,7,1,1,8,1,1,9,1,1,10,1,1,11,1,1,12,2,1,14,1,1,15,1,1,16,1,1,17,1,1,18,1,1,19,1,1,20,1,1,21,1,1,22,1,1,23,1,1,24,1,1,25,1,1,26,1,1,27,1,1,28,4,3],[-1,11],[-1,12],[0,6,29]]
+[25,"stream","stream",[0,[26,"snapshot",1,null,false,[27,[-1,13],[0,[37,"r1","running",[-1,10]]],[0],[0],[0,[29,0,"local",[30,"item-63","assistant_message",63,"r1","completed",null,[-1,14],[-1,14],"First."]],[29,1,"local",[31,"item-60","command_execution",60,"r1","completed",null,[-1,14],[-1,14],"one","out of one",0]],[29,2,"local",[31,"item-61","command_execution",61,"r1","completed",null,[-1,14],[-1,14],"two","out of two",0]],[29,3,"local",[31,"item-62","command_execution",62,"r1","running",null,[-1,14],[-1,14],"three","out of three",null]]],[0],[0]]]],true,[0,0,1,7,13,1,1,22,1,8,24,1,30,26,1,31,29,1,32],[-1,16]]
+[33,"event",[-1,20],[0,"turn-item.updated",[31,"item-62","command_execution",62,"r1","completed",null,[-1,14],[-1,14],"three","out of three",0]],true,[0,24,1,33]]
+[33,"event",[-1,20],[0,"turn-item.updated",[31,"item-64","command_execution",64,"r1","running",null,[-1,14],[-1,14],"four","out of four",0]],true,[0,24,1,34]]
+[32,"keys","input \"\\u001b[<0;14;25M\"",[0,[0,"mouse","press","left",13,24,0]],true]
+[25,"keys","input \"\\u001b[<0;14;25m\"",[0,[0,"mouse","release","left",13,24,0]],true,[0,18,1,8,20,5,35],[-1,17]]
+[33,"event",[-1,20],[0,"turn-item.updated",[31,"item-65","command_execution",65,"r1","running",null,[-1,14],[-1,14],"five","out of five",0]],true,[0,17,1,8,18,1,1,19,1,40,20,3,36,23,2,41]]
+[25,"keys","input \"\\u001b[<0;6;20M\"",[0,[0,"mouse","press","left",5,19,0]],true,[0,24,1,43],[-1,18]]
+[33,"keys","input \"\\u001b[<0;6;20m\"",[0,[0,"mouse","release","left",5,19,0]],true,[0,17,1,1,19,1,1,20,1,1,21,1,1,22,1,8,23,1,1,24,1,44]]
+[33,"event",[-1,20],[0,"turn-item.updated",[30,"item-66","assistant_message",66,"r1","completed",null,[-1,14],[-1,14],"Done."]],true,[0,20,1,8,22,1,44,24,1,45]]
+[33,"event","event run.updated",[0,"run.updated",[38,"r1","completed"]],true,[0,20,1,1,22,1,8,24,1,44,26,1,45,29,1,4]]
+[33,"event",[-1,20],[0,"turn-item.updated",[31,"item-67","command_execution",67,"r1","completed",null,[-1,14],[-1,14],"six","out of six",0]],true,[0,20,1,8,22,1,44,24,1,45,26,1,46]]
+[33,"event",[-1,20],[0,"turn-item.updated",[31,"item-68","command_execution",68,"r1","completed",null,[-1,14],[-1,14],"seven","out of seven",0]],true,[0,26,1,29]]
+[34,"flush","flush",null,[0,[35,0,[15]]]]
+[36,"end","end",null]
+trace 11 fold-05 ctrl+o opens every batch with its output, and one can be put away
+10 [-1,9]
+[23,"start","start",null,true,[0,0,2,0,2,1,1,3,1,1,4,1,1,5,1,1,6,1,1,7,1,1,8,1,1,9,1,1,10,1,1,11,1,1,12,1,1,13,1,1,14,1,1,15,1,1,16,1,1,17,1,1,18,1,1,19,1,1,20,1,1,21,1,1,22,1,1,23,1,1,24,1,1,25,1,1,26,2,1,28,1,1,29,1,1,30,1,1,31,1,1,32,1,1,33,1,1,34,1,1,35,1,1,36,1,1,37,1,1,38,1,1,39,1,1,40,1,1,41,1,1,42,1,1,43,1,1,44,1,1,45,1,1,46,1,1,47,1,1,48,1,1,49,1,1,50,1,1,51,1,1,52,1,1,53,1,1,54,1,1,55,1,1,56,4,3],[-1,11],[-1,12],[0,6,57]]
+[25,"stream","stream",[0,[26,"snapshot",1,null,false,[27,[-1,13],[-1,15],[0],[0],[0,[29,0,"local",[30,"item-69","assistant_message",69,"r1","completed",null,[-1,14],[-1,14],"First."]],[29,1,"local",[31,"item-70","command_execution",70,"r1","completed",null,[-1,14],[-1,14],"a 0","out of a 0",0]],[29,2,"local",[31,"item-71","command_execution",71,"r1","completed",null,[-1,14],[-1,14],"a 1","out of a 1",0]],[29,3,"local",[31,"item-72","command_execution",72,"r1","completed",null,[-1,14],[-1,14],"a 2","out of a 2",0]],[29,4,"local",[30,"item-73","assistant_message",73,"r1","completed",null,[-1,14],[-1,14],"Second."]],[29,5,"local",[31,"item-74","command_execution",74,"r1","completed",null,[-1,14],[-1,14],"b 0","out of b 0",0]],[29,6,"local",[31,"item-75","command_execution",75,"r1","completed",null,[-1,14],[-1,14],"b 1","out of b 1",0]],[29,7,"local",[30,"item-76","assistant_message",76,"r1","completed",null,[-1,14],[-1,14],"Third."]]],[0],[0]]]],true,[0,0,1,7,27,1,1,46,1,8,48,1,47,50,1,10,52,1,29,54,1,12],[-1,16]]
+[33,"keys","press ctrl+o",[0,[0,"char","o",4,1]],true,[0,36,1,8,38,7,48,46,1,10,48,5,55]]
+[32,"keys","input \"\\u001b[<0;6;39M\"",[0,[0,"mouse","press","left",5,38,0]],true]
+[33,"keys","input \"\\u001b[<0;6;39m\"",[0,[0,"mouse","release","left",5,38,0]],true,[0,36,1,1,38,1,1,39,1,1,40,1,1,41,1,1,42,1,8,43,1,1,44,1,47]]
+[32,"keys","input \"\\u001b[<0;6;45M\"",[0,[0,"mouse","press","left",5,44,0]],true]
+[25,"keys","input \"\\u001b[<0;6;45m\"",[0,[0,"mouse","release","left",5,44,0]],true,[0,36,1,8,38,5,48,43,2,60],[-1,17]]
+[25,"keys","press ctrl+o",[0,[0,"char","o",4,1]],true,[0,36,1,1,38,1,1,39,1,1,40,1,1,41,1,1,42,1,1,43,1,1,44,1,1,46,1,8,48,1,47,49,1,1,50,1,10,51,1,1,52,1,29],[-1,18]]
+[34,"flush","flush",null,[0,[35,0,[15]]]]
+[36,"end","end",null]
+trace 9 fold-06 opening one longer than the view keeps its line in sight, and closing it goes back to the end
+8 [-1,21]
+[23,"start","start",null,true,[0,0,2,0,2,1,1,3,1,1,4,1,1,5,1,1,6,1,1,7,1,1,8,2,1,10,1,1,11,1,1,12,1,1,13,1,1,14,1,1,15,1,1,16,1,1,17,1,1,18,1,1,19,1,1,20,4,3],[-1,11],[-1,12],[0,6,21]]
+[25,"stream","stream",[0,[26,"snapshot",1,null,false,[27,[-1,13],[-1,15],[0],[0],[0,[29,0,"local",[30,"item-77","assistant_message",77,"r1","completed",null,[-1,14],[-1,14],"First."]],[29,1,"local",[31,"item-78","command_execution",78,"r1","completed",null,[-1,14],[-1,14],"x 0","out of x 0",0]],[29,2,"local",[31,"item-79","command_execution",79,"r1","completed",null,[-1,14],[-1,14],"x 1","out of x 1",0]],[29,3,"local",[31,"item-80","command_execution",80,"r1","completed",null,[-1,14],[-1,14],"x 2","out of x 2",0]],[29,4,"local",[31,"item-81","command_execution",81,"r1","completed",null,[-1,14],[-1,14],"x 3","out of x 3",0]],[29,5,"local",[31,"item-82","command_execution",82,"r1","completed",null,[-1,14],[-1,14],"x 4","out of x 4",0]],[29,6,"local",[31,"item-83","command_execution",83,"r1","completed",null,[-1,14],[-1,14],"x 5","out of x 5",0]],[29,7,"local",[31,"item-84","command_execution",84,"r1","completed",null,[-1,14],[-1,14],"x 6","out of x 6",0]],[29,8,"local",[31,"item-85","command_execution",85,"r1","completed",null,[-1,14],[-1,14],"x 7","out of x 7",0]],[29,9,"local",[31,"item-86","command_execution",86,"r1","completed",null,[-1,14],[-1,14],"x 8","out of x 8",0]],[29,10,"local",[31,"item-87","command_execution",87,"r1","completed",null,[-1,14],[-1,14],"x 9","out of x 9",0]],[29,11,"local",[31,"item-88","command_execution",88,"r1","completed",null,[-1,14],[-1,14],"x 10","out of x 10",0]],[29,12,"local",[31,"item-89","command_execution",89,"r1","completed",null,[-1,14],[-1,14],"x 11","out of x 11",0]],[29,13,"local",[31,"item-90","command_execution",90,"r1","completed",null,[-1,14],[-1,14],"x 12","out of x 12",0]],[29,14,"local",[31,"item-91","command_execution",91,"r1","completed",null,[-1,14],[-1,14],"x 13","out of x 13",0]],[29,15,"local",[31,"item-92","command_execution",92,"r1","completed",null,[-1,14],[-1,14],"x 14","out of x 14",0]],[29,16,"local",[31,"item-93","command_execution",93,"r1","completed",null,[-1,14],[-1,14],"x 15","out of x 15",0]],[29,17,"local",[31,"item-94","command_execution",94,"r1","completed",null,[-1,14],[-1,14],"x 16","out of x 16",0]],[29,18,"local",[31,"item-95","command_execution",95,"r1","completed",null,[-1,14],[-1,14],"x 17","out of x 17",0]],[29,19,"local",[31,"item-96","command_execution",96,"r1","completed",null,[-1,14],[-1,14],"x 18","out of x 18",0]],[29,20,"local",[31,"item-97","command_execution",97,"r1","completed",null,[-1,14],[-1,14],"x 19","out of x 19",0]],[29,21,"local",[31,"item-98","command_execution",98,"r1","completed",null,[-1,14],[-1,14],"x 20","out of x 20",0]],[29,22,"local",[31,"item-99","command_execution",99,"r1","completed",null,[-1,14],[-1,14],"x 21","out of x 21",0]],[29,23,"local",[31,"item-100","command_execution",100,"r1","completed",null,[-1,14],[-1,14],"x 22","out of x 22",0]],[29,24,"local",[31,"item-101","command_execution",101,"r1","completed",null,[-1,14],[-1,14],"x 23","out of x 23",0]],[29,25,"local",[31,"item-102","command_execution",102,"r1","completed",null,[-1,14],[-1,14],"x 24","out of x 24",0]],[29,26,"local",[31,"item-103","command_execution",103,"r1","completed",null,[-1,14],[-1,14],"x 25","out of x 25",0]],[29,27,"local",[31,"item-104","command_execution",104,"r1","completed",null,[-1,14],[-1,14],"x 26","out of x 26",0]],[29,28,"local",[31,"item-105","command_execution",105,"r1","completed",null,[-1,14],[-1,14],"x 27","out of x 27",0]],[29,29,"local",[31,"item-106","command_execution",106,"r1","completed",null,[-1,14],[-1,14],"x 28","out of x 28",0]],[29,30,"local",[31,"item-107","command_execution",107,"r1","completed",null,[-1,14],[-1,14],"x 29","out of x 29",0]],[29,31,"local",[31,"item-108","command_execution",108,"r1","completed",null,[-1,14],[-1,14],"x 30","out of x 30",0]],[29,32,"local",[31,"item-109","command_execution",109,"r1","completed",null,[-1,14],[-1,14],"x 31","out of x 31",0]],[29,33,"local",[31,"item-110","command_execution",110,"r1","completed",null,[-1,14],[-1,14],"x 32","out of x 32",0]],[29,34,"local",[31,"item-111","command_execution",111,"r1","completed",null,[-1,14],[-1,14],"x 33","out of x 33",0]],[29,35,"local",[31,"item-112","command_execution",112,"r1","completed",null,[-1,14],[-1,14],"x 34","out of x 34",0]],[29,36,"local",[31,"item-113","command_execution",113,"r1","completed",null,[-1,14],[-1,14],"x 35","out of x 35",0]],[29,37,"local",[31,"item-114","command_execution",114,"r1","completed",null,[-1,14],[-1,14],"x 36","out of x 36",0]],[29,38,"local",[31,"item-115","command_execution",115,"r1","completed",null,[-1,14],[-1,14],"x 37","out of x 37",0]],[29,39,"local",[31,"item-116","command_execution",116,"r1","completed",null,[-1,14],[-1,14],"x 38","out of x 38",0]],[29,40,"local",[31,"item-117","command_execution",117,"r1","completed",null,[-1,14],[-1,14],"x 39","out of x 39",0]],[29,41,"local",[31,"item-118","command_execution",118,"r1","completed",null,[-1,14],[-1,14],"x 40","out of x 40",0]],[29,42,"local",[31,"item-119","command_execution",119,"r1","completed",null,[-1,14],[-1,14],"x 41","out of x 41",0]],[29,43,"local",[31,"item-120","command_execution",120,"r1","completed",null,[-1,14],[-1,14],"x 42","out of x 42",0]],[29,44,"local",[31,"item-121","command_execution",121,"r1","completed",null,[-1,14],[-1,14],"x 43","out of x 43",0]],[29,45,"local",[31,"item-122","command_execution",122,"r1","completed",null,[-1,14],[-1,14],"x 44","out of x 44",0]],[29,46,"local",[31,"item-123","command_execution",123,"r1","completed",null,[-1,14],[-1,14],"x 45","out of x 45",0]],[29,47,"local",[31,"item-124","command_execution",124,"r1","completed",null,[-1,14],[-1,14],"x 46","out of x 46",0]],[29,48,"local",[31,"item-125","command_execution",125,"r1","completed",null,[-1,14],[-1,14],"x 47","out of x 47",0]],[29,49,"local",[31,"item-126","command_execution",126,"r1","completed",null,[-1,14],[-1,14],"x 48","out of x 48",0]],[29,50,"local",[31,"item-127","command_execution",127,"r1","completed",null,[-1,14],[-1,14],"x 49","out of x 49",0]],[29,51,"local",[30,"item-128","assistant_message",128,"r1","completed",null,[-1,14],[-1,14],"Last words."]]],[0],[0]]]],true,[0,0,1,7,9,1,1,14,1,8,16,1,62,18,1,63],[-1,16]]
+[32,"keys","input \"\\u001b[<0;6;17M\"",[0,[0,"mouse","press","left",5,16,0]],true]
+[25,"keys","input \"\\u001b[<0;6;17m\"",[0,[0,"mouse","release","left",5,16,0]],true,[0,2,17,64],[-1,17]]
+[25,"keys","input \"\\u001b[<0;6;3M\"",[0,[0,"mouse","press","left",5,2,0]],true,[0,16,1,81],[-1,18]]
+[39,"keys","input \"\\u001b[<0;6;3m\"",[0,[0,"mouse","release","left",5,2,0]],true,[0,2,1,1,3,1,1,4,1,1,5,1,1,6,1,1,7,1,1,8,1,1,9,1,1,10,1,1,11,1,1,12,1,1,13,1,1,14,1,8,15,1,1,16,1,62,17,1,1,18,1,63],[0,[0,"anchor",null]]]
+[34,"flush","flush",null,[0,[35,0,[15]]]]
+[36,"end","end",null]
+trace 12 fold-07 a place in a batch is kept when it closes, and when older steps join it
+11 [-1,21]
+[23,"start","start",null,true,[0,0,2,0,2,1,1,3,1,1,4,1,1,5,1,1,6,1,1,7,1,1,8,2,1,10,1,1,11,1,1,12,1,1,13,1,1,14,1,1,15,1,1,16,1,1,17,1,1,18,1,1,19,1,1,20,4,3],[-1,11],[-1,12],[0,6,21]]
+[25,"stream","stream",[0,[26,"snapshot",1,null,false,[27,[-1,13],[-1,15],[0],[0],[0,[29,0,"local",[30,"item-129","assistant_message",129,"r1","completed",null,[-1,14],[-1,14],"above 0"]],[29,1,"local",[30,"item-130","assistant_message",130,"r1","completed",null,[-1,14],[-1,14],"above 1"]],[29,2,"local",[30,"item-131","assistant_message",131,"r1","completed",null,[-1,14],[-1,14],"above 2"]],[29,3,"local",[30,"item-132","assistant_message",132,"r1","completed",null,[-1,14],[-1,14],"above 3"]],[29,4,"local",[30,"item-133","assistant_message",133,"r1","completed",null,[-1,14],[-1,14],"above 4"]],[29,5,"local",[30,"item-134","assistant_message",134,"r1","completed",null,[-1,14],[-1,14],"above 5"]],[29,6,"local",[30,"item-135","assistant_message",135,"r1","completed",null,[-1,14],[-1,14],"above 6"]],[29,7,"local",[30,"item-136","assistant_message",136,"r1","completed",null,[-1,14],[-1,14],"above 7"]],[29,8,"local",[30,"item-137","assistant_message",137,"r1","completed",null,[-1,14],[-1,14],"above 8"]],[29,9,"local",[30,"item-138","assistant_message",138,"r1","completed",null,[-1,14],[-1,14],"above 9"]],[29,10,"local",[30,"item-139","assistant_message",139,"r1","completed",null,[-1,14],[-1,14],"above 10"]],[29,11,"local",[30,"item-140","assistant_message",140,"r1","completed",null,[-1,14],[-1,14],"above 11"]],[29,12,"local",[30,"item-141","assistant_message",141,"r1","completed",null,[-1,14],[-1,14],"above 12"]],[29,13,"local",[30,"item-142","assistant_message",142,"r1","completed",null,[-1,14],[-1,14],"above 13"]],[29,14,"local",[30,"item-143","assistant_message",143,"r1","completed",null,[-1,14],[-1,14],"above 14"]],[29,15,"local",[30,"item-144","assistant_message",144,"r1","completed",null,[-1,14],[-1,14],"above 15"]],[29,16,"local",[30,"item-145","assistant_message",145,"r1","completed",null,[-1,14],[-1,14],"above 16"]],[29,17,"local",[30,"item-146","assistant_message",146,"r1","completed",null,[-1,14],[-1,14],"above 17"]],[29,18,"local",[30,"item-147","assistant_message",147,"r1","completed",null,[-1,14],[-1,14],"above 18"]],[29,19,"local",[30,"item-148","assistant_message",148,"r1","completed",null,[-1,14],[-1,14],"above 19"]],[29,20,"local",[30,"item-149","assistant_message",149,"r1","completed",null,[-1,14],[-1,14],"above 20"]],[29,21,"local",[30,"item-150","assistant_message",150,"r1","completed",null,[-1,14],[-1,14],"above 21"]],[29,22,"local",[30,"item-151","assistant_message",151,"r1","completed",null,[-1,14],[-1,14],"above 22"]],[29,23,"local",[30,"item-152","assistant_message",152,"r1","completed",null,[-1,14],[-1,14],"above 23"]],[29,24,"local",[30,"item-153","assistant_message",153,"r1","completed",null,[-1,14],[-1,14],"above 24"]],[29,25,"local",[30,"item-154","assistant_message",154,"r1","completed",null,[-1,14],[-1,14],"above 25"]],[29,26,"local",[30,"item-155","assistant_message",155,"r1","completed",null,[-1,14],[-1,14],"above 26"]],[29,27,"local",[30,"item-156","assistant_message",156,"r1","completed",null,[-1,14],[-1,14],"above 27"]],[29,28,"local",[30,"item-157","assistant_message",157,"r1","completed",null,[-1,14],[-1,14],"above 28"]],[29,29,"local",[30,"item-158","assistant_message",158,"r1","completed",null,[-1,14],[-1,14],"above 29"]],[29,30,"local",[31,"item-159","command_execution",159,"r1","completed",null,[-1,14],[-1,14],"x 0","out of x 0",0]],[29,31,"local",[31,"item-160","command_execution",160,"r1","completed",null,[-1,14],[-1,14],"x 1","out of x 1",0]],[29,32,"local",[31,"item-161","command_execution",161,"r1","completed",null,[-1,14],[-1,14],"x 2","out of x 2",0]],[29,33,"local",[31,"item-162","command_execution",162,"r1","completed",null,[-1,14],[-1,14],"x 3","out of x 3",0]],[29,34,"local",[31,"item-163","command_execution",163,"r1","completed",null,[-1,14],[-1,14],"x 4","out of x 4",0]],[29,35,"local",[31,"item-164","command_execution",164,"r1","completed",null,[-1,14],[-1,14],"x 5","out of x 5",0]],[29,36,"local",[31,"item-165","command_execution",165,"r1","completed",null,[-1,14],[-1,14],"x 6","out of x 6",0]],[29,37,"local",[31,"item-166","command_execution",166,"r1","completed",null,[-1,14],[-1,14],"x 7","out of x 7",0]],[29,38,"local",[31,"item-167","command_execution",167,"r1","completed",null,[-1,14],[-1,14],"x 8","out of x 8",0]],[29,39,"local",[31,"item-168","command_execution",168,"r1","completed",null,[-1,14],[-1,14],"x 9","out of x 9",0]],[29,40,"local",[31,"item-169","command_execution",169,"r1","completed",null,[-1,14],[-1,14],"x 10","out of x 10",0]],[29,41,"local",[31,"item-170","command_execution",170,"r1","completed",null,[-1,14],[-1,14],"x 11","out of x 11",0]],[29,42,"local",[31,"item-171","command_execution",171,"r1","completed",null,[-1,14],[-1,14],"x 12","out of x 12",0]],[29,43,"local",[31,"item-172","command_execution",172,"r1","completed",null,[-1,14],[-1,14],"x 13","out of x 13",0]],[29,44,"local",[31,"item-173","command_execution",173,"r1","completed",null,[-1,14],[-1,14],"x 14","out of x 14",0]],[29,45,"local",[31,"item-174","command_execution",174,"r1","completed",null,[-1,14],[-1,14],"x 15","out of x 15",0]],[29,46,"local",[31,"item-175","command_execution",175,"r1","completed",null,[-1,14],[-1,14],"x 16","out of x 16",0]],[29,47,"local",[31,"item-176","command_execution",176,"r1","completed",null,[-1,14],[-1,14],"x 17","out of x 17",0]],[29,48,"local",[31,"item-177","command_execution",177,"r1","completed",null,[-1,14],[-1,14],"x 18","out of x 18",0]],[29,49,"local",[31,"item-178","command_execution",178,"r1","completed",null,[-1,14],[-1,14],"x 19","out of x 19",0]],[29,50,"local",[31,"item-179","command_execution",179,"r1","completed",null,[-1,14],[-1,14],"x 20","out of x 20",0]],[29,51,"local",[31,"item-180","command_execution",180,"r1","completed",null,[-1,14],[-1,14],"x 21","out of x 21",0]],[29,52,"local",[31,"item-181","command_execution",181,"r1","completed",null,[-1,14],[-1,14],"x 22","out of x 22",0]],[29,53,"local",[31,"item-182","command_execution",182,"r1","completed",null,[-1,14],[-1,14],"x 23","out of x 23",0]],[29,54,"local",[31,"item-183","command_execution",183,"r1","completed",null,[-1,14],[-1,14],"x 24","out of x 24",0]],[29,55,"local",[31,"item-184","command_execution",184,"r1","completed",null,[-1,14],[-1,14],"x 25","out of x 25",0]],[29,56,"local",[31,"item-185","command_execution",185,"r1","completed",null,[-1,14],[-1,14],"x 26","out of x 26",0]],[29,57,"local",[31,"item-186","command_execution",186,"r1","completed",null,[-1,14],[-1,14],"x 27","out of x 27",0]],[29,58,"local",[31,"item-187","command_execution",187,"r1","completed",null,[-1,14],[-1,14],"x 28","out of x 28",0]],[29,59,"local",[31,"item-188","command_execution",188,"r1","completed",null,[-1,14],[-1,14],"x 29","out of x 29",0]],[29,60,"local",[30,"item-189","assistant_message",189,"r1","completed",null,[-1,14],[-1,14],"below 0"]],[29,61,"local",[30,"item-190","assistant_message",190,"r1","completed",null,[-1,14],[-1,14],"below 1"]],[29,62,"local",[30,"item-191","assistant_message",191,"r1","completed",null,[-1,14],[-1,14],"below 2"]],[29,63,"local",[30,"item-192","assistant_message",192,"r1","completed",null,[-1,14],[-1,14],"below 3"]],[29,64,"local",[30,"item-193","assistant_message",193,"r1","completed",null,[-1,14],[-1,14],"below 4"]],[29,65,"local",[30,"item-194","assistant_message",194,"r1","completed",null,[-1,14],[-1,14],"below 5"]],[29,66,"local",[30,"item-195","assistant_message",195,"r1","completed",null,[-1,14],[-1,14],"below 6"]],[29,67,"local",[30,"item-196","assistant_message",196,"r1","completed",null,[-1,14],[-1,14],"below 7"]],[29,68,"local",[30,"item-197","assistant_message",197,"r1","completed",null,[-1,14],[-1,14],"below 8"]],[29,69,"local",[30,"item-198","assistant_message",198,"r1","completed",null,[-1,14],[-1,14],"below 9"]],[29,70,"local",[30,"item-199","assistant_message",199,"r1","completed",null,[-1,14],[-1,14],"below 10"]],[29,71,"local",[30,"item-200","assistant_message",200,"r1","completed",null,[-1,14],[-1,14],"below 11"]],[29,72,"local",[30,"item-201","assistant_message",201,"r1","completed",null,[-1,14],[-1,14],"below 12"]],[29,73,"local",[30,"item-202","assistant_message",202,"r1","completed",null,[-1,14],[-1,14],"below 13"]],[29,74,"local",[30,"item-203","assistant_message",203,"r1","completed",null,[-1,14],[-1,14],"below 14"]],[29,75,"local",[30,"item-204","assistant_message",204,"r1","completed",null,[-1,14],[-1,14],"below 15"]],[29,76,"local",[30,"item-205","assistant_message",205,"r1","completed",null,[-1,14],[-1,14],"below 16"]],[29,77,"local",[30,"item-206","assistant_message",206,"r1","completed",null,[-1,14],[-1,14],"below 17"]],[29,78,"local",[30,"item-207","assistant_message",207,"r1","completed",null,[-1,14],[-1,14],"below 18"]],[29,79,"local",[30,"item-208","assistant_message",208,"r1","completed",null,[-1,14],[-1,14],"below 19"]],[29,80,"local",[30,"item-209","assistant_message",209,"r1","completed",null,[-1,14],[-1,14],"below 20"]],[29,81,"local",[30,"item-210","assistant_message",210,"r1","completed",null,[-1,14],[-1,14],"below 21"]],[29,82,"local",[30,"item-211","assistant_message",211,"r1","completed",null,[-1,14],[-1,14],"below 22"]],[29,83,"local",[30,"item-212","assistant_message",212,"r1","completed",null,[-1,14],[-1,14],"below 23"]],[29,84,"local",[30,"item-213","assistant_message",213,"r1","completed",null,[-1,14],[-1,14],"below 24"]],[29,85,"local",[30,"item-214","assistant_message",214,"r1","completed",null,[-1,14],[-1,14],"below 25"]],[29,86,"local",[30,"item-215","assistant_message",215,"r1","completed",null,[-1,14],[-1,14],"below 26"]],[29,87,"local",[30,"item-216","assistant_message",216,"r1","completed",null,[-1,14],[-1,14],"below 27"]],[29,88,"local",[30,"item-217","assistant_message",217,"r1","completed",null,[-1,14],[-1,14],"below 28"]],[29,89,"local",[30,"item-218","assistant_message",218,"r1","completed",null,[-1,14],[-1,14],"below 29"]]],[0],[0]]]],true,[0,0,1,7,2,1,82,4,1,83,6,1,84,8,1,85,9,1,1,10,1,86,12,1,87,14,1,88,16,3,89],[-1,16]]
+[32,"keys","input \"\\u001b[<0;4;19M\"",[0,[0,"mouse","press","left",3,18,0]],true]
+[32,"keys","input \"\\u001b[<0;4;19m\"",[0,[0,"mouse","release","left",3,18,0]],true]
+[40,"app","toggleFolding()",[0,"toggleFolding"],true,1,[-1,22]]
+[33,"set","anchor = {\"id\":\"item-174\",\"row\":0}",[0,"anchor",[41,"item-174",0]],true,[0,2,15,92,17,1,1,18,1,107,23,1,108]]
+[42,"app","toggleFolding()",[0,"toggleFolding"],true,[0,2,1,109,3,1,1,4,1,110,5,1,1,6,1,111,7,1,1,8,1,112,9,1,1,10,1,113,11,1,90,12,1,114,13,1,1,14,1,115,15,1,1,16,1,116,18,1,117,23,1,118],1,[-1,1]]
+[32,"app","scrollTo(60)",[0,"scrollTo",60],true]
+[33,"event",[-1,20],[0,"turn-item.updated",[31,"item-219","command_execution",158.5,"r1","completed",null,[-1,14],[-1,14],"older","out of older",0]],true,[0,2,1,119]]
+[34,"flush","flush",null,[0,[35,0,[15]]]]
+[36,"end","end",null]
+trace 13 fold-08 the menu of the right button opens it, and can turn folding off for good
+12 [-1,19]
+[23,"start","start",null,true,[0,0,2,0,2,1,1,3,1,1,4,1,1,5,1,1,6,1,1,7,1,1,8,1,1,9,1,1,10,1,1,11,1,1,12,2,1,14,1,1,15,1,1,16,1,1,17,1,1,18,1,1,19,1,1,20,1,1,21,1,1,22,1,1,23,1,1,24,1,1,25,1,1,26,1,1,27,1,1,28,4,3],[-1,11],[-1,12],[0,6,29]]
+[25,"stream","stream",[0,[26,"snapshot",1,null,false,[27,[-1,13],[-1,15],[0],[0],[0,[29,0,"local",[30,"item-220","assistant_message",220,"r1","completed",null,[-1,14],[-1,14],"First."]],[29,1,"local",[31,"item-221","command_execution",221,"r1","completed",null,[-1,14],[-1,14],"a 0","out of a 0",0]],[29,2,"local",[31,"item-222","command_execution",222,"r1","completed",null,[-1,14],[-1,14],"a 1","out of a 1",0]],[29,3,"local",[31,"item-223","command_execution",223,"r1","completed",null,[-1,14],[-1,14],"a 2","out of a 2",0]],[29,4,"local",[30,"item-224","assistant_message",224,"r1","completed",null,[-1,14],[-1,14],"Second."]]],[0],[0]]]],true,[0,0,1,7,13,1,1,22,1,8,24,1,47,26,1,10],[-1,16]]
+[43,"keys","input \"\\u001b[<2;6;25M\"",[0,[0,"mouse","press","right",5,24,0]],true,[0,25,4,120],[0]]
+[36,"keys","input \"\\u001b[<2;6;25m\"",[0,[0,"mouse","release","right",5,24,0]]]
+[43,"keys","input \"\\u001b[<0;11;27M\"",[0,[0,"mouse","press","left",10,26,0]],true,[0,19,1,8,21,2,48,23,1,51,24,1,53,25,1,1,26,1,10,27,1,1,28,1,3],[0,6,29]]
+[36,"keys","input \"\\u001b[<0;11;27m\"",[0,[0,"mouse","release","left",10,26,0]]]
+[43,"keys","input \"\\u001b[<2;6;22M\"",[0,[0,"mouse","press","right",5,21,0]],true,[0,22,4,124],[0]]
+[36,"keys","input \"\\u001b[<2;6;22m\"",[0,[0,"mouse","release","right",5,21,0]]]
+[44,"keys","input \"\\u001b[<0;11;25M\"",[0,[0,"mouse","press","left",10,24,0]],true,[0,19,1,1,20,1,8,21,1,1,22,3,128,25,1,1,31,1,108],[-1,17],1,[-1,22],[0,6,29]]
+[36,"keys","input \"\\u001b[<0;11;25m\"",[0,[0,"mouse","release","left",10,24,0]]]
+[34,"flush","flush",null,[0,[35,0,[15]]]]
+[36,"end","end",null]
+trace 6 fold-09 showing an agent opens the batch it was started in
+5 [-1,19]
+[23,"start","start",null,true,[0,0,2,0,2,1,1,3,1,1,4,1,1,5,1,1,6,1,1,7,1,1,8,1,1,9,1,1,10,1,1,11,1,1,12,2,1,14,1,1,15,1,1,16,1,1,17,1,1,18,1,1,19,1,1,20,1,1,21,1,1,22,1,1,23,1,1,24,1,1,25,1,1,26,1,1,27,1,1,28,4,3],[-1,11],[-1,12],[0,6,29]]
+[25,"stream","stream",[0,[26,"snapshot",1,null,false,[27,[-1,13],[-1,15],[0],[0],[0,[29,0,"local",[30,"item-225","assistant_message",225,"r1","completed",null,[-1,14],[-1,14],"First."]],[29,1,"local",[31,"item-226","command_execution",226,"r1","completed",null,[-1,14],[-1,14],"a","out of a",0]],[29,2,"local",[45,"item-227","subagent",227,"r1","completed","Look around",[-1,14],[-1,14],"s1","Found it"]],[29,3,"local",[31,"item-228","command_execution",228,"r1","completed",null,[-1,14],[-1,14],"b","out of b",0]],[29,4,"local",[30,"item-229","assistant_message",229,"r1","completed",null,[-1,14],[-1,14],"Second."]]],[0],[0]]]],true,[0,0,1,7,13,1,1,22,1,8,24,1,131,26,1,10],[-1,16]]
+[46,"app","reveal(\"s1\")",[0,"reveal","s1"],true,[0,18,1,8,20,5,132,26,1,137],true]
+[34,"flush","flush",null,[0,[35,0,[15]]]]
+[36,"end","end",null]

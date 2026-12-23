@@ -1,0 +1,167 @@
+styles 28
+-1,-1,0,
+-1,-1,1,
+2,-1,0,
+-1,-1,2,
+8,-1,0,
+5,-1,0,
+-1,19474989,1,
+-1,19474989,2,
+-1,19474989,0,
+21580365,19474989,0,
+33225466,19474989,0,
+32534904,19474989,0,
+24815607,19474989,0,
+27644010,19474989,0,
+-1,21119814,0,
+21580365,21119814,0,
+33225466,21119814,0,
+32534904,21119814,0,
+24815607,21119814,0,
+27644010,21119814,0,
+5,19474989,1,
+20330299,-1,0,
+33225466,-1,0,
+32534904,-1,0,
+24815607,-1,0,
+27644010,-1,0,
+20330299,21119814,0,
+5,-1,1,
+rows 27
+ devbox                     ●  « │  Read the port                                VS Code ↗   shop · main   «	1-7:1 28-29:2 31-32:3 33-34:4 36-49:1 81-88:3 89-90:3 93-104:3 107-108:3
+                                 │	33-34:4
+ Threads                         │	1-8:3 33-34:4
+▌  Read the port                 │	0-1:5 33-34:4
+▌  shop · main                3h │	0-1:5 3-14:3 30-32:3 33-34:4
+                                 │                                 ⠋ Loading	33-34:4 67-76:3
+                                 │  ╭──────────────────────────────────────────────────────────────────────╮	33-34:4 36-108:5
+                                 │  │ › Reply, @ for files, / for commands                                 │	33-34:4 36-37:5 38-39:5 40-74:3 107-108:5
+                                 │  ╰──────────────────────────────────────────────────────────────────────╯	33-34:4 36-108:5
+ Usage                     alt+s │  Claude Opus 5.6 · High · Full access · ? help	27-32:3 33-34:4 36-51:3 52-53:4 54-58:3 59-60:4 61-72:3 73-74:4 75-81:4
+▌  Read the port                 │	0-33:6 33-34:4
+▌  shop · main                3h │	0-3:6 3-14:7 14-30:6 30-32:7 32-33:6 33-34:4
+                                 │  │   ⠋ Reading the clipboard                                            │	33-34:4 36-37:5 40-63:3 107-108:5
+                                 │  │    ■■■■■ image.png 1 KB  ×   notes.txt 1 KB  ×                       │	33-34:4 36-37:5 40-41:8 41-42:9 42-43:10 43-44:11 44-45:12 45-46:13 46-57:8 57-65:7 66-77:8 77-85:7 107-108:5
+                                 │  │    ■■■■■ image.png 1 KB  ×   notes.txt 1 KB  ×                       │	33-34:4 36-37:5 40-41:8 41-42:9 42-43:10 43-44:11 44-45:12 45-46:13 46-57:8 57-62:7 62-65:14 66-77:8 77-85:7 107-108:5
+                                 │  │    ■■■■■ image.png 1 KB  ×   notes.txt 1 KB  ×                       │	33-34:4 36-37:5 40-41:14 41-42:15 42-43:16 43-44:17 44-45:18 45-46:19 46-62:14 62-65:7 66-77:8 77-85:7 107-108:5
+ devbox                     ●  « │  Read the port from the environment           VS Code ↗   shop · main   «	1-7:1 28-29:2 31-32:3 33-34:4 36-70:1 81-88:3 89-90:3 93-104:3 107-108:3
+                                 │  ┃ See	33-34:4 36-38:20 38-107:8
+                                 │  ┃  ■■■■■ mine.png	33-34:4 36-38:20 39-40:21 40-41:22 41-42:23 42-43:24 43-44:25 54-107:8
+                                 │  ┃  other.png	33-34:4 36-38:20 49-107:8
+                                 │  ┃ + notes.txt	33-34:4 36-38:20 38-49:7 49-107:8
+                                 │    copy  quote  reuse  fork	33-34:4 38-42:4 44-49:4 51-56:4 58-62:4
+                                 │  ┃  ■■■■■ other.png	33-34:4 36-38:20 39-40:21 40-41:22 41-42:23 42-43:24 43-44:25 55-107:8
+                                 │  ┃  ■■■■■ mine.png	33-34:4 36-38:20 38-39:14 39-40:26 40-41:16 41-42:17 42-43:18 43-44:19 44-54:14 54-107:8
+ Usage                     alt+s │  Opening the image.	27-32:3 33-34:4
+                                 │  ┃ See	33-34:4 36-38:27
+                                 │  ┃  other.png	33-34:4 36-38:27
+shapes 58
+["columns","rows","config","truecolor","now","told"]
+["servers","last","model","sidebar","sidebarColumns","aside","asideColumns","fold","popup","tips","mouseNotice","autoUpdate","editor","open","usage"]
+["id","name","base","token","expiresAt","ssh","route"]
+["type","config"]
+["providers","settings"]
+["instanceId","displayName","enabled","installed","slashCommands","skills","models"]
+["name","description"]
+["name","description","enabled"]
+["slug","name","isDefault","capabilities"]
+["optionDescriptors"]
+["id","label","type","options"]
+["id","label"]
+["id","label","isDefault"]
+["slug","name","capabilities"]
+[]
+["defaultRuntimeMode"]
+["kind","snapshot"]
+["projects","threads"]
+["id","title","workspaceRoot","archivedAt"]
+["id","projectId","title","status","branch","worktreePath","modelSelection","runtimeMode","interactionMode","lineage","pendingRuntimeRequest","createdAt","latestUserMessageAt","latestRunCompletedAt","lastVisitedAt","archivedAt","deletedAt","settledOverride","snoozedUntil","pinnedAt"]
+["instanceId","model"]
+["relationshipToParent"]
+["op","said","input","drew","rows","calls","out","cursor"]
+["type","commandId","threadId","visitedAt"]
+["op","said","input","drew","rows"]
+["op","said","input","drew","rows","replies"]
+["at","value"]
+["kind","clip"]
+["files","text","problem"]
+["name","mime","image","bytes"]
+["kind"]
+["kind","numbers"]
+["op","said","input","drew","rows","out"]
+["op","said","input","drew","rows","calls","out"]
+["type","name","mimeType","sizeBytes"]
+["op","said","input","drew","calls","replies"]
+["type","commandId","threadId","createdBy","creationSource","messageId","text","attachments","titleSeed","dispatchMode","deliveryIntent"]
+["type","name","mimeType","sizeBytes","id"]
+["type"]
+["attachmentId","relativeUrl"]
+["kind","path","name"]
+["op","said","input"]
+["kind","snapshotSequence","historyCursor","hasMoreHistory","projection"]
+["thread","runs","runtimeRequests","messages","visibleTurnItems","checkpoints","providerThreads"]
+["id","status","startedAt","completedAt"]
+["position","visibility","item"]
+["id","type","ordinal","runId","status","title","startedAt","completedAt","text","createdBy","attachments"]
+["type","id","name"]
+["resource"]
+["_tag","attachmentId"]
+["relativeUrl"]
+["kind","image"]
+["op","said","input","drew","rows","out","replies"]
+["op","said","input","drew","unseen","calls","out","cursor"]
+["op","said","input","rows"]
+["op","said","input","replies"]
+["op","said","input","drew","replies"]
+["op","said","input","drew"]
+values 25
+[2,[0,[3,"env-1","devbox","http://127.0.0.1:3773","secret",1797126400000,"",""]],"env-1",null,true,34,true,38,true,true,true,true,true,"",[0],""]
+[21,"claude","opus"]
+[22,null]
+"2026-12-01T07:00:00.000Z"
+"2026-12-01T08:40:00.000Z"
+"2026-12-01T08:50:00.000Z"
+"2026-12-01T11:59:00.000Z"
+[0,[4,"snapshot",[5,[0,[6,"claude","Claude",true,true,[0,[7,"review","Review the changes"]],[0,[8,"tidy","Tidy up",true]],[0,[9,"opus","Claude Opus 5.6",true,[10,[0,[11,"effort","Reasoning","select",[0,[12,"low","Low"],[13,"high","High",true]]]]]],[14,"haiku","Claude Haiku 5.5",[15]]]]],[16,"full-access"]]],[17,"snapshot",[18,[0,[19,"p1","shop","/home/dev/shop",null]],[0,[20,"t1","p1","Read the port","completed","main",null,[-1,1],"full-access","default",[-1,2],null,[-1,3],[-1,4],[-1,5],[-1,6],null,null,null,null,null]]]]]
+[0,0,5,0,5,1,1,6,1,1,7,1,1,8,1,1,9,1,1,10,1,1,11,1,1,12,1,1,13,1,5,14,1,1,15,1,1,16,1,1,17,1,1,18,1,1,19,1,1,20,1,1,21,1,1,22,1,1,23,1,1,24,1,1,25,1,1,26,1,1,27,1,1,28,4,6]
+"orchestration.dispatchCommand"
+[0,[0,[-1,9],[24,"thread.visit","<<u1>>","t1","2026-12-01T12:00:00.000Z"]]]
+[0,[0,"terminal","\u001b]0;t3tui\u0007"],[0,"terminal","\u001b]0;Read the port · t3tui\u0007"]]
+"iVBORw0KGgoAAAANSUhEUgAAASwAAAAoCAIAAAAAAAAAAAABfklEQVR4nO3YLW6CURCFYf5Ug0AgcPgmJF1CHQtAfQpfQVLXVHUDXUbTFXQfNQ0CdgCCYAhVrGHMOTOX98lZwLh78/ams3m5nV7fyu3r96Xc3r8v5fZfUH86m/eq2Xed+4Swn/XZfULY3/bTfULYx2roPiFs4D4AuHfDh/HEfUPYZrFwnxC2e7q6Twg7HJfuE8KeH+u9KyP3AcDds1cWwkza2SsLYSYvwowGYUaj3gcaaAxhRoQwo0GYARBnryyEmbSzVxbCTF6EGQ3CjEa9DzTQGMKMCGFGgzADIM5eWQgzaWevLISZvAgzGoQZjXofaKAxhBkRwowGYQZAnL2yEGbSzl5ZCDN5EWY0CDMa9T7QQGMIMyKEGQ3CDIA4e2UhzKSdvbIQZvIizGgQZjTqfaCBxhBmRAgzGoQZAHH2ykKYSTt7ZSHM5EWY0SDMaNT7QAONIcyIEGY0CDMA4uyVhTCTdvbKQpjJizCjQZjRqPeBBhpDmBEhzGgQZgCE3QC3Y1WAAAAAAAAAAABJRU5EAAAAAA=="
+[32,"swatches",[0,1316895,16448250,15757688,8038391,10866794]]
+[0,[0,"terminal","\u001b]22;pointer\u001b\\"]]
+"attachments.createUploadUrl"
+[40,"a-1","/up"]
+"Read the port from the environment"
+"2026-12-01T11:55:00.070Z"
+[48,"image","a-2","other.png"]
+[0,[0,"assets.createUrl",[49,[50,"attachment","a-2"]]]]
+[0,[0,"terminal","\u001b]0;Read the port from the environment · t3tui\u0007"]]
+[51,"/api/assets/x/other.png"]
+[52,"fetch",[-1,12]]
+"2026-12-01T11:55:00.000Z"
+trace 15 swatch-04 an image has its colors before its name, in the composer and once it is sent
+14 [1,110,32,[-1,0],true,1796126400000,[-1,7]]
+[23,"start","start",null,true,[-1,8],[-1,10],[-1,11],[0,40,29]]
+[25,"keys","input \"\\u001b]11;rgb:16/17/1b\\u001b\\\\\"",[0,[0,"background",22,23,27]],true,[0,3,2,10]]
+[25,"keys","press ctrl+v",[0,[0,"char","v",4,1]],true,[0,27,1,6,28,1,12]]
+[26,"tick","tick 50",50,true,[0,28,1,13],[0,[27,0,[15]],[28,"clip",[29,[0,[30,"image.png","image/png",true,[-1,12]],[30,"notes.txt","text/plain",false,"aGk="]],"",""]],[31,"time"],[-1,13]]]
+[33,"keys","input \"\\u001b[<35;64;29M\"",[0,[0,"mouse","move","none",63,28,0]],true,[0,28,1,14],[-1,14]]
+[25,"keys","input \"\\u001b[<35;48;29M\"",[0,[0,"mouse","move","none",47,28,0]],true,[0,28,1,15]]
+[34,"keys","press enter",[0,[0,"enter","",0,1]],true,[0,27,1,1,28,1,6],[0,[0,[-1,15],[35,"image","image.png","image/png",439]]],[0,[0,"terminal","\u001b]22;default\u001b\\"]]]
+[36,"tick","tick 20",20,true,[0,[0,[-1,15],[35,"file","notes.txt","text/plain",2]],[0,[-1,9],[37,"message.dispatch","<<u2>>","t1","user","web","<<u3>>","",[0,[38,"image","image.png","image/png",439,"a-1"],[38,"file","notes.txt","text/plain",2,"a-1"]],"image.png",[39,"start_immediately"],"auto"]]],[0,[27,1,[-1,16]],[41,"store","/up","image.png"],[27,2,[-1,16]],[41,"store","/up","notes.txt"],[27,3,[15]],[31,"time"]]]
+[42,"nothing","session.images = {\"type\":\"Buffer\",\"data\":[137,80,78,71,13,10,26,10,0,0,0,1...",null]
+[34,"stream","stream",[0,[43,"snapshot",1,null,false,[44,[20,"t1","p1",[-1,17],"completed","main",null,[-1,1],"full-access","default",[-1,2],null,"2026-12-01T07:00:00.070Z","2026-12-01T08:40:00.070Z","2026-12-01T08:50:00.070Z","2026-12-01T11:59:00.070Z",null,null,null,null,null],[0,[45,"r1","completed","2026-12-01T11:54:00.070Z",[-1,18]]],[0],[0],[0,[46,0,"local",[47,"item-1","user_message",1,"r1","completed",null,[-1,18],[-1,18],"See","user",[0,[48,"image","a-1","mine.png"],[-1,19],[48,"file","a-3","notes.txt"]]]]],[0],[0]]]],true,[0,0,1,16,13,1,1,22,5,17],[-1,20],[-1,21]]
+[26,"tick","tick 50",50,true,[0,24,1,22],[0,[27,4,[-1,22]],[-1,23],[31,"time"],[-1,13]]]
+[34,"keys","click 45 23",[0,[0,"mouse","press","left",45,23,0],[0,"mouse","release","left",45,23,0]],true,[0,23,1,23,31,1,24],[0,[0,"assets.createUrl",[49,[50,"attachment","a-1"]]]],[-1,14]]
+[53,"tick","tick 20",20,true,[0,31,1,9],[0,[0,"opened","/tmp/t3tui-shelf0/6f10eafa-mine.png"]],[0,[27,5,[-1,22]],[-1,23],[31,"time"]]]
+[42,"end","end",null]
+trace 8 swatch-05 an image that cannot be fetched keeps its plain name, and is not asked for again
+7 [1,110,32,[-1,0],false,1796126400000,[-1,7]]
+[54,"start","start",null,true,true,[-1,10],[-1,11],[0,40,29]]
+[55,"nothing","session.images = null",null,[-1,8]]
+[34,"stream","stream",[0,[43,"snapshot",1,null,false,[44,[20,"t1","p1",[-1,17],"completed","main",null,[-1,1],"full-access","default",[-1,2],null,[-1,3],[-1,4],[-1,5],[-1,6],null,null,null,null,null],[0,[45,"r1","completed","2026-12-01T11:54:00.000Z",[-1,24]]],[0],[0],[0,[46,0,"local",[47,"item-2","user_message",2,"r1","completed",null,[-1,24],[-1,24],"See","user",[0,[-1,19]]]]],[0],[0]]]],true,[0,0,1,16,13,1,1,24,2,25,26,1,21],[-1,20],[-1,21]]
+[56,"tick","tick 5",5,[0,[27,0,[15]],[27,1,[-1,22]],[52,"fetch",null],[31,"time"]]]
+[57,"tick","tick 5",5,true,[0,[31,"time"]]]
+[57,"tick","tick 5",5,true,[0,[31,"time"]]]
+[58,"end","end",null,true]

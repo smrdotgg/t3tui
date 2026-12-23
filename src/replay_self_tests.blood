@@ -1,0 +1,115 @@
+/// The replay itself, without an app: that a trace is read as it was packed, that what differs is
+/// found, and that it is said in a way that helps.
+namespace replay_self_tests
+
+/// Two rows, two styles, and a trace with one app of two steps, packed by hand.
+const TINY: str = r#"styles 3
+-1,-1,0,
+5,-1,3,
+-1,17,0,https://t3.gg/a,b
+rows 3
+ Hello world	1-6:1
+
+ Hello there	1-6:1 7-12:2
+shapes 3
+["columns","rows"]
+["op","rows"]
+["type","id"]
+values 1
+[3,"visit","<<u1>>"]
+trace 3 tiny-01 says hello
+2 [1,14,2]
+[2,"start",[0,0,2,0]]
+[2,"keys",[0,0,1,2,[-1,0],[-2,"ab",3]]]
+"#
+
+priv fn tiny() -> replay.Packed { replay.Packed.read("$TINY") }
+
+/// The screen that the second step of the tiny trace is, drawn by hand.
+priv fn drawn() -> frame.Frame {
+    let f = frame.Frame.new(14, 2)
+    let accent = f.styles.id(ink.Style { fg: 5, traits: ink.BOLD | ink.DIM })
+    let linked = f.styles.id(ink.Style { bg: 17, link: "https://t3.gg/a,b" })
+    let _ = f.text(1, 0, "Hello", accent)
+    let _ = f.text(7, 0, "there", linked)
+    f
+}
+
+priv fn screen_at(p: replay.Packed, steps: u64) -> Vec<replay.Line> {
+    let .Some(trace) = p.trace("tiny-01") else { return [] }
+    let screen: Vec<replay.Line> = []
+    for i in 0..steps { p.put(mut screen, js.get(p.step(trace.parts[0], i), "rows")) }
+    screen
+}
+
+test "a packed trace is read as it was" {
+    let p = tiny()
+    let .Some(trace) = p.trace("tiny-01") else { fail std.NotFound {} }
+    assert trace.title == "says hello"
+    assert trace.parts.len() == 1
+    assert trace.parts[0].steps == 2
+    assert trace.parts[0].setup.encode() == "{\"columns\":14,\"rows\":2}"
+    assert p.step(trace.parts[0], 1).encode() == "{\"op\":\"keys\",\"rows\":[0,1,2,{\"type\":\"visit\",\"id\":\"<<u1>>\"},\"ababab\"]}"
+    assert p.trace("tiny-02").is_none()
+    let first = screen_at(p, 1)
+    assert first.len() == 2
+    assert first[0].text == " Hello world"
+    assert first[1].text == ""
+    assert screen_at(p, 2)[0].parts.len() == 2
+}
+
+test "a screen that is as recorded has no differences" {
+    let p = tiny()
+    let f = drawn()
+    let screen = screen_at(p, 2)
+    let known: Vec<i64> = []
+    for i in 0..screen.len() {
+        let got = p.drawn(f, i.to_i64(), mut known)
+        assert p.row_differs(i.to_i64(), screen[i], got).is_empty()
+    }
+}
+
+test "another text is shown below the one expected, with a mark" {
+    let p = tiny()
+    let f = drawn()
+    let known: Vec<i64> = []
+    let got = p.drawn(f, 0, mut known)
+    let said = std.text.join(p.row_differs(0, screen_at(p, 1)[0], got), "\n")
+    assert said == "row 0, column 7: another text\n  expected | Hello world|\n  actual   | Hello there|\n                   ^\nrow 0, column 7 (“world”): another style\n  expected plain\n  actual   on 17, a link to https://t3.gg/a,b"
+}
+
+test "another style is said in words" {
+    let p = tiny()
+    let f = drawn()
+    let plain = f.styles.id(ink.Style { fg: ink.rgb(1, 2, 3) })
+    let _ = f.text(1, 0, "He", plain)
+    let known: Vec<i64> = []
+    let got = p.drawn(f, 0, mut known)
+    let said = std.text.join(p.row_differs(0, screen_at(p, 2)[0], got), "\n")
+    assert said == "row 0, column 1 (“Hello there”): another style\n  both     | Hello there|\n             ^\n  expected color 5, bold, dim\n  actual   color rgb 1 2 3"
+}
+
+test "an id made anew stands for the one recorded, wherever it is again" {
+    let ids = replay.Ids.new()
+    let id = "0a1b2c3d-1111-4222-8333-444455556666"
+    let other = "ffffffff-1111-4222-8333-444455556666"
+    let want = js.parse("{\"id\":\"<<u1>>\",\"at\":[\"/x/<<u1>>.png\",1]}")
+    assert ids.fits(want, js.parse("{\"at\":[\"/x/$other.png\",1.0],\"id\":\"$other\"}"))
+    assert ids.differs(want, js.parse("{\"at\":[\"/x/$id.png\",1],\"id\":\"$id\"}")) == ""
+    assert !ids.fits(js.s("<<u1>>"), js.s(other))
+    assert ids.text("/a/<<u1>>") == "/a/$id"
+    assert ids.real(js.parse("[\"<<u1>>\",\"<<u2>>\"]")).encode() == "[\"$id\",\"00000000-0000-4000-8000-000000000002\"]"
+    assert ids.differs(js.s("<<u3>>"), js.s("no id")) == "expected \"<<u3>>\", actual \"no id\""
+}
+
+test "values that differ say where" {
+    let ids = replay.Ids.new()
+    let want = js.parse("{\"a\":{\"b\":[1,2]},\"c\":null}")
+    assert ids.differs(want, js.parse("{\"c\":null,\"a\":{\"b\":[1,2]}}")) == ""
+    assert ids.differs(want, js.parse("{\"c\":null,\"a\":{\"b\":[1,3]}}")) == ".a.b[1]: expected 2, actual 3"
+    assert ids.differs(want, js.parse("{\"c\":null,\"a\":{\"b\":[1]}}")) == ".a.b: expected 2 items, actual 1: [1]"
+    assert ids.differs(want, js.parse("{\"a\":{\"b\":[1,2]}}")) == ".c is missing, expected null"
+    assert ids.differs(want, js.parse("{\"c\":null,\"a\":{\"b\":[1,2]},\"d\":true}")) == ".d is not expected, actual true"
+    assert ids.differs(want, js.parse("{\"c\":false,\"a\":{\"b\":[1,2]}}")) == ".c: expected null, actual false"
+    assert replay.lean(js.parse("[{\"a\":null,\"b\":false,\"c\":\"\",\"d\":0}]")).encode() == "[{\"d\":0}]"
+}
