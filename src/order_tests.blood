@@ -1,0 +1,47 @@
+namespace order_tests
+
+test "places sort by time, and leave room between any two" {
+    // As T3 Code's own function gives it.
+    let place = order.place_at(1_790_000_000_000)
+    assert place.len() == 12 && place.starts_with("0") && place.ends_with("n")
+    assert order.place_at(0) == "0zzzzzzzzzzn"
+    assert order.place_at(2000) < order.place_at(1000)
+    let above = order.place_at(2000)
+    let below = order.place_at(1999)
+    for _ in 0..200 {
+        let between = order.place_between(above, below)
+        assert between > above && between < below
+        above = between
+    }
+    let first: str = "n"
+    for _ in 0..200 {
+        let next = order.place_between("", first)
+        assert next != "" && next < first
+        first = next
+    }
+    assert order.place_between(order.place_at(5), "") > order.place_at(5)
+    assert order.place_between("zz", "") > "zz"
+    assert order.place_between("b", "b") == ""
+    assert order.place_between("c", "b") == ""
+    assert order.place_between("", "ba") == ""
+    let counts: Vec<i64> = [1, 3, 400]
+    for count in counts {
+        let places = order.spread(count)
+        assert places.len().to_i64() == count
+        for i in 1..places.len() { assert places[i - 1] < places[i] }
+    }
+}
+
+priv fn row(id: str, place: str) -> order.Placed { order.Placed { id: id.clone(), place: place.clone() } }
+
+test "a move saves one place, or everybody's where there is no room" {
+    let one = order.rearranged([row("a", "b"), row("x", "z"), row("c", "h")], "x", "")
+    assert one.len() == 1 && one[0].id == "x" && one[0].place == "e"
+    let all = order.rearranged([row("a", ""), row("x", "z"), row("c", "")], "x", "")
+    assert all.len() == 3
+    assert all[0].id == "a" && all[1].id == "x" && all[2].id == "c"
+    assert all[0].place < all[1].place && all[1].place < all[2].place
+    assert order.rearranged([], "x", "").len() == 0
+    let top = order.rearranged([row("x", ""), row("c", "n")], "x", "g")
+    assert top.len() == 1 && top[0].place > "g" && top[0].place < "n"
+}

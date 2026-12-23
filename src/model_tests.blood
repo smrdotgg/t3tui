@@ -1,0 +1,228 @@
+/// One thread's timeline, which is `store.ThreadModel`.
+namespace model_tests
+
+const NOW: i64 = 1_798_000_000_000
+
+/// JSON with single quotes.
+priv fn j(source: str) -> std.json.Value { js.parse(source.replace("'", "\"")) }
+
+priv fn at(minutes: i64) -> str { when.iso(NOW - minutes * 60_000) }
+
+/// A row of the timeline.
+priv fn item(kind: str, id: str, ordinal: i64, more: str) -> str {
+    let comma: str = if more == "" { "" } else { "," }
+    "{'id':'$id','type':'$kind','ordinal':$ordinal,'status':'completed'$comma$more}"
+}
+
+/// A thread with these rows, and more of what the server says of it.
+priv fn open(items: Vec<str>, more: str) -> store.ThreadModel {
+    let rows: Vec<str> = []
+    for each in items { rows.push("{'visibility':'local','item':$each}") }
+    let m = store.ThreadModel.new("t1", 0)
+    let comma: str = if more == "" { "" } else { "," }
+    let ok = m.apply(j("{'kind':'snapshot','historyCursor':'c1','hasMoreHistory':false,'projection':{'visibleTurnItems':[${std.text.join(rows, ",")}]$comma$more}}"))
+    assert ok
+    m
+}
+
+priv fn event(mut m: store.ThreadModel, kind: str, payload: str) {
+    let ok = m.apply(j("{'kind':'event','event':{'type':'$kind','payload':$payload}}"))
+    assert ok
+}
+
+priv fn order_of(m: store.ThreadModel) -> str {
+    let out: Vec<str> = []
+    for each in m.items { out.push(each.id.clone()) }
+    std.text.join(out, " ")
+}
+
+test "applies streamed text, and asks again when a piece is missing" {
+    let m = open([item("assistant_message", "a", 1, "'text':'Hel','streaming':true,'status':'running'")], "")
+    let rev = m.items[0].rev
+    let delta = "{'kind':'text-delta','target':'message','id':'m','mirrorItemId':'a','offset':3,'chunk':'lo 👋','done':false}"
+    assert m.apply(j(delta))
+    assert store.text(m.items[0].raw, "text") == "Hello 👋"
+    assert m.items[0].rev > rev && m.items[0].rev == m.revision
+    assert !m.apply(j(delta))
+    // The server counts as JavaScript does: the hand is two.
+    assert !m.apply(j("{'kind':'text-delta','target':'turn-item','id':'a','offset':7,'chunk':'!'}"))
+    assert m.apply(j("{'kind':'text-delta','target':'turn-item','id':'a','offset':8,'chunk':'!','done':true,'updatedAt':'${at(0)}'}"))
+    assert store.text(m.items[0].raw, "text") == "Hello 👋!"
+    assert m.items[0].status == "completed" && js.str(m.items[0].raw, "completedAt") == at(0)
+    assert !js.bool(m.items[0].raw, "streaming")
+    assert !m.apply(j("{'kind':'text-delta','target':'message','mirrorItemId':'other','offset':0,'chunk':'x'}"))
+    assert m.apply(j("{'kind':'text-delta','target':'message','id':'m','offset':0,'chunk':'x'}"))
+    // A plan's text has another name, and begins with nothing.
+    event(mut m, "turn-item.updated", item("proposed_plan", "p", 2, ""))
+    assert m.apply(j("{'kind':'text-delta','target':'turn-item','id':'p','offset':0,'chunk':'# Plan'}"))
+    assert store.text(m.items[1].raw, "markdown") == "# Plan"
+    // An item that is sent whole is counted again.
+    event(mut m, "turn-item.updated", item("assistant_message", "a", 1, "'text':'Hi'"))
+    assert m.apply(j("{'kind':'text-delta','target':'turn-item','id':'a','offset':2,'chunk':'!'}"))
+}
+
+test "a long answer is put together without copying it for each piece" {
+    let m = open([item("assistant_message", "a", 1, "'text':''")], "")
+    let spent: u64 = 0
+    for i in 0..20_000 {
+        let piece = js.object([("kind", js.s("text-delta")), ("target", js.s("turn-item")), ("id", js.s("a")), ("offset", js.n(i.to_i64() * 5)), ("chunk", js.s("word "))])
+        let before = std.perf.heap_bytes()
+        assert m.apply(piece)
+        spent += std.perf.heap_bytes() - before
+    }
+    assert store.text(m.items[0].raw, "text").len() == 100_000
+    // One copy for each piece would be a thousand million bytes.
+    assert spent < 1_000_000
+}
+
+test "puts events in order, and hides queued and rolled back rows" {
+    let m = open([item("assistant_message", "one", 1, "")], "")
+    event(mut m, "turn-item.updated", item("assistant_message", "three", 3, ""))
+    event(mut m, "turn-item.updated", item("assistant_message", "two", 2, ""))
+    assert order_of(m) == "one two three"
+    event(mut m, "turn-item.updated", item("assistant_message", "one", 4, ""))
+    assert order_of(m) == "two three one"
+    event(mut m, "run.updated", "{'id':'r2','status':'rolled_back'}")
+    event(mut m, "turn-item.updated", item("assistant_message", "two", 2, "'runId':'r2'"))
+    assert !m.shows(m.items[0]) && m.shows(m.items[1])
+    event(mut m, "run.updated", "{'id':'r3','status':'queued'}")
+    event(mut m, "turn-item.updated", item("user_message", "q", 5, "'runId':'r3','inputIntent':'queued_turn'"))
+    assert !m.shows(m.items[3])
+    event(mut m, "run.updated", "{'id':'r3','status':'running'}")
+    assert m.shows(m.items[3])
+    assert store.text(m.active_run() ?? js.empty(), "id") == "r3"
+}
+
+test "older rows go before the ones here, once each" {
+    let m = open([item("assistant_message", "c", 3, "")], "")
+    m.has_more = true
+    // A row above the loaded window belongs to history that is not here yet.
+    event(mut m, "turn-item.updated", item("assistant_message", "a", 1, ""))
+    assert order_of(m) == "c"
+    let last = m.items[0].rev
+    let page = j("[{'visibility':'inherited','item':${item("assistant_message", "a", 1, "")}},{'visibility':'local','item':${item("assistant_message", "b", 2, "")}},{'visibility':'local','item':${item("assistant_message", "c", 3, "")}},{'visibility':'local'}]")
+    m.prepend(js.list(js.object([("rows", page)]), "rows"))
+    assert order_of(m) == "a b c"
+    assert !m.items[0].local && m.items[1].local
+    assert m.items[2].rev == last && m.items[0].rev > last
+}
+
+test "a thread that is opened again goes on with its numbers" {
+    let first = open([item("assistant_message", "a", 1, "")], "")
+    let again = store.ThreadModel.new("t1", first.revision)
+    let _ = again.apply(j("{'kind':'snapshot','projection':{'visibleTurnItems':[{'item':${item("assistant_message", "a", 1, "")}}]}}"))
+    assert again.items[0].rev > first.items[0].rev
+}
+
+test "a message an agent shows on purpose is not one of its steps" {
+    let m = open([item("dynamic_tool", "a", 1, "'toolName':'send_to_user','input':{'message':'Look'}"), item("dynamic_tool", "b", 2, "'toolName':null,'input':[1]")], "")
+    assert m.items[0].kind == "sent_message" && store.text(m.items[0].raw, "text") == "Look"
+    assert m.items[1].kind == "dynamic_tool"
+}
+
+test "keeps what the server says of the thread itself" {
+    let m = open([], "'thread':{'id':'t1','title':'One','branch':'main'},'checkpoints':[{'appRunOrdinal':2}],'providerThreads':[{'id':'pt','contextUsage':{'usedTokens':5}}]")
+    assert m.loaded && !m.has_more && m.turns == 2 && js.int(m.context, "usedTokens") == 5
+    event(mut m, "thread.updated", "{'id':'t1','title':'Two'}")
+    event(mut m, "thread.updated", "{'id':'t2','title':'Three'}")
+    event(mut m, "checkpoint.captured", "{'appRunOrdinal':4}")
+    event(mut m, "provider-thread.updated", "{'id':'pt','contextUsage':{'usedTokens':0}}")
+    assert js.str(m.raw, "title") == "Two" && js.str(m.raw, "branch") == "main"
+    assert m.turns == 4 && js.int(m.context, "usedTokens") == 5
+}
+
+test "messages wait in the order of their places" {
+    let m = open([], "'messages':[{'id':'m1','role':'user','text':'first'},{'id':'m2','role':'assistant','text':'no'}],'runs':[{'id':'r1','status':'running','ordinal':1},{'id':'r3','status':'queued','ordinal':3,'queuePosition':2,'userMessageId':'m1'}]")
+    event(mut m, "message.updated", "{'id':'m3','role':'user','text':'later'}")
+    event(mut m, "run.created", "{'id':'r2','status':'queued','ordinal':1,'userMessageId':'m3'}")
+    let all = m.queued()
+    assert all.len() == 2
+    assert all[0].run_id == "r2" && all[0].text == "later"
+    assert all[1].run_id == "r3" && all[1].text == "first"
+}
+
+test "finds the oldest request that waits, and its row" {
+    let m = open([item("approval_request", "a", 1, "'requestId':'q1'"), item("user_input_request", "b", 2, "'requestId':'q2'")], "'runtimeRequests':[{'id':'q0','status':'pending'},{'id':'q1','status':'resolved'},{'id':'q2','status':'pending'}]")
+    if m.pending_request() is .Some(found) { assert found.0 == "q2" && found.1 == 1 } else { assert false }
+    event(mut m, "runtime-request.updated", "{'id':'q2','status':'resolved'}")
+    assert m.pending_request().is_none()
+}
+
+test "recalls what a person asked" {
+    let m = open([item("user_message", "a", 1, "'createdBy':'user','text':'One'"), item("user_message", "b", 2, "'createdBy':'agent','text':'Two'"), item("user_message", "c", 3, "'createdBy':'user','text':''")], "")
+    assert std.text.join(m.prompts(), "|") == "One"
+}
+
+test "lists the agents that run and those that ran" {
+    let m = open([], "'subagents':[{'id':'a','title':'','prompt':' Find it\\nnow','status':'completed','completedAt':'${at(5)}'},{'id':'b','title':'B','status':'failed','completedAt':'${at(2)}'},{'id':'c','title':'C','status':'running','startedAt':'${at(3)}','origin':'app_owned'},{'id':'d','status':'idle','parked':true,'startedAt':'${at(9)}'}]")
+    let names: Vec<str> = []
+    for each in m.agents() { names.push("${each.title}:${each.status}") }
+    assert std.text.join(names, " ") == "Agent:waiting C:running B:failed Find it:completed"
+    assert m.agents()[1].own && !m.agents()[2].own
+    if m.subagent("a") is .Some(raw) { assert js.str(raw, "prompt") == " Find it\nnow" } else { assert false }
+}
+
+test "shows the agent's newest list of things to do" {
+    let m = open([], "'runs':[{'id':'r1','status':'completed','ordinal':1},{'id':'r2','status':'running','ordinal':2}],'plans':[{'id':'p2','kind':'todo_list','status':'active','runId':'r2','steps':[{'text':'one','status':'completed'},{'text':'two','status':'running'}]},{'id':'p1','kind':'todo_list','status':'active','runId':'r1','steps':[]},{'id':'p3','kind':'todo_list','status':'superseded','runId':'r2','steps':[]}]")
+    assert m.steps().len() == 2 && m.steps()[1].status == "running"
+    event(mut m, "run.updated", "{'id':'r2','status':'completed','ordinal':2}")
+    assert m.steps()[1].status == "pending"
+    assert open([], "").steps().len() == 0
+}
+
+// Background work
+
+/// A list of background work in a line each: its mark, what it is, its command, and since when.
+priv fn said(m: store.ThreadModel, row: std.json.Value) -> str {
+    let out: Vec<str> = []
+    for each in m.background(row) {
+        let mark: str = if each.needs_person { "!" } else if each.awaited { "~" } else { "-" }
+        let since: str = if each.started_at == 0 { "" } else { " ${format.ago(each.started_at, NOW)}" }
+        let command: str = if each.command == each.label { "" } else { " [${each.command}]" }
+        out.push("$mark ${each.label}$command$since")
+    }
+    std.text.join(out, "|")
+}
+
+const DEPLOY: str = "{'taskId':'b1','kind':'command','description':'Deploy to staging','command':'npm run deploy','itemId':'i1','sourceThreadId':'t1','awaited':true}"
+const DEV: str = "{'taskId':'b2','kind':'command','command':'npm run dev','nativeItemId':'tool-2'}"
+
+priv fn command(id: str, ordinal: i64, input: str, more: str) -> str { item("command_execution", id, ordinal, "'input':'$input','runId':'r1',$more") }
+
+test "lists what the agent waits for, what needs a person, and what was left running" {
+    let m = open([command("i1", 1, "npm run deploy", "'startedAt':'${at(4)}'"), command("i2", 2, "npm run dev", "'nativeItemRef':{'nativeId':'tool-2'},'startedAt':'${at(12)}'")], "")
+    assert said(m, .Null) == ""
+    let login = "{'taskId':'b3','kind':'command','description':'Sign in to the registry','awaited':true,'needsUserAction':true}"
+    let row = j("{'pendingBackgroundTasks':[$DEV,$DEPLOY,$login,{'taskId':'m','kind':'monitor'},{'taskId':'a','kind':'subagent','description':'An agent'}]}")
+    assert said(m, row) == "! Sign in to the registry []|~ Deploy to staging [npm run deploy] 4m|- npm run dev 12m|- Monitor []"
+    let all = m.background(row)
+    assert all[1].item_id == "i1" && all[2].item_id == "i2" && all[3].item_id == "" && all[1].thread_id == "t1"
+}
+
+test "keeps them during a turn, when the server's list of threads has none" {
+    let foreground = command("i5", 5, "npm test", "'runId':'r2','status':'running','nativeItemRef':{'nativeId':'n5'}")
+    let left = command("i6", 3, "tail -f log", "'status':'running','nativeItemRef':{'nativeId':'n6'},'startedAt':'${at(7)}'")
+    let undone = command("i7", 4, "sleep 9", "'runId':'r0','status':'running'")
+    let first = command("i1", 1, "npm run deploy", "'startedAt':'${at(4)}'")
+    let more = "'runs':[{'id':'r0','status':'rolled_back'},{'id':'r1','status':'completed'},{'id':'r2','status':'running'}],'thread':{'id':'t1','activeProviderThreadId':'pt'},'providerThreads':[{'id':'pt','pendingBackgroundTasks':[$DEPLOY,{'taskId':'n5','kind':'command','description':'The step of the moment'}]},{'id':'old','pendingBackgroundTasks':[$DEV]}]"
+    let m = open([first, left, undone, foreground], more)
+    let row = j("{'pendingBackgroundTasks':[]}")
+    assert said(m, row) == "~ Deploy to staging [npm run deploy] 4m|- tail -f log 7m"
+    event(mut m, "provider-thread.updated", "{'id':'pt','pendingBackgroundTasks':[$DEPLOY,$DEV]}")
+    assert said(m, row) == "~ Deploy to staging [npm run deploy] 4m|- npm run dev|- tail -f log 7m"
+    event(mut m, "provider-thread.updated", "{'id':'pt','pendingBackgroundTasks':[]}")
+    assert said(m, row) == "- tail -f log 7m"
+}
+
+test "a watched pull request has its page" {
+    let link = "{'host':'github.com','repository':'Dev/Shop','number':12,'url':'https://github.com/dev/shop/pull/12','source':'agent','watch':{'checksPending':true},'snapshot':{'state':'open'}}"
+    let more = "'thread':{'id':'t1','pullRequests':[$link]},'runs':[{'id':'r2','status':'running'}]"
+    let m = open([], more)
+    let all = m.background(.Null)
+    assert all.len() == 1
+    assert all[0].label == "Watching pull request #12" && all[0].awaited
+    assert all[0].url == "https://github.com/dev/shop/pull/12"
+    event(mut m, "run.updated", "{'id':'r2','status':'completed'}")
+    let listed = m.background(j("{'pendingBackgroundTasks':[{'taskId':'pull-request-watch:github.com/dev/shop#12','kind':'monitor'}]}"))
+    assert listed[0].url == "https://github.com/dev/shop/pull/12" && listed[0].label == "Monitor"
+}

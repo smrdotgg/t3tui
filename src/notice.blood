@@ -1,0 +1,113 @@
+/// Says when a thread needs a person, once for each thing it has to say.
+///
+/// It keeps no clock: `noticed` takes each change of a thread and says whether to ring at once, and
+/// what has to wait a moment is given by `due`, which is asked again at `next_at`.
+namespace notice
+
+/// A run can end just before the next one starts, or before the work it left behind is listed.
+const SETTLE_MS: i64 = 1_000
+/// A background task that ends wakes the agent, which often goes straight on.
+const WAKE_MS: i64 = 5_000
+
+/// What a thread has to tell a person, as a key that is new each time, or "".
+priv fn news(row: store.ThreadRow) -> str {
+    if row.asks() is .Some(asked) { return if asked.kind is .Approval { "approval:${asked.key}" } else { "input:${asked.key}" } }
+    match row.attention() {
+        .Failed => "failed:${store.text(row.raw, "latestRunCompletedAt")}"
+        .Done => "done:${store.text(row.raw, "latestRunCompletedAt")}"
+        _ => ""
+    }
+}
+
+priv fn is_silent(row: store.ThreadRow, now: i64) -> bool {
+    if !row.listed() || row.snoozed_until() > now { return true }
+    if !(row.attention() is .Done | .Failed) { return false }
+    js.bool(row.raw, "latestRunStopRequested") || js.bool(row.raw, "latestRunQuiet")
+}
+
+/// A monitor wakes the agent again and again: only its last word is worth a sound.
+priv fn is_monitored(row: store.ThreadRow) -> bool {
+    if !(row.attention() is .Done) || !js.bool(row.raw, "latestRunBackgroundWake") { return false }
+    if row.raw.get_view("pendingBackgroundTasks") is .Some(tasks) {
+        for i in 0..js.size(tasks) {
+            if tasks.at_view(i) is .Some(task) && store.text(task, "kind") == "monitor" {
+                if !store.text(task, "taskId").starts_with("pull-request-watch:") { return true }
+            }
+        }
+    }
+    false
+}
+
+/// A thread that ended, and rings if it still says the same at `at`.
+struct Waiting {
+    id: str
+    news: str
+    at: i64
+}
+
+pub struct Notices {
+    /// What each thread said last.
+    priv told: Map<str, str> = Map.new()
+    priv waiting: Vec<Waiting> = []
+}
+
+pub fn Notices.new() -> Notices { Notices {} }
+
+/// Takes a thread that changed, or that is only now listed: that one has nothing new to say,
+/// whatever its state. Whether to ring for it now.
+pub fn Notices.noticed(mut n: Notices, row: store.ThreadRow, now: i64) -> bool {
+    let id: view str = row.id()
+    let says = news(row)
+    let said = n.told.get_cloned(id)
+    let .Some(before) = said else {
+        n.told.insert(id.to_owned(), says)
+        return false
+    }
+    n.waiting.retain(|each| each.id != id)
+    if says == "" || says == before || is_monitored(row) { return false }
+    if is_silent(row, now) {
+        n.told.insert(id.to_owned(), says)
+        return false
+    }
+    if !says.starts_with("done") && !says.starts_with("failed") {
+        n.told.insert(id.to_owned(), says)
+        return true
+    }
+    let wait: i64 = if js.bool(row.raw, "latestRunBackgroundWake") { WAKE_MS } else { SETTLE_MS }
+    n.waiting.push(Waiting { id: id.to_owned(), news: says, at: now + wait })
+    false
+}
+
+/// The ids of the threads to ring for, now that their moment has passed.
+pub fn Notices.due(mut n: Notices, shell: store.Shell, now: i64) -> Vec<str> {
+    let out: Vec<str> = []
+    if n.waiting.len() == 0 { return out }
+    let still: Vec<Waiting> = []
+    for each in move std.mem.replace(mut n.waiting, []) {
+        if each.at > now {
+            still.push(each)
+            continue
+        }
+        let at = shell.row_at(each.id)
+        if at < 0 { continue }
+        let row: view store.ThreadRow = shell.threads[at.to_u64()]
+        if news(row) == each.news && !is_silent(row, now) && !is_monitored(row) {
+            n.told.insert(each.id.clone(), each.news.clone())
+            out.push(each.id)
+        }
+    }
+    n.waiting = still
+    out
+}
+
+/// When `due` has something to look at next, or 0.
+pub fn Notices.next_at(n: Notices) -> i64 {
+    let next: i64 = 0
+    for each in n.waiting {
+        if next == 0 || each.at < next { next = each.at }
+    }
+    next
+}
+
+/// Forgets what waits, as when another server is opened.
+pub fn Notices.stop(mut n: Notices) { n.waiting = [] }
