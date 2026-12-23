@@ -8,6 +8,8 @@ pub struct Attached {
     pub bytes: Vec<u8> = []
     /// The colors in an image, once they are read.
     pub swatches: Vec<i64> = []
+    /// Whether its colors were read. There are none where the image has none that can be read.
+    pub painted: bool = false
     /// Tells it from the others, as files can be alike.
     pub id: i64 = 0
 }
