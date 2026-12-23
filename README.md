@@ -79,7 +79,7 @@ Type and press enter. Everything else is in the palette, on `ctrl+k`.
 | `enter` | Send, or steer the agent while it works |
 | `tab` | Queue the message while the agent works |
 | `esc` `esc` | Stop the agent |
-| `ctrl+v` | Paste an image or a file. `alt+v` where the terminal keeps `ctrl+v` |
+| `ctrl+v` | Paste an image or a file, or drop files on the window. `alt+v` where the terminal keeps `ctrl+v` |
 | `shift` and arrows | Select in the message you write. `ctrl+c` copies, `ctrl+x` cuts |
 | `shift+tab` | Plan mode |
 | `ctrl+l` `alt+e` `alt+p` | Model, reasoning, permissions |
@@ -105,6 +105,8 @@ Type and press enter. Everything else is in the palette, on `ctrl+k`.
 **Tool calls.** What the agent does between two messages folds into one line, such as `Ran 6 commands, changed 3 files`. Click it to see each call, and a call to see its output. While the agent works, the line says what it is doing now. To always see every call, turn folding off in the settings.
 
 **Images.** Paste one with `ctrl+v`. Before its name are five boxes in colors taken from the image, as a small preview. Click the name to open the image, and `×` to take it off the message. Images in messages already sent open on a click too. WebP images show without the boxes.
+
+**Files.** Drop files on the window to attach them to your message, one or many, of any kind: images up to 10 MB, and others up to 50 MB. A path you paste does the same when the file is on this computer. To have the path itself in the message, press `ctrl+z` right after. A dropped folder is written as its path.
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="docs/image-light.svg">

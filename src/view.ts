@@ -1540,6 +1540,7 @@ const KEYS: [string, string][] = [
   ["shift+enter", "New line; alt+enter and ctrl+j too"],
   ["@  /  $", "Mention a file, run a command, use a skill"],
   ["ctrl+v", "Paste an image or a file; alt+v where the terminal keeps ctrl+v"],
+  ["drop files", "Attach them; ctrl+z right after writes their paths instead"],
   ["shift+arrows", "Select; a drag or a double click does too"],
   ["ctrl+c ctrl+x", "Copy or cut what is selected; alt+a selects all"],
   ["↑", "Earlier messages, from an empty composer"],

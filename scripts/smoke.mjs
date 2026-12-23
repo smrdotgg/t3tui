@@ -314,6 +314,22 @@ if (pty === null) {
   assert.deepEqual([last.attachments[0].id, last.attachments[0].mimeType, last.attachments[0].sizeBytes], ["pending-1", "image/png", uploads[0].length])
   assert.equal(uploads[0].subarray(1, 4).toString(), "PNG")
   console.log("ok  selects with the mouse, and sends an image from the clipboard")
+
+  // Two files dropped on the window: one that the terminal pastes, and one that it types.
+  const files = ["first (1).csv", "second.txt"].map((name) => join(home, name))
+  files.forEach((file, index) => writeFileSync(file, `file ${index}`))
+  output = ""
+  terminal.write(`\x1b[200~"${files[0]}"\x1b[201~`)
+  await until("attaches a file that was dropped", () => output.includes("first (1).csv") && output.includes("ctrl+z"))
+  terminal.write(`"${files[1]}"`)
+  await until("attaches a file whose path was typed", () => output.includes("second.txt 1 KB"))
+  await type("\r")
+  await until("sends the files", () => sent.some((command) => command.attachments?.length === 2))
+  const dropped = sent.find((command) => command.attachments?.length === 2)
+  assert.equal(dropped.text, "")
+  assert.deepEqual(dropped.attachments.map((file) => [file.type, file.name]), [["file", "first (1).csv"], ["file", "second.txt"]])
+  assert.deepEqual(uploads.slice(1).map(String), ["file 0", "file 1"])
+  console.log("ok  attaches the files dropped on it")
   output = ""
   await type("\x14")
   await until("opens a terminal", () => output.includes("old line"))

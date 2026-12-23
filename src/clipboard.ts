@@ -126,9 +126,15 @@ export function localPath(pasted: string): string {
   } else if (process.platform !== "win32" && !/^[A-Za-z]:\\/.test(path)) {
     path = path.replace(/\\(.)/g, "$1")
   }
+  return resolvePath(path)
+}
+
+/** A path without its quotes, as this system has it: links, the home folder, and the drives of Windows in WSL. */
+function resolvePath(given: string): string {
+  let path = given
   if (path.startsWith("file://")) {
     try {
-      path = decodeURIComponent(path.slice(7))
+      path = decodeURIComponent(path.replace(/^file:\/\/(?:localhost(?=\/))?/, ""))
     } catch {
       return ""
     }
@@ -146,19 +152,93 @@ export function localPath(pasted: string): string {
   return path
 }
 
-/** The images a paste names by their paths, or null when it is text to be written as it is. */
-export function pastedImages(pasted: string): Clip | null {
-  if (pasted.length > 8192) {
+/** Splits a line as a shell would, for the several files of one drop. Null when a quote is left open. */
+function words(line: string): string[] | null {
+  const windows = process.platform === "win32"
+  const out: string[] = []
+  let word = ""
+  let begun = false
+  let quote = ""
+  for (let index = 0; index < line.length; index++) {
+    const char = line.charAt(index)
+    const next = line.charAt(index + 1)
+    // Windows has its backslashes in the path itself, there and in what WSL is given.
+    const escapes = char === "\\" && next !== "" && !windows && !/^[A-Za-z]:/.test(word)
+    if (quote !== "") {
+      if (char === quote) {
+        quote = ""
+      } else if (quote === '"' && escapes && '\\"$`'.includes(next)) {
+        word += next
+        index++
+      } else {
+        word += char
+      }
+    } else if (char === '"' || (char === "'" && !(windows && begun))) {
+      quote = char
+      begun = true
+    } else if (char === " " || char === "\t") {
+      if (begun) {
+        out.push(word)
+      }
+      word = ""
+      begun = false
+    } else {
+      word += escapes ? next : char
+      index += escapes ? 1 : 0
+      begun = true
+    }
+  }
+  if (begun) {
+    out.push(word)
+  }
+  return quote === "" ? out : null
+}
+
+/** What is at a path that a drop could name, or "" when there is nothing. */
+function kindAt(path: string): "" | "file" | "folder" {
+  // A command such as /init is not a path, though WSL has a file there.
+  if (!/^(?:\/[^/]+\/|[A-Za-z]:[\\/]|\\\\)/.test(path)) {
+    return ""
+  }
+  try {
+    const about = statSync(path)
+    return about.isFile() ? "file" : about.isDirectory() ? "folder" : ""
+  } catch {
+    return ""
+  }
+}
+
+/** The most that one paste of paths can be: longer than any drop, and short enough to look through. */
+const MOST_PATHS = 65_536
+
+/**
+ * The files dropped on the terminal, which it pastes as their paths, each in its own way: as they
+ * are, quoted, escaped, or as links, with spaces or line ends between them. Null when it is text to
+ * be written as it is, as the path of a folder is.
+ */
+export function droppedFiles(pasted: string): Clip | null {
+  if (pasted.length > MOST_PATHS) {
     return null
   }
-  const whole = pasted.trim()
-  const pieces = whole.includes("\n") ? whole.split("\n") : (whole.match(/"[^"]+"/g)?.join(" ") === whole ? (whole.match(/"[^"]+"/g) ?? []) : [whole])
-  const clip: Clip = { files: [], text: "", problem: "" }
-  for (const piece of pieces) {
-    const path = localPath(piece)
-    if (!/\.(?:png|jpe?g|gif|webp)$/i.test(path) || !/^(?:\/|[A-Za-z]:[\\/]|\\\\)/.test(path) || !existsSync(path)) {
+  const paths: string[] = []
+  for (const line of pasted.split(/[\r\n]+/)) {
+    const plain = line.trim()
+    if (plain === "") {
+      continue
+    }
+    // Some leave the spaces in a name as they are, so the line is first taken for one path.
+    const whole = [plain, localPath(plain)].find((path) => kindAt(path) !== "")
+    const found = whole === undefined ? words(plain)?.map(resolvePath) : [whole]
+    if (found === undefined || !found.every((path) => kindAt(path) !== "")) {
       return null
     }
+    paths.push(...found)
+  }
+  if (!paths.some((path) => kindAt(path) === "file")) {
+    return null
+  }
+  const clip: Clip = { files: [], text: "", problem: "" }
+  for (const path of paths) {
     addPath(clip, path)
   }
   return clip

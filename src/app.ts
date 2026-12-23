@@ -3,7 +3,7 @@ import { capturePointer, type Frame, type Key, matchesShortcut, type Mouse, widt
 import { messageOf, pair } from "./api.ts"
 import { Aside, type AsideRow } from "./aside.ts"
 import { above, Browser, inside, rooted, type Row, trimmed } from "./browse.ts"
-import { type Attached, type Clip, pastedImages, readClipboard, shelve } from "./clipboard.ts"
+import { type Attached, type Clip, droppedFiles, readClipboard, shelve } from "./clipboard.ts"
 import { ASIDE, type Config, SIDEBAR, rememberServer, saveConfig, type Server } from "./config.ts"
 import { type Diff, readDiff } from "./diff.ts"
 import { Editor } from "./editor.ts"
@@ -206,6 +206,10 @@ export function modeLabel(id: string): string {
 const PLAN_PREFIX = "PLEASE IMPLEMENT THIS PLAN:\n"
 const TOAST_MS = 5000
 const AGAIN_MS = 1500
+/** Longer than a terminal takes between the letters it types itself, and shorter than anyone does. */
+const BURST_MS = 60
+/** The most files T3 Code takes with one message. */
+const MOST_FILES = 100
 const ARM_MS = 500
 /** Clicks closer than this are one double click. */
 const CLICK_MS = 400
@@ -306,6 +310,11 @@ export class App {
   noMouse: NoMouse = ""
   focused = true
   private escapeAt = 0
+  /** The last files that were dropped, and what the terminal pasted for them. */
+  private dropped: { key: string; files: Attached[]; text: string } | null = null
+  /** What came too fast to be typed by hand, and where in the message it begins. */
+  private burst: { from: number; text: string; at: number } | null = null
+  private burstTimer: ReturnType<typeof setTimeout> | null = null
   private quitAt = 0
   private title = ""
   readonly home = homedir()
@@ -1072,7 +1081,12 @@ export class App {
   /** Adds what a paste held to the draft it was pasted in, which may no longer be on screen. */
   private take(key: string, clip: Clip): void {
     const files = [...(this.attached.get(key) ?? [])]
+    let problem = clip.problem
     for (const file of clip.files) {
+      if (files.length >= MOST_FILES) {
+        problem = `T3 Code takes ${MOST_FILES} files with one message.`
+        break
+      }
       // Every pasted picture is called image.png, and the agent should be able to tell them apart.
       let name = file.name
       for (let count = 2; files.some((other) => other.name === name); count++) {
@@ -1095,9 +1109,74 @@ export class App {
     if (clip.text !== "" && key === this.draftKey()) {
       this.editor.insert(clip.text)
     }
-    if (clip.problem !== "") {
-      this.say(clip.problem, true)
+    if (problem !== "") {
+      this.say(problem, true)
     }
+  }
+
+  /** Attaches the files whose paths a terminal pasted, as it does when they are dropped on it. False when it is text. */
+  private drop(pasted: string): boolean {
+    const clip = droppedFiles(pasted)
+    if (clip === null) {
+      return false
+    }
+    const key = this.draftKey()
+    const before = this.files().length
+    this.take(key, clip)
+    const files = this.files().slice(before)
+    this.dropped = { key, files, text: pasted }
+    if (clip.problem === "" && files.length === clip.files.length && files.some((file) => !file.image)) {
+      // It could have been a path that was copied, to be written about.
+      this.say(`Press ctrl+z for ${files.length === 1 ? "its path" : "their paths"} instead.`)
+    }
+    return true
+  }
+
+  /** Writes the paths of the files that were just dropped, in place of the files. */
+  private undrop(): boolean {
+    const dropped = this.dropped
+    this.dropped = null
+    if (dropped === null || dropped.key !== this.draftKey() || !this.files().some((file) => dropped.files.includes(file))) {
+      return false
+    }
+    this.attached.set(
+      dropped.key,
+      this.files().filter((file) => !dropped.files.includes(file)),
+    )
+    this.toast = null
+    this.editor.insert(dropped.text.trimEnd())
+    return true
+  }
+
+  /**
+   * Some terminals, such as the one in VS Code and older Windows consoles, type the path of a dropped
+   * file rather than paste it. It comes faster than anyone types, and is a file's path from end to end.
+   */
+  private followTyped(key: Key): void {
+    const now = Date.now()
+    const { from } = this.editor.range()
+    const last = this.burst
+    const goes = last !== null && now - last.at < BURST_MS && from === last.from + last.text.length
+    const burst = { from: goes ? last.from : from, text: (goes ? last.text : "") + key.text, at: now }
+    this.burst = burst
+    if (this.burstTimer !== null) {
+      clearTimeout(this.burstTimer)
+      this.burstTimer = null
+    }
+    if (burst.text.length < 4 || !/^(?:["'/~]|file:|[A-Za-z]:)/.test(burst.text)) {
+      return
+    }
+    const draft = this.draftKey()
+    this.burstTimer = setTimeout(() => {
+      this.burstTimer = null
+      const to = burst.from + burst.text.length
+      if (this.burst !== burst || draft !== this.draftKey() || this.text().slice(burst.from, to) !== burst.text || !this.drop(burst.text)) {
+        return
+      }
+      this.editor.select(burst.from, to)
+      this.editor.insert("")
+      this.deps.redraw()
+    }, BURST_MS)
   }
 
   /** Reads the clipboard itself, for what a terminal cannot paste: images and files. */
@@ -2867,6 +2946,12 @@ export class App {
     if (key.name === "escape" && this.unpick()) {
       return true
     }
+    // A file can be dropped while the keys are in a list beside the message, and is still for the message.
+    if (key.name === "paste" && (this.sidebarFocus || this.aside.focus) && this.panel === null && this.drop(key.text)) {
+      this.sidebarFocus = false
+      this.aside.focus = false
+      return true
+    }
     if (this.globalKey(key)) {
       return true
     }
@@ -3411,11 +3496,13 @@ export class App {
       return true
     }
     if (key.name === "paste") {
-      const clip = pastedImages(key.text)
-      if (clip !== null) {
-        this.take(this.draftKey(), clip)
-      }
-      return clip !== null
+      return this.drop(key.text)
+    }
+    if (matchesShortcut(key, "ctrl+z") && this.undrop()) {
+      return true
+    }
+    if (key.name === "char" && !key.ctrl && !key.alt) {
+      this.followTyped(key)
     }
     if (matchesShortcut(key, "ctrl+x") && this.editor.selected() !== "") {
       this.deps.copy(this.editor.selected())
