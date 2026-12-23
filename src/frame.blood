@@ -1,0 +1,69 @@
+/// One frame of the screen while it is drawn.
+namespace frame
+
+@derive(Copy, Eq, Show)
+pub struct Point {
+    pub x: i64
+    pub y: i64
+}
+
+pub struct Frame {
+    pub cells: cells.Cells
+    pub styles: ink.Styles
+    pub rect: cells.Rect
+    /// Where the terminal's cursor shows.
+    pub cursor: Option<Point> = .None
+    /// Milliseconds since the app started: what an animation is drawn at.
+    pub time: i64 = 0
+    /// The cell the mouse was last at, or -1.
+    pub pointer: Point = Point { x: -1, y: -1 }
+    /// The terminal's background, once it has said, or `ink.DEFAULT`.
+    pub background: i64 = -1
+    /// A tint of the background that raised things are drawn on, or `ink.DEFAULT` where there is none.
+    pub tint: i64 = -1
+    /// Whether the terminal shows every color.
+    pub truecolor: bool = false
+    /// Whether something on screen moves, so that another frame is due soon.
+    pub animating: bool = false
+}
+
+pub fn Frame.new(columns: i64, rows: i64) -> Frame {
+    Frame { cells: cells.Cells.new(columns, rows), styles: ink.Styles.new(), rect: cells.Rect { x: 0, y: 0, columns, rows } }
+}
+
+pub fn Frame.resize(mut f: Frame, columns: i64, rows: i64) {
+    f.cells = cells.Cells.new(columns, rows)
+    f.rect = cells.Rect { x: 0, y: 0, columns, rows }
+}
+
+/// Makes the frame ready to draw the next screen in.
+pub fn Frame.begin(mut f: Frame) {
+    f.cells.clear()
+    f.cursor = .None
+    f.animating = false
+    if f.styles.full() { f.styles = ink.Styles.new() }
+}
+
+/// Takes what the terminal said its background is.
+pub fn Frame.set_background(mut f: Frame, color: i64) {
+    f.background = color
+    f.tint = if f.truecolor && color >= 0 { ink.lift(color, 0.08, 0.06) } else { ink.DEFAULT }
+}
+
+/// Writes one line of text. Returns the column after it.
+pub fn Frame.text(mut f: Frame, x: i64, y: i64, s: str, style: i64) -> i64 {
+    f.cells.write(x, y, s, style, f.rect.columns, 0)
+}
+
+/// The same, clipped to `clip`.
+pub fn Frame.clipped(mut f: Frame, x: i64, y: i64, s: str, style: i64, clip: cells.Rect) -> i64 {
+    if y < clip.y || y >= clip.y + clip.rows { return x }
+    f.cells.write(x, y, s, style, clip.x + clip.columns, clip.x)
+}
+
+/// Text that ends at the column before `right`. Returns the column it starts on.
+pub fn Frame.right(mut f: Frame, right: i64, y: i64, s: str, style: i64) -> i64 {
+    let x: i64 = right - glyph.width(s)
+    let _ = f.text(x, y, s, style)
+    x
+}

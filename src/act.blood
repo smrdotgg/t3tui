@@ -1,0 +1,67 @@
+/// What to do later, kept as a function and what it needs: when something is pressed, when an
+/// answer comes, or when some time has passed.
+namespace act
+
+/// What an `Act` was made with. Each function says which of these it reads.
+pub struct Args {
+    pub a: str = ""
+    pub b: str = ""
+    pub c: str = ""
+    pub n: i64 = 0
+    pub m: i64 = 0
+    pub on: bool = false
+    pub json: std.json.Value = .Null
+    pub files: Vec<clip.Attached> = []
+    /// Another one, for what goes on after this.
+    pub next: Vec<Act> = []
+}
+
+pub struct Act {
+    pub run: fn(mut app.App, move Args) -> ()
+    pub with: Args
+}
+
+/// An act of a function that needs nothing else.
+pub fn of(run: fn(mut app.App, move Args) -> ()) -> Act { Act { run, with: Args {} } }
+
+pub fn text(run: fn(mut app.App, move Args) -> (), a: str) -> Act { Act { run, with: Args { a: a.clone() } } }
+
+pub fn number(run: fn(mut app.App, move Args) -> (), n: i64) -> Act { Act { run, with: Args { n } } }
+
+pub fn with(run: fn(mut app.App, move Args) -> (), move args: Args) -> Act { Act { run, with: args } }
+
+priv fn nothing(mut _a: app.App, move _with: Args) {}
+
+/// One that does nothing, as the inside of a box does.
+pub fn none() -> Act { of(nothing) }
+
+/// What an answer to a call or a job says.
+pub struct Reply {
+    pub failed: bool = false
+    /// Why it failed, in words for a person.
+    pub problem: str = ""
+    /// The error the server sent, or null.
+    pub sent: std.json.Value = .Null
+    pub json: std.json.Value = .Null
+    pub bytes: Vec<u8> = []
+    pub clip: clip.Clip = clip.Clip {}
+    pub text: str = ""
+    pub on: bool = false
+    pub numbers: Vec<i64> = []
+}
+
+/// What goes on when an answer comes, or when it fails: it looks at `Reply.failed`.
+pub struct Then {
+    pub run: fn(mut app.App, move Args, move Reply) -> ()
+    pub with: Args
+}
+
+pub fn then(run: fn(mut app.App, move Args, move Reply) -> (), move args: Args) -> Then { Then { run, with: args } }
+
+/// What takes each item of a stream.
+pub struct Take {
+    pub run: fn(mut app.App, move Args, move std.json.Value) -> ()
+    pub with: Args
+}
+
+pub fn take(run: fn(mut app.App, move Args, move std.json.Value) -> (), move args: Args) -> Take { Take { run, with: args } }

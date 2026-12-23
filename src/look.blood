@@ -1,0 +1,94 @@
+/// The styles the app draws with: the terminal's own palette with one accent, so that it follows
+/// the terminal's light or dark theme.
+namespace look
+
+pub const SPIN_MS: i64 = 100
+const SPINNER: [str; 10] = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"]
+
+/// The spinner at this moment. The frame then knows that something on it moves.
+pub fn spinner(mut f: frame.Frame) -> str {
+    f.animating = true
+    SPINNER[(f.time / SPIN_MS % 10).to_u64()].clone()
+}
+
+/// The numbers of the styles. Asked for again each frame, as a style table can start over.
+@derive(Copy)
+pub struct Look {
+    pub plain: i64
+    pub dim: i64
+    pub faint: i64
+    pub bold: i64
+    pub accent: i64
+    pub accent_bold: i64
+    pub good: i64
+    pub bad: i64
+    pub warn: i64
+    pub code: i64
+    pub italic: i64
+    /// The background of what is raised, or -1 on a terminal that shows no tint.
+    pub raised: i64
+    pub raised_dim: i64
+    pub raised_bold: i64
+    pub raised_accent: i64
+    /// A chosen row.
+    pub chosen: i64
+    pub chosen_dim: i64
+    /// Selected text in the composer.
+    pub selected: i64
+}
+
+pub fn of(mut f: frame.Frame) -> Look {
+    let tint = f.tint
+    let has = tint != ink.DEFAULT
+    let turned: i64 = if has { 0 } else { ink.INVERSE }
+    Look {
+        plain: 0
+        dim: f.styles.plain(-1, ink.DIM)
+        faint: f.styles.plain(8, 0)
+        bold: f.styles.plain(-1, ink.BOLD)
+        accent: f.styles.plain(5, 0)
+        accent_bold: f.styles.plain(5, ink.BOLD)
+        good: f.styles.plain(2, 0)
+        bad: f.styles.plain(1, 0)
+        warn: f.styles.plain(3, 0)
+        code: f.styles.plain(6, 0)
+        italic: f.styles.plain(-1, ink.DIM | ink.ITALIC)
+        raised: if has { f.styles.id(ink.Style { bg: tint }) } else { -1 }
+        raised_dim: f.styles.id(ink.Style { bg: tint, traits: ink.DIM })
+        raised_bold: f.styles.id(ink.Style { bg: tint, traits: ink.BOLD })
+        raised_accent: f.styles.id(ink.Style { fg: 5, bg: tint, traits: ink.BOLD })
+        chosen: f.styles.id(ink.Style { bg: tint, traits: turned | ink.BOLD })
+        chosen_dim: f.styles.id(ink.Style { bg: tint, traits: if has { ink.DIM } else { ink.INVERSE } })
+        selected: f.styles.plain(-1, ink.INVERSE)
+    }
+}
+
+/// What a part of the panel says with its color.
+@derive(Copy, Eq, Show)
+pub enum Tone {
+    Plain
+    Dim
+    Accent
+    Good
+    Bad
+    Warn
+    Add
+}
+
+pub fn Look.tone(l: Look, tone: Tone) -> i64 {
+    match tone {
+        .Accent => l.accent
+        .Good | .Add => l.good
+        .Bad => l.bad
+        .Warn => l.warn
+        .Dim => l.dim
+        .Plain => l.plain
+    }
+}
+
+/// A mark's color over a chosen row's background.
+pub fn overlay(mut f: frame.Frame, l: Look, style: i64, under: i64) -> i64 {
+    if under != l.chosen || f.tint == ink.DEFAULT { return style }
+    let fg: i64 = if style == l.accent { 5 } else if style == l.good { 2 } else if style == l.bad { 1 } else if style == l.warn { 3 } else { -1 }
+    if fg < 0 { under } else { f.styles.id(ink.Style { fg, bg: f.tint }) }
+}

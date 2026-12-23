@@ -1,0 +1,119 @@
+/// What comes from the keyboard and the mouse.
+namespace keys
+
+@derive(Copy, Eq, Show)
+pub enum Name {
+    Char
+    Enter
+    Newline
+    Tab
+    Backspace
+    Delete
+    Insert
+    Escape
+    Up
+    Down
+    Left
+    Right
+    Home
+    End
+    PageUp
+    PageDown
+    /// F1 to F12.
+    F(i64)
+    Paste
+    Shift
+    Ctrl
+    Alt
+    Mouse
+}
+
+@derive(Copy, Eq, Show)
+pub enum Action {
+    Press
+    Release
+    Drag
+    Move
+    ScrollUp
+    ScrollDown
+    ScrollLeft
+    ScrollRight
+}
+
+@derive(Copy, Eq, Show)
+pub enum Button {
+    Left
+    Middle
+    Right
+    Nothing
+}
+
+@derive(Copy, Eq, Show)
+pub struct Mouse {
+    pub action: Action
+    pub button: Button
+    pub x: i64
+    pub y: i64
+}
+
+@derive(Eq, Show)
+pub struct Key {
+    pub name: Name
+    /// The character typed, or the text pasted.
+    pub text: str = ""
+    pub ctrl: bool = false
+    pub alt: bool = false
+    pub shift: bool = false
+    /// The only key in what was read: typed by hand, and no part of a paste or a burst.
+    pub alone: bool = false
+    pub mouse: Option<Mouse> = .None
+}
+
+pub fn char(text: str) -> Key { Key { name: .Char, text: text.clone(), alone: true } }
+
+priv fn named(name: Name) -> str {
+    match name {
+        .Char => "char"
+        .Enter => "enter"
+        .Newline => "newline"
+        .Tab => "tab"
+        .Backspace => "backspace"
+        .Delete => "delete"
+        .Insert => "insert"
+        .Escape => "escape"
+        .Up => "up"
+        .Down => "down"
+        .Left => "left"
+        .Right => "right"
+        .Home => "home"
+        .End => "end"
+        .PageUp => "pageup"
+        .PageDown => "pagedown"
+        .F(n) => "f$n"
+        .Paste => "paste"
+        .Shift => "shift"
+        .Ctrl => "ctrl"
+        .Alt => "alt"
+        .Mouse => "mouse"
+    }
+}
+
+/// Whether a key is a shortcut such as `ctrl+k`, `alt+n`, `shift+pageup`, `f1` or `space`.
+pub fn Key.is(k: Key, shortcut: str) -> bool {
+    let ctrl = false
+    let alt = false
+    let shift = false
+    let last = ""
+    for part in shortcut.split("+") {
+        if part == "ctrl" { ctrl = true }
+        if part == "alt" { alt = true }
+        if part == "shift" { shift = true }
+        last = part.clone()
+    }
+    if ctrl != k.ctrl || alt != k.alt || shift != k.shift { return false }
+    if !(k.name is .Char) { return named(k.name) == last }
+    if k.text == " " { last == "space" } else { k.text.lower() == last }
+}
+
+/// Whether it types what its text is.
+pub fn Key.types(k: Key) -> bool { k.name is .Char && !k.ctrl && !k.alt }

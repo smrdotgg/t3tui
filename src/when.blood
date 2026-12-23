@@ -1,0 +1,39 @@
+/// Times as milliseconds since 1970, which is how the server's ISO times are kept here.
+namespace when
+
+pub const SECOND: i64 = 1_000
+pub const MINUTE: i64 = 60_000
+pub const HOUR: i64 = 3_600_000
+pub const DAY: i64 = 86_400_000
+
+pub fn stamp(ms: i64) -> std.time.Timestamp { std.time.Timestamp { ns: ms * 1_000_000 } }
+
+/// The time of an ISO text, or 0.
+pub fn parse(iso: str) -> i64 {
+    if iso.len() == 0 { return 0 }
+    if iso.len() == 10 {
+        let d = std.time.parse_date(iso) catch { _ => return 0 }
+        return std.time.days_from_civil(d) * DAY
+    }
+    let t = std.time.parse_rfc3339(iso) catch { _ => return 0 }
+    std.i64.div_floor(t.ns, 1_000_000)
+}
+
+/// `2026-12-01T12:00:00.000Z`.
+pub fn iso(ms: i64) -> str {
+    let t = std.time.utc(stamp(ms))
+    let out = std.time.format_date(t.date)
+    out.push("T")
+    out.push_u64_pad_start(t.time.hour.to_u64(), 2, std.text.Char('0'))
+    out.push(":")
+    out.push_u64_pad_start(t.time.minute.to_u64(), 2, std.text.Char('0'))
+    out.push(":")
+    out.push_u64_pad_start(t.time.second.to_u64(), 2, std.text.Char('0'))
+    out.push(".")
+    out.push_u64_pad_start(std.i64.rem_floor(ms, 1000).to_u64(), 3, std.text.Char('0'))
+    out.push("Z")
+    out
+}
+
+/// This machine's clock now.
+pub fn now() -> i64 needs { std.sys.Clock } { std.time.wall_ns() / 1_000_000 }

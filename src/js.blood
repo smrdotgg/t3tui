@@ -1,0 +1,127 @@
+/// Reads JSON without trusting its shape: a missing or odd field becomes an empty value.
+namespace js
+
+pub fn empty() -> std.json.Value { .Object { keys: std.buf.new(), values: std.buf.new() } }
+
+/// The value of a text, or null when it is not JSON.
+pub fn parse(source: str) -> std.json.Value { std.json.Value.parse(source) catch { std.json.Bad { .. } => .Null } }
+
+/// A field, or `.None` when the value is no object or does not have it.
+pub fn at(v: std.json.Value, key: str) -> Option<view std.json.Value> { v.get_view(key) }
+
+/// A copy of a field, or null.
+pub fn get(v: std.json.Value, key: str) -> std.json.Value {
+    if v.get_view(key) is .Some(found) { found.to_owned() } else { .Null }
+}
+
+/// Whether there is such a field, null or not.
+pub fn has(v: std.json.Value, key: str) -> bool { v.get_view(key).is_some() }
+
+/// A copy of a field that is an object, or an empty one.
+pub fn obj(v: std.json.Value, key: str) -> std.json.Value {
+    if v.get_view(key) is .Some(found) && found.is_object() { return found.to_owned() }
+    empty()
+}
+
+pub fn str(v: std.json.Value, key: str) -> str {
+    if v.get_view(key) is .Some(found) { found.as_str() ?? "" } else { "" }
+}
+
+/// The text of a value that is text, or "".
+pub fn text(v: std.json.Value) -> str { v.as_str() ?? "" }
+
+pub fn num(v: std.json.Value, key: str) -> f64 { num_or(v, key, 0.0) }
+
+pub fn num_or(v: std.json.Value, key: str, fallback: f64) -> f64 {
+    if v.get_view(key) is .Some(found) { found.as_f64() ?? fallback } else { fallback }
+}
+
+pub fn int(v: std.json.Value, key: str) -> i64 { num(v, key).to_i64() }
+
+pub fn bool(v: std.json.Value, key: str) -> bool {
+    if v.get_view(key) is .Some(found) { found.as_bool() ?? false } else { false }
+}
+
+/// A copy of a field that is a list, or an empty one.
+pub fn list(v: std.json.Value, key: str) -> Vec<std.json.Value> {
+    let out: Vec<std.json.Value> = []
+    if v.get_view(key) is .Some(found) {
+        for i in 0..size(found) {
+            if found.at_view(i) is .Some(each) { out.push(each.to_owned()) }
+        }
+    }
+    out
+}
+
+/// How many items a list has, or 0.
+pub fn size(v: std.json.Value) -> u64 { if v.is_array() { v.len() } else { 0 } }
+
+/// Milliseconds since 1970 for a field that holds an ISO time, or 0.
+pub fn time(v: std.json.Value, key: str) -> i64 { when.parse(str(v, key)) }
+
+// Making JSON.
+
+pub fn s(value: str) -> std.json.Value { .Str(value.clone()) }
+
+pub fn n(value: i64) -> std.json.Value { std.json.Value.from_i64(value) }
+
+pub fn f(value: f64) -> std.json.Value { std.json.Value.from_f64(value) }
+
+pub fn b(value: bool) -> std.json.Value { .Bool(value) }
+
+pub fn items(move values: Vec<std.json.Value>) -> std.json.Value {
+    let items: buf<std.json.Value> = std.buf.new()
+    for each in move values { items.push(each) }
+    .List { items }
+}
+
+/// An object with these fields: `js.object([("id", js.s(id)), ("on", js.b(true))])`.
+pub fn object(move fields: Vec<(str, std.json.Value)>) -> std.json.Value {
+    let out = empty()
+    for each in move fields {
+        let (key, value): (str, std.json.Value) = each
+        set(mut out, key, value)
+    }
+    out
+}
+
+/// Sets a field of an object, in its place or at the end. Anything but an object becomes one.
+pub fn set(mut v: std.json.Value, key: str, move value: std.json.Value) {
+    let whole = std.mem.replace(mut v, .Null)
+    v = match move whole {
+        .Object { keys, values } => {
+            let at: Option<u64> = .None
+            for i in 0..keys.len() {
+                if keys[i] == key { at = .Some(i) }
+            }
+            if at is .Some(i) {
+                values[i] = value
+            } else {
+                keys.push(key.clone())
+                values.push(value)
+            }
+            .Object { keys, values }
+        }
+        _ => {
+            let keys: buf<str> = std.buf.new()
+            let values: buf<std.json.Value> = std.buf.new()
+            keys.push(key.clone())
+            values.push(value)
+            .Object { keys, values }
+        }
+    }
+}
+
+/// Every field of `over` put into `v`.
+pub fn merge(mut v: std.json.Value, over: std.json.Value) {
+    for key in keys(over) { set(mut v, key, get(over, key)) }
+}
+
+/// The names of an object's fields.
+pub fn keys(v: std.json.Value) -> Vec<str> {
+    let out: Vec<str> = []
+    if v is .Object { keys, .. } {
+        for i in 0..keys.len() { out.push(keys[i].clone()) }
+    }
+    out
+}

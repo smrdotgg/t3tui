@@ -1,0 +1,6 @@
+/// Everything on screen as plain state, and what each key and click does to it.
+namespace app
+
+pub struct App {
+    pub config: config.Config
+}
