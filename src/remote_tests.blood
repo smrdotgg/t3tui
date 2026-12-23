@@ -1,0 +1,49 @@
+namespace remote_tests
+
+test "knows an address that only means something on its own machine" {
+    for each in ["http://127.0.0.1:3773", "http://localhost:3773", "http://[::1]:3773", "https://localhost", "http://[::1]", "http://0.0.0.0:1", "http://127.1.2.3"] {
+        assert remote.is_loopback(each)
+    }
+    for each in ["http://10.0.0.4:3773", "http://127.0.0.1.example.com", "http://localhost:", "http://localhost:3773/x", "localhost", "http://127.0.0"] {
+        assert !remote.is_loopback(each)
+    }
+}
+
+test "an SSH target is never an option of ssh" {
+    assert tunnel.valid_target("you@server")
+    assert tunnel.valid_target("dev-box.example.com")
+    assert !tunnel.valid_target("-oProxyCommand=evil")
+    assert !tunnel.valid_target("a b")
+    assert !tunnel.valid_target("$$(x)")
+    assert !tunnel.valid_target("")
+}
+
+test "forwards to where the server says it is" {
+    assert tunnel.forward(9, "http://127.0.0.1:3773") == .Some("127.0.0.1:9:127.0.0.1:3773")
+    assert tunnel.forward(9, "http://box") == .Some("127.0.0.1:9:box:80")
+    assert tunnel.forward(9, "http://[::1]:3773") == .Some("127.0.0.1:9:[::1]:3773")
+    assert tunnel.forward(9, "http://[::1]") == .Some("127.0.0.1:9:[::1]:80")
+    assert tunnel.forward(9, "https://box") is .None
+}
+
+test "finds the link that the server's own machine uses" {
+    let said = "Pairing\nhttps://box.ts.net/pair#token=ABC\n  http://127.0.0.1:3773/pair#token=A%20B+C\nhttp://10.0.0.4:3773/pair#token=ABC \"http://x/\""
+    assert remote.pairing_in(said, "box", 0)? == remote.Pairing { base: "http://127.0.0.1:3773", code: "A B C" }
+    assert remote.pairing_in("go to https://Box.ts.net/pair#token=ABC", "box", 0)? == remote.Pairing { base: "https://box.ts.net", code: "ABC" }
+}
+
+priv fn why(output: str, code: i64) -> str {
+    let got = try remote.pairing_in(output, "box", code)
+    match got {
+        .Ok(_) => ""
+        .Err(e) => e.text
+    }
+}
+
+test "says why there is no link" {
+    assert why("T3TUI no-server\n", 0) == "T3 Code is not running on box, or keeps its data in another folder. Use a pairing link."
+    assert why("T3TUI no-command\n", 0) == "The t3 command was not found on box. Use a pairing link."
+    assert why("first\nPermission denied\n", 255) == "ssh box failed: Permission denied"
+    assert why("", 255) == "ssh box failed: no reason given"
+    assert why("odd\nthings\n", 1) == "box gave no pairing link. things"
+}

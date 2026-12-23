@@ -1,0 +1,117 @@
+/// A way to a server that only its own machine reaches: the user's ssh, which forwards a port of
+/// this machine to it.
+namespace tunnel
+
+pub struct Tunnel {
+    /// The local address the server answers at.
+    pub base: str
+    child: std.sys.IoChild
+}
+
+/// An SSH target that ssh cannot read as an option.
+pub fn valid_target(target: str) -> bool {
+    if target == "" { return false }
+    for i in 0..target.len() {
+        let b = target.byte(i)
+        let word = (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '_'
+        let mark = b == '.' || b == '@' || b == ':' || b == '%' || b == '+' || b == '-'
+        if !word && (i == 0 || !mark) { return false }
+    }
+    true
+}
+
+/// What ssh is told to forward for `base`, as `target` sees it, or `.None` when it is not `http://`.
+pub fn forward(port: u16, base: str) -> Option<str> {
+    if !base.starts_with("http://") || base.len() == 7 { return .None }
+    let rest = base[7..]
+    let colon = rest.rfind(":") ?? 0
+    let digits = colon > 0 && colon + 1 < rest.len()
+    for i in colon + 1..rest.len() {
+        if rest.byte(i) < '0' || rest.byte(i) > '9' { digits = false }
+    }
+    let host = if digits { rest[..colon] } else { rest }
+    let there = if digits { rest[colon + 1..] } else { "80" }
+    .Some("127.0.0.1:$port:$host:$there")
+}
+
+priv fn local(port: u16) -> std.sys.SocketAddr { std.sys.SocketAddr.v4(std.sys.Ipv4Addr.LOCALHOST, port) }
+
+priv fn free_port() -> u16 needs { std.sys.Net } fails { std.sys.IoError } {
+    let probe = std.sys.Net.listen(local(0), std.sys.ListenOptions {})?
+    let port = try std.sys.Net.local_port(probe)
+    std.sys.Net.close_quiet(move probe)
+    match port { .Ok(p) => p, .Err(e) => fail e }
+}
+
+priv fn answers(port: u16) -> bool needs { std.sys.Net } {
+    let tried = try std.sys.Net.connect(local(port), .Some(std.os.Timespec { sec: 1, nsec: 0 }))
+    match move tried {
+        .Ok(fd) => {
+            std.sys.Net.close_quiet(move fd)
+            true
+        }
+        .Err(_) => false
+    }
+}
+
+/// Why ssh could not be started.
+pub fn unstarted(e: std.sys.IoError) -> api.Problem {
+    api.problem(if e.kind is .NotFound { "The ssh command was not found." } else { "ssh could not be started: ${e.kind.message()}" })
+}
+
+/// Forwards a local port to `base` as `target` sees it, with the user's own ssh and its config.
+pub fn open(w: socket.Watch, target: str, base: str) -> Tunnel
+    needs { std.sys.Net, std.sys.Clock, std.sys.Process } fails { api.Problem } {
+    if !valid_target(target) { fail api.problem("\"$target\" is not an SSH host.") }
+    if forward(0, base) is .None { fail api.problem("Only http:// servers can be reached through SSH.") }
+    let port = free_port() catch { e => fail api.problem("There is no free port here: ${e.kind.message()}") }
+    let cmd = std.sys.command("ssh")
+    cmd.args = [
+        "-N",
+        "-L",
+        forward(port, base) ?? "",
+        "-o",
+        "ExitOnForwardFailure=yes",
+        "-o",
+        "ServerAliveInterval=15",
+        "-o",
+        "BatchMode=yes",
+        target.clone(),
+    ]
+    let how = std.sys.SpawnOptions { stdin: .Null, stdout: .Null, ..std.sys.SpawnOptions.piped() }
+    let child = std.sys.spawn_io(cmd, how) catch { e => fail unstarted(e) }
+    let until = socket.after(20_000)
+    while std.sys.Clock.now() < until {
+        // This also reads what ssh says, so that it never waits for that.
+        let ended = child.wait_within(150_000_000) catch { std.sys.IoError { .. } => .None }
+        if ended is .Some(_) {
+            let said = tail(child.close() catch { std.sys.IoError { .. } => std.sys.Output { status: .Unknown, stdout: "", stderr: "" } })
+            fail api.problem("ssh $target stopped: ${if said == "" { "no reason given" } else { said }}")
+        }
+        if w.stopped() {
+            child.abort()
+            fail api.problem("Closed.")
+        }
+        if answers(port) { return Tunnel { base: "http://127.0.0.1:$port", child } }
+    }
+    child.abort()
+    fail api.problem("ssh $target did not connect in time.")
+}
+
+/// The last of what ssh said.
+priv fn tail(out: std.sys.Output) -> str {
+    let said = out.stderr
+    let from = if said.len() > 400 { said.floor_char_boundary(said.len() - 400) } else { 0 }
+    said[from..].trim().clone()
+}
+
+/// Whether ssh still runs.
+pub fn Tunnel.alive(mut t: Tunnel) -> bool {
+    let ended = t.child.wait_within(0) catch { std.sys.IoError { .. } => .Some(std.sys.Exit.Unknown) }
+    ended is .None
+}
+
+pub fn close(move t: Tunnel) needs { std.sys.Process } {
+    let Tunnel { child, .. } = move t
+    child.abort()
+}

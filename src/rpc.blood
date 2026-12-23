@@ -1,0 +1,175 @@
+/// The messages of an RPC socket: Effect's JSON protocol, a request an id, streams acknowledged a
+/// chunk at a time. This is only what is said and what it means; `net` sends and hears it.
+namespace rpc
+
+/// Quiet for this long, and the client asks whether the server is still there.
+pub const PING_AFTER: i64 = 15_000
+/// Quiet for this long after asking, and the connection counts as lost.
+pub const PING_TIMEOUT: i64 = 15_000
+
+/// What the server's messages come down to.
+pub enum Heard {
+    Reply { id: i64, reply: act.Reply }
+    Item { id: i64, value: std.json.Value }
+    /// A stream's end, with why it stopped, or "".
+    Ended { id: i64, reason: str }
+}
+
+pub struct Rpc {
+    /// The calls and streams that go on, and which of them are streams.
+    pending: Map<i64, bool> = Map.new()
+    /// When something last came from the server, in ms.
+    heard: i64 = 0
+    pinged: bool = false
+    /// What is to be sent.
+    pub out: Vec<str> = []
+    /// What the app is to hear.
+    pub news: Vec<Heard> = []
+    /// Why the connection cannot go on, or "".
+    pub broken: str = ""
+}
+
+pub fn Rpc.new(now: i64) -> Rpc { Rpc { heard: now } }
+
+/// What a failed call said, from the causes Effect's RPC sends.
+pub fn failure_of(exit: std.json.Value) -> str {
+    let .Some(causes) = js.at(exit, "cause") else { return "The request was interrupted." }
+    for i in 0..js.size(causes) {
+        let .Some(cause) = causes.at_view(i) else { continue }
+        let tag = js.str(cause, "_tag")
+        if tag == "Fail" {
+            let error = js.get(cause, "error")
+            let detail = js.str(error, "detail")
+            let message = js.str(error, "message")
+            if message == "" { message = detail.clone() }
+            if message == "" { message = js.str(error, "_tag") }
+            if message == "" { message = "The request failed." }
+            return if detail == "" || message.contains(detail) { message } else { "$message $detail" }
+        }
+        if tag == "Die" {
+            let defect = js.get(cause, "defect")
+            if defect.is_str() { return js.text(defect) }
+            let message = js.str(defect, "message")
+            return if message == "" { "The server hit an error." } else { message }
+        }
+    }
+    "The request was interrupted."
+}
+
+/// The error a failed call was sent with, or null.
+priv fn sent_with(exit: std.json.Value) -> std.json.Value {
+    if js.at(exit, "cause") is .Some(causes) && js.size(causes) > 0 && causes.at_view(0) is .Some(cause) { return js.get(cause, "error") }
+    .Null
+}
+
+/// Takes a field out of an object, which keeps null in its place. An answer can hold a whole
+/// thread, so it is not copied.
+priv fn pull(mut v: std.json.Value, key: str) -> std.json.Value {
+    let out: std.json.Value = .Null
+    v = match move std.mem.replace(mut v, .Null) {
+        .Object { keys, values } => {
+            for i in 0..keys.len() {
+                if keys[i] == key { out = std.mem.replace(mut values[i], .Null) }
+            }
+            .Object { keys, values }
+        }
+        other => other
+    }
+    out
+}
+
+priv fn items_of(move v: std.json.Value) -> Vec<std.json.Value> {
+    let out: Vec<std.json.Value> = []
+    match move v {
+        .List { items } => {
+            for i in 0..items.len() { out.push(std.mem.replace(mut items[i], .Null)) }
+        }
+        _ => {}
+    }
+    out
+}
+
+pub fn Rpc.call(mut r: Rpc, id: i64, tag: str, move payload: std.json.Value) { r.start(id, tag, move payload, false) }
+
+pub fn Rpc.stream(mut r: Rpc, id: i64, tag: str, move payload: std.json.Value) { r.start(id, tag, move payload, true) }
+
+priv fn Rpc.start(mut r: Rpc, id: i64, tag: str, move payload: std.json.Value, stream: bool) {
+    r.pending.insert(id, stream)
+    let message = js.object([
+        ("_tag", js.s("Request")),
+        ("id", js.s("$id")),
+        ("tag", js.s(tag)),
+        ("payload", payload),
+        ("headers", js.items([])),
+    ])
+    r.out.push(message.encode())
+}
+
+/// Ends a call or a stream that goes on. Nothing more is heard of it.
+pub fn Rpc.cancel(mut r: Rpc, id: i64) {
+    if r.pending.shift_remove(id).is_some() { r.out.push("{\"_tag\":\"Interrupt\",\"requestId\":\"$id\"}") }
+}
+
+/// Takes a message of the server: one, or a list of them.
+pub fn Rpc.receive(mut r: Rpc, source: str, now: i64) {
+    r.heard = now
+    r.pinged = false
+    let value = js.parse(source)
+    if value.is_array() {
+        for each in move items_of(value) { r.take(each) }
+    } else {
+        r.take(value)
+    }
+}
+
+priv fn Rpc.take(mut r: Rpc, move message: std.json.Value) {
+    let tag = js.str(message, "_tag")
+    let name = js.str(message, "requestId")
+    let id = std.num.parse_i64(name) ?? -1
+    if tag == "Chunk" {
+        if r.pending.lookup(id) ?? false {
+            for each in move items_of(pull(mut message, "values")) { r.news.push(.Item { id, value: each }) }
+        }
+        r.out.push(js.object([("_tag", js.s("Ack")), ("requestId", js.s(name))]).encode())
+    } else if tag == "Exit" {
+        let .Some(stream) = r.pending.shift_remove(id) else { return }
+        let exit = pull(mut message, "exit")
+        let good = js.str(exit, "_tag") == "Success"
+        if stream {
+            r.news.push(.Ended { id, reason: if good { "" } else { failure_of(exit) } })
+        } else if good {
+            r.news.push(.Reply { id, reply: act.Reply { json: pull(mut exit, "value") } })
+        } else {
+            r.news.push(.Reply { id, reply: act.Reply { failed: true, problem: failure_of(exit), sent: sent_with(exit) } })
+        }
+    } else if tag == "Ping" {
+        r.out.push("{\"_tag\":\"Pong\"}")
+    } else if tag == "Defect" || tag == "ClientProtocolError" {
+        r.broken = "The server rejected this client's messages."
+    }
+}
+
+/// Looks now and then whether the server is still there.
+pub fn Rpc.check(mut r: Rpc, now: i64) {
+    let quiet = now - r.heard
+    if quiet > PING_AFTER + PING_TIMEOUT {
+        r.broken = "The server stopped answering."
+    } else if quiet > PING_AFTER && !r.pinged {
+        r.pinged = true
+        r.out.push("{\"_tag\":\"Ping\"}")
+    }
+}
+
+/// Fails all that goes on, as the connection ended.
+pub fn Rpc.fail(mut r: Rpc, reason: str) {
+    for id in r.pending.keys_view() {
+        let stream = r.pending.lookup(id) ?? false
+        r.news.push(failed(id, stream, reason))
+    }
+    r.pending = Map.new()
+}
+
+/// What the app hears of a call or a stream that did not work out here.
+pub fn failed(id: i64, stream: bool, reason: str) -> Heard {
+    if stream { .Ended { id, reason: reason.clone() } } else { .Reply { id, reply: act.Reply { failed: true, problem: reason.clone() } } }
+}
