@@ -1,0 +1,59 @@
+namespace command_tests
+
+priv fn words(line: str) -> command.Asked {
+    let parts: Vec<str> = []
+    for each in line.split(" ") {
+        if each != "" { parts.push(each.clone()) }
+    }
+    command.read(parts)
+}
+
+test "words and options come in any order" {
+    let a = words("http://box/pair#token=X --ssh me@box --no-mouse")
+    assert a.words == ["http://box/pair#token=X"]
+    assert a.ssh == "me@box"
+    assert !a.mouse
+    assert words("--resume /tmp/left.json").resumed == "/tmp/left.json"
+}
+
+test "help and the version are given whatever else is asked" {
+    assert words("threads --help --nonsense").help
+    assert words("help").help
+    assert words("-v").version
+}
+
+test "what t3tui does not know is refused" {
+    assert words("--nonsense").problem == "Unknown option --nonsense. See t3tui --help."
+    assert words("--ssh").problem == "--ssh needs a host."
+    assert words("uninstall --all").all
+    assert words("--all uninstall").problem == "Unknown option --all. See t3tui --help."
+}
+
+priv fn two() -> config.Config {
+    config.Config {
+        servers: [
+            config.Server { id: "a", name: "Box", base: "http://box:3000", expires_at: 50 }
+            config.Server { id: "b", name: "Far", base: "http://127.0.0.1:3000", ssh: "me@far", expires_at: 50 }
+        ]
+        last: "b"
+    }
+}
+
+test "the saved servers are listed with the last one marked" {
+    assert command.listed(two()) == "  Box  http://box:3000\n* Far  http://127.0.0.1:3000  through me@far\n"
+    assert command.listed(config.Config {}) == "No servers yet. Run t3tui to add one.\n"
+}
+
+test "the last server is the first where the last is gone" {
+    let c = two()
+    assert command.last_server(c) is .Some(s) && s.id == "b"
+    c.last = "gone"
+    assert command.last_server(c) is .Some(s) && s.id == "a"
+    assert command.last_server(config.Config {}) is .None
+}
+
+test "a host is paired with again when its access ended" {
+    assert command.known(two(), "me@far", 49) is .Some(s) && s.id == "b"
+    assert command.known(two(), "me@far", 50) is .None
+    assert command.known(two(), "me@box", 0) is .None
+}
