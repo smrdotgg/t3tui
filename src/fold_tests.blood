@@ -1,0 +1,52 @@
+namespace fold_tests
+
+priv fn item(kind: str, raw: str) -> store.Item {
+    store.Item { id: "i", kind: kind.clone(), status: "completed", run_id: "r1", ordinal: 1, local: true, raw: js.parse(raw), rev: 1 }
+}
+
+priv fn run(exit: i64) -> store.Item { item("command_execution", "{\"input\":\"a\",\"exitCode\":$exit}") }
+
+priv fn edit(name: str) -> store.Item { item("file_change", "{\"fileName\":\"$name\",\"additions\":2,\"deletions\":1}") }
+
+priv fn tool(name: str, input: str) -> store.Item { item("dynamic_tool", "{\"toolName\":\"$name\",\"input\":$input}") }
+
+priv fn all(items: Vec<store.Item>) -> fold.Tally {
+    let batch: Vec<i64> = []
+    for i in 0..items.len() { batch.push(i.to_i64()) }
+    fold.tally(items, batch)
+}
+
+priv fn said(items: Vec<store.Item>) -> str { fold.sentence(all(items).parts, 200) }
+
+test "says what a batch did" {
+    let sum = all([run(0), run(2), edit("a.ts"), edit("a.ts"), edit("b.ts"), item("reasoning", "{\"text\":\"hm\"}")])
+    assert sum.parts.len() == 2
+    assert sum.parts[0].text == "ran 2 commands" && sum.parts[0].steps == 2
+    assert sum.parts[1].text == "changed 2 files" && sum.parts[1].steps == 3
+    assert sum.added == 6 && sum.removed == 3 && sum.failed == 1
+    let read = "{\"file_path\":\"a\"}"
+    assert said([tool("Read", read), tool("Read", read), tool("Grep", "{}"), item("web_search", "{}"), tool("mcp__db__read", "{}"), item("subagent", "{}")]) == "Started 1 agent, read 1 file, searched code 1 time, searched the web 1 time and used 1 tool"
+    assert said([item("reasoning", "{}"), item("reasoning", "{}")]) == "Thought 2 times"
+    assert said([item("reasoning", "{}")]) == "Thought"
+    assert said([item("approval_request", "{}")]) == "1 approval"
+    assert said([tool("multi_edit", "{\"filePath\":\"x\"}"), item("file_change", "{\"changes\":[{\"path\":\"x\"},{\"path\":\"y\"},{}]}")]) == "Changed 3 files"
+}
+
+test "a sentence is as long as there is room" {
+    let parts = all([run(0), edit("a.ts"), tool("Grep", "{}"), tool("Grep", "{}")]).parts
+    assert fold.sentence(parts, 60) == "Ran 1 command, changed 1 file and searched code 2 times"
+    assert fold.sentence(parts, 50) == "Ran 1 command, changed 1 file and 2 more steps"
+    assert fold.sentence(parts, 10) == "Ran 1 command and 3 more steps"
+    assert fold.sentence([], 10) == ""
+}
+
+test "only a part of the items is counted, and what is said is no work" {
+    let items: Vec<store.Item> = [item("assistant_message", "{}"), run(0), run(1), run(0)]
+    let sum = fold.tally(items, [1, 2])
+    assert sum.parts[0].text == "ran 2 commands" && sum.failed == 1
+    assert !fold.is_work(items[0]) && fold.is_work(items[1])
+    assert !fold.goes_on(items[1])
+    assert fold.went_wrong(items[2])
+    assert fold.went_wrong(item("command_execution", "{\"exitCode\":null,\"outputIndicatesFailure\":true}"))
+    assert !fold.went_wrong(item("command_execution", "{\"exitCode\":null}"))
+}

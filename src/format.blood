@@ -1,0 +1,264 @@
+/// How times, counts, paths and foreign text read in a few cells.
+namespace format
+
+/// How long ago, in as few cells as a list has: `now`, `4m`, `3h`, `2d`, `6w`.
+pub fn ago(at: i64, now: i64) -> str {
+    let passed: i64 = std.num.max(0, now - at)
+    if passed < when.MINUTE { return "now" }
+    if passed < when.HOUR { return "${passed / when.MINUTE}m" }
+    if passed < when.DAY { return "${passed / when.HOUR}h" }
+    let days: i64 = passed / when.DAY
+    if days < 14 { "${days}d" } else { "${days / 7}w" }
+}
+
+/// How long something took: `8s`, `1m 12s`, `2h 5m`.
+pub fn took(ms: i64) -> str {
+    let seconds: i64 = std.num.max(0, ms / 1000)
+    if seconds < 60 { return "${seconds}s" }
+    let minutes: i64 = seconds / 60
+    if minutes < 60 {
+        let left: i64 = seconds % 60
+        return if left == 0 { "${minutes}m" } else { "${minutes}m ${left}s" }
+    }
+    let hours: i64 = minutes / 60
+    let left: i64 = minutes % 60
+    if left == 0 { "${hours}h" } else { "${hours}h ${left}m" }
+}
+
+pub fn plural(count: i64, one: str) -> str { if count == 1 { "1 $one" } else { "$count ${one}s" } }
+
+/// Where a title or a link that a program sets ends: `ESC ] … BEL`, or `ESC ] … ESC \`.
+priv fn past_title(s: str, at: u64) -> u64 {
+    if s.byte(at) != 0x1b || at + 1 >= s.len() || s.byte(at + 1) != ']' { return at }
+    let end: u64 = at + 2
+    while end < s.len() && s.byte(end) != 0x07 && s.byte(end) != 0x1b { end += 1 }
+    if end < s.len() && s.byte(end) == 0x07 { return end + 1 }
+    if end + 1 < s.len() && s.byte(end + 1) == '\\' { return end + 2 }
+    end
+}
+
+/// Where a color or a movement ends: `ESC [`, or the one character that means the same.
+priv fn past_code(s: str, at: u64) -> u64 {
+    if at + 1 >= s.len() { return at }
+    let first = s.byte(at)
+    let second = s.byte(at + 1)
+    if !(first == 0x1b && second == '[') && !(first == 0xc2 && second == 0x9b) { return at }
+    let end: u64 = at + 2
+    while end < s.len() && ((s.byte(end) >= '0' && s.byte(end) <= '?')) { end += 1 }
+    while end < s.len() && s.byte(end) >= ' ' && s.byte(end) <= '/' { end += 1 }
+    if end < s.len() && s.byte(end) >= '@' && s.byte(end) <= '~' { end + 1 } else { at }
+}
+
+/// Where any other escape ends.
+priv fn past_escape(s: str, at: u64) -> u64 {
+    if s.byte(at) != 0x1b { return at }
+    let end: u64 = at + 1
+    while end < s.len() && s.byte(end) >= ' ' && s.byte(end) <= '/' { end += 1 }
+    if end < s.len() && s.byte(end) >= '0' && s.byte(end) <= '~' { end + 1 } else { end }
+}
+
+/// `s` without what `past` finds: it says where something ends that begins at a place, or that place.
+priv fn without(s: str, past: fn(str, u64) -> u64) -> str {
+    let out: str = ""
+    let from: u64 = 0
+    let at: u64 = 0
+    while at < s.len() {
+        let b = s.byte(at)
+        let end: u64 = if b == 0x1b || b == 0xc2 { past(s, at) } else { at }
+        if end > at {
+            out.push(s[from..at])
+            from = end
+            at = end
+        } else {
+            at += 1
+        }
+    }
+    out.push(s[from..])
+    out
+}
+
+/// Whether text has nothing in it that `clean` would change.
+priv fn is_clean(s: str) -> bool {
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if (b < 0x20 && b != '\n') || b == 0x7f { return false }
+        if b == 0xc2 && i + 1 < s.len() && s.byte(i + 1) < 0xa0 { return false }
+    }
+    true
+}
+
+/// Text from a command or an agent as plain lines: without the escapes that would color or move a
+/// terminal, and with only what a carriage return left on each line.
+pub fn clean(value: str) -> str {
+    if is_clean(value) { return value.clone() }
+    let plain = without(without(without(value, past_title), past_code), past_escape)
+    let out: str = ""
+    let at: u64 = 0
+    while at <= plain.len() {
+        let end: u64 = plain.find_from("\n", at) ?? plain.len()
+        let last: u64 = if end < plain.len() && end > at && plain.byte(end - 1) == '\r' { end - 1 } else { end }
+        // A line that is written over keeps what was written last.
+        let from: u64 = at
+        for i in at..last {
+            if plain.byte(i) == '\r' { from = i + 1 }
+        }
+        push_shown(mut out, plain[from..last])
+        if end < plain.len() { out.push("\n") }
+        at = end + 1
+    }
+    out
+}
+
+/// A line without its control characters, and with spaces for its tabs.
+priv fn push_shown(mut out: str, line: str) {
+    let from: u64 = 0
+    let at: u64 = 0
+    while at < line.len() {
+        let b = line.byte(at)
+        let wide = b == 0xc2 && line.byte(at + 1) < 0xa0
+        if b >= 0x20 && b != 0x7f && !wide {
+            at += 1
+            continue
+        }
+        out.push(line[from..at])
+        if b == '\t' { out.push("  ") }
+        at += if wide { 2 } else { 1 }
+        from = at
+    }
+    out.push(line[from..])
+}
+
+/// Text without the spaces around it, of any kind.
+pub fn trimmed(s: str) -> view str {
+    let from: u64 = 0
+    while from < s.len() {
+        let (c, next): (u32, u64) = glyph.point_at(s, from)
+        if !glyph.is_space(c) { break }
+        from = next
+    }
+    let to: u64 = s.len()
+    while to > from {
+        let start: u64 = to - 1
+        while start > from && s.byte(start) & 0xc0 == 0x80 { start -= 1 }
+        let (c, _): (u32, u64) = glyph.point_at(s, start)
+        if !glyph.is_space(c) { break }
+        to = start
+    }
+    s[from..to]
+}
+
+/// The first line with anything on it, its spaces collapsed.
+pub fn one_line(value: str) -> str {
+    let all = clean(value)
+    let at: u64 = 0
+    while at <= all.len() {
+        let end: u64 = all.find_from("\n", at) ?? all.len()
+        let line: view str = trimmed(all[at..end])
+        if line.len() > 0 { return collapsed(line) }
+        at = end + 1
+    }
+    ""
+}
+
+/// Text with one space for each run of them.
+priv fn collapsed(s: str) -> str {
+    let out: str = ""
+    let from: u64 = 0
+    let at: u64 = 0
+    while at < s.len() {
+        let (c, next): (u32, u64) = glyph.point_at(s, at)
+        if !glyph.is_space(c) {
+            at = next
+            continue
+        }
+        out.push(s[from..at])
+        out.push(" ")
+        at = next
+        while at < s.len() {
+            let (more, after): (u32, u64) = glyph.point_at(s, at)
+            if !glyph.is_space(more) { break }
+            at = after
+        }
+        from = at
+    }
+    out.push(s[from..])
+    out
+}
+
+pub fn base_name(path: str) -> str {
+    let end: u64 = path.len()
+    while end > 0 && is_slash(path.byte(end - 1)) { end -= 1 }
+    if end == 0 { return path.clone() }
+    let from: u64 = end
+    while from > 0 && !is_slash(path.byte(from - 1)) { from -= 1 }
+    path[from..end].clone()
+}
+
+priv fn is_slash(b: u8) -> bool { b == '/' || b == '\\' }
+
+priv fn inside(path: str, folder: str) -> bool {
+    folder != "" && path.len() > folder.len() && path.starts_with(folder) && path.byte(folder.len()) == '/'
+}
+
+/// A path as it reads from `root`, or from the home folder.
+pub fn short_path(path: str, root: str, home: str) -> str {
+    if inside(path, root) { return path[root.len() + 1..].clone() }
+    if inside(path, home) { "~${path[home.len()..]}" } else { path.clone() }
+}
+
+priv fn word_start(s: str, at: u64) -> bool {
+    if at == 0 { return true }
+    let before = s.byte(at - 1)
+    before == ' ' || before == '/' || before == '-' || before == '_' || before == '.'
+}
+
+/// How well `value` matches what was typed, or -1. Every word must be there: whole, or as letters
+/// in order that start at the start of a word.
+pub fn score(query: str, value: str) -> i64 {
+    let text = value.lower()
+    let typed = query.lower()
+    let total: i64 = 0
+    let at: u64 = 0
+    while at < typed.len() {
+        let (c, next): (u32, u64) = glyph.point_at(typed, at)
+        if glyph.is_space(c) {
+            at = next
+            continue
+        }
+        let end: u64 = next
+        while end < typed.len() {
+            let (more, after): (u32, u64) = glyph.point_at(typed, end)
+            if glyph.is_space(more) { break }
+            end = after
+        }
+        let own = score_word(typed[at..end], text)
+        if own < 0 { return -1 }
+        total += own
+        at = end
+    }
+    total
+}
+
+priv fn score_word(word: str, text: str) -> i64 {
+    if (try text.find(word)).ok() is .Some(at) {
+        let bonus: i64 = if word_start(text, at) { 50 } else { 0 }
+        return 100 + bonus - std.num.min(40, at.to_i64())
+    }
+    let from: u64 = 0
+    let gaps: i64 = 0
+    let index: u64 = 0
+    while index < word.len() {
+        let (_, after): (u32, u64) = glyph.point_at(word, index)
+        let letter: view str = word[index..after]
+        let next: u64 = text.find_from(letter, from) catch { _ => return -1 }
+        if index == 0 {
+            while !word_start(text, next) { next = text.find_from(letter, next + 1) catch { _ => return -1 } }
+        } else {
+            gaps += (next - from).to_i64()
+        }
+        from = next + letter.len()
+        index = after
+    }
+    if gaps > word.len().to_i64() * 3 { return -1 }
+    40 - std.num.min(30, gaps)
+}

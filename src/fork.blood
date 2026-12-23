@@ -1,0 +1,140 @@
+/// Which messages a thread can be forked from, and what a fork of it begins with.
+namespace fork
+
+/// Where the server forks a thread: at the end of a turn, in the thread that turn belongs to.
+pub struct ForkPoint {
+    pub thread_id: str
+    pub run_id: str
+}
+
+/// How a thread can be forked from a message: after the turn of a reply, or before what a person
+/// wrote, which is then written again.
+@derive(Copy, Eq, Show)
+pub enum Fork {
+    No
+    After
+    Before
+}
+
+/// Whether a turn with this status is over. The server forks from no other.
+priv fn is_over(status: str) -> bool {
+    status == "completed" || status == "waiting" || status == "failed" || status == "interrupted" || status == "cancelled"
+}
+
+priv fn is_reply(item: store.Item) -> bool {
+    item.kind == "assistant_message" || item.kind == "sent_message" || item.kind == "proposed_plan"
+}
+
+/// Whether a person wrote it, and not another thread or T3 Code itself.
+priv fn is_by_person(item: store.Item) -> bool {
+    let from: view str = store.text(item.raw, "createdBy")
+    item.kind == "user_message" && (from == "user" || from == "")
+}
+
+/// How the thread can be forked from an item.
+pub fn forks(model: store.ThreadModel, item: store.Item) -> Fork {
+    if is_by_person(item) { return .Before }
+    if !is_reply(item) || item.run_id == "" { return .No }
+    let status: str = if model.runs.get_view(item.run_id) is .Some(run) { js.str(run, "status") } else { "" }
+    // Turns of the thread that this one was forked from are over, and may not be listed here.
+    if is_over(status) || (status == "" && !item.local) { .After } else { .No }
+}
+
+/// The end of the turn an item is in.
+pub fn fork_after(model: store.ThreadModel, item: store.Item) -> ForkPoint {
+    // What a fork shows of the thread it came from is still that thread's.
+    let thread = js.str(item.raw, "threadId")
+    ForkPoint { thread_id: if thread == "" { model.id.clone() } else { thread }, run_id: item.run_id.clone() }
+}
+
+/// Whether nothing is said after a reply in its turn, so that a fork ends with it.
+pub fn ends_turn(model: store.ThreadModel, item: store.Item) -> bool {
+    let at: u64 = model.items.len()
+    while at > 0 {
+        at -= 1
+        if model.items[at].run_id == item.run_id && is_reply(model.items[at]) { return model.items[at].id == item.id }
+    }
+    false
+}
+
+/// What a fork from before a message begins with.
+pub struct Before {
+    /// The end of the turn before it, or `.None` when no turn is loaded before it.
+    pub point: Option<ForkPoint>
+    /// Where in the model's items is what the person wrote in the message's own turn up to it, and
+    /// it. A turn is forked whole or not at all, so what was sent while the agent worked takes along
+    /// what the turn began with.
+    pub messages: Vec<i64>
+    /// Whether nothing at all came before it.
+    pub first: bool
+}
+
+/// What a fork from before the item at `at` begins with.
+pub fn fork_before(model: store.ThreadModel, at: i64) -> Before {
+    let own: view str = model.items[at.to_u64()].run_id
+    let last: i64 = -1
+    let messages: Vec<i64> = []
+    let first = true
+    for i in 0..at.to_u64() {
+        let other: view store.Item = model.items[i]
+        if other.run_id != "" && other.run_id != own { last = i.to_i64() }
+        if own != "" && other.run_id == own && is_by_person(other) { messages.push(i.to_i64()) }
+        if other.run_id == "" && (is_reply(other) || other.kind == "user_message") { first = false }
+    }
+    messages.push(at)
+    let point: Option<ForkPoint> = if last < 0 { .None } else { .Some(fork_after(model, model.items[last.to_u64()])) }
+    Before { point, messages, first: first && last < 0 }
+}
+
+/// The messages to choose from, as places in the model's items, the latest first. Of what the agent
+/// said in a turn, only the end is a place of its own.
+pub fn fork_places(model: store.ThreadModel) -> Vec<i64> {
+    let out: Vec<i64> = []
+    let seen: Set<str> = Set.new()
+    let at: u64 = model.items.len()
+    while at > 0 {
+        at -= 1
+        let item: view store.Item = model.items[at]
+        let how = forks(model, item)
+        if how is .No || (how is .After && !seen.insert(item.run_id.clone())) { continue }
+        out.push(at.to_i64())
+    }
+    out
+}
+
+/// A line without the mark of a heading, a list or a quote, and without those of bold and code.
+priv fn unmarked(line: str) -> str {
+    let own: view str = format.trimmed(line)
+    let end: u64 = 0
+    if own.starts_with("#") {
+        while end < own.len() && own.byte(end) == '#' { end += 1 }
+    } else if own.starts_with("-") || own.starts_with("*") || own.starts_with(">") {
+        end = 1
+    } else {
+        while end < own.len() && own.byte(end) >= '0' && own.byte(end) <= '9' { end += 1 }
+        end = if end > 0 && end < own.len() && own.byte(end) == '.' { end + 1 } else { 0 }
+    }
+    let marked = end > 0 && end < own.len() && glyph.is_space(glyph.point_at(own, end).0)
+    let plain: str = ""
+    plain.push(own[if marked { end } else { 0 }..])
+    plain = plain.replace("**", "").replace("`", "")
+    format.trimmed(plain).to_owned()
+}
+
+/// What a message says in one line, or what it brings when it says nothing.
+pub fn gist(item: store.Item) -> str {
+    let field: str = if item.kind == "proposed_plan" { "markdown" } else { "text" }
+    let whole: view str = store.text(item.raw, field)
+    let at: u64 = 0
+    while at <= whole.len() {
+        let end: u64 = whole.find_from("\n", at) ?? whole.len()
+        let line = unmarked(whole[at..end])
+        for c in line.chars() {
+            if c != '-' && !glyph.is_space(c) { return line }
+        }
+        at = end + 1
+    }
+    let names: Vec<str> = []
+    for file in js.list(item.raw, "attachments") { names.push(js.str(file, "name")) }
+    std.text.join(names, ", ")
+}

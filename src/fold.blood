@@ -1,0 +1,183 @@
+/// A batch of the agent's steps in one line.
+namespace fold
+
+/// What is said, asked or reported, and so stands between two batches of work.
+const APART: [str; 20] = [
+    "user_message", "assistant_message", "sent_message", "proposed_plan", "todo_list", "user_input_request",
+    "checkpoint", "compaction", "error", "system_notice", "notification", "run_interrupt_request",
+    "run_interrupt_result", "handoff", "fork", "thread_created", "secret_request", "link_request",
+    "feedback_request", "handoff_request",
+]
+
+/// The row that stands for a batch has the id of its first step after this.
+pub const FOLD: str = "fold:"
+
+pub fn is_work(item: store.Item) -> bool {
+    for each in APART {
+        if each == item.kind { return false }
+    }
+    true
+}
+
+pub fn goes_on(item: store.Item) -> bool { item.status == "running" || item.status == "pending" }
+
+/// Whether a step went wrong, also where its command ran and said so.
+pub fn went_wrong(item: store.Item) -> bool {
+    item.status == "failed"
+        || (item.kind == "command_execution" && (js.num(item.raw, "exitCode") != 0.0 || js.bool(item.raw, "outputIndicatesFailure")))
+}
+
+/// What a step did, sorted as T3 Code does it. What changes something comes before what only looks.
+@derive(Copy, Eq)
+enum Kind {
+    Command
+    Edit
+    Agent
+    Read
+    Code
+    Web
+    Tool
+}
+
+const FIRST: [Kind; 7] = [Kind.Command, Kind.Edit, Kind.Agent, Kind.Read, Kind.Code, Kind.Web, Kind.Tool]
+
+/// The name of a tool in small letters without what parts its words, or "" for one of a server the
+/// agent is connected to: those can be called the same as its own.
+priv fn token_of(name: str) -> str {
+    let out: str = ""
+    if name.contains("__") || name.contains(".") || name.contains("/") { return out }
+    for c in name.chars() {
+        if c != '_' && c != '-' && !glyph.is_space(c) { out.push_scalar(c) }
+    }
+    out.lower()
+}
+
+priv fn kind_of(item: store.Item) -> Kind {
+    if item.kind == "command_execution" { return .Command }
+    if item.kind == "file_change" { return .Edit }
+    if item.kind == "subagent" { return .Agent }
+    if item.kind == "file_search" { return .Code }
+    if item.kind == "web_search" { return .Web }
+    let token = token_of(store.text(item.raw, "toolName"))
+    if token == "read" || token == "readfile" { return .Read }
+    if token == "find" || token == "grep" || token == "glob" || token == "rg" || token == "ls" { return .Code }
+    if token == "terminal" || token == "bash" || token == "shell" { return .Command }
+    if token == "edit" || token == "multiedit" || token == "write" || token == "writefile" { return .Edit }
+    .Tool
+}
+
+/// The file a step is about, or its id: one that does not say which file it was still counts.
+priv fn file_of(item: store.Item) -> str {
+    let own = js.str(item.raw, "fileName")
+    if own != "" { return own }
+    if item.raw.get_view("input") is .Some(input) {
+        let names: [str; 3] = ["file_path", "filePath", "path"]
+        for name in names {
+            let found = js.str(input, name)
+            if found != "" { return found }
+        }
+    }
+    item.id.clone()
+}
+
+priv fn add_files(item: store.Item, mut files: Set<str>) {
+    if item.raw.get_view("changes") is .Some(changes) && js.size(changes) > 0 {
+        for i in 0..js.size(changes) {
+            let path: str = if changes.at_view(i) is .Some(change) { js.str(change, "path") } else { "" }
+            let _ = files.insert(if path == "" { item.id.clone() } else { path })
+        }
+        return
+    }
+    let _ = files.insert(file_of(item))
+}
+
+/// What was done, and in how many steps.
+pub struct Part {
+    pub text: str
+    pub steps: i64
+}
+
+pub struct Tally {
+    /// The most telling first.
+    pub parts: Vec<Part> = []
+    pub added: i64 = 0
+    pub removed: i64 = 0
+    pub failed: i64 = 0
+}
+
+/// A batch of steps in one line: those of a thread's items that are at the places `batch`.
+pub fn tally(items: Vec<store.Item>, batch: Vec<i64>) -> Tally {
+    let out = Tally {}
+    let kinds: Vec<Kind> = []
+    let steps: Vec<i64> = []
+    let thoughts: i64 = 0
+    for at in batch {
+        let item: view store.Item = items[at.to_u64()]
+        // Thoughts and answered approvals are about the steps, and are not steps.
+        if item.kind == "reasoning" {
+            thoughts += 1
+            continue
+        }
+        if item.kind == "approval_request" { continue }
+        kinds.push(kind_of(item))
+        steps.push(at)
+        if went_wrong(item) { out.failed += 1 }
+        if item.kind == "file_change" {
+            out.added += js.int(item.raw, "additions")
+            out.removed += js.int(item.raw, "deletions")
+        }
+    }
+    if steps.len() == 0 {
+        let all = batch.len().to_i64()
+        let text: str = if thoughts == 0 { format.plural(all, "approval") } else if thoughts == 1 { "thought" } else { "thought $thoughts times" }
+        out.parts.push(Part { text, steps: all })
+        return out
+    }
+    for kind in FIRST {
+        let count: i64 = 0
+        let files: Set<str> = Set.new()
+        for i in 0..steps.len() {
+            if kinds[i] == kind {
+                count += 1
+                if kind is .Edit | .Read { add_files(items[steps[i].to_u64()], mut files) }
+            }
+        }
+        if count > 0 { out.parts.push(Part { text: said(kind, count, files.len().to_i64()), steps: count }) }
+    }
+    out
+}
+
+priv fn said(kind: Kind, count: i64, files: i64) -> str {
+    match kind {
+        .Command => "ran ${format.plural(count, "command")}"
+        .Edit => "changed ${format.plural(files, "file")}"
+        .Agent => "started ${format.plural(count, "agent")}"
+        .Read => "read ${format.plural(files, "file")}"
+        .Code => "searched code ${format.plural(count, "time")}"
+        .Web => "searched the web ${format.plural(count, "time")}"
+        .Tool => "used ${format.plural(count, "tool")}"
+    }
+}
+
+/// A tally in one sentence of at most `room` characters, where that is enough for its first part.
+pub fn sentence(parts: Vec<Part>, room: i64) -> str {
+    let out: str = ""
+    let count: u64 = parts.len()
+    while count > 0 {
+        let left: i64 = 0
+        for i in count..parts.len() { left += parts[i].steps }
+        let said: str = ""
+        for i in 0..count {
+            if i > 0 { said.push(if i + 1 == count && left == 0 { " and " } else { ", " }) }
+            said.push(parts[i].text)
+        }
+        if left > 0 {
+            said.push(" and ")
+            said.push(format.plural(left, "more step"))
+        }
+        out = "${said[..1].upper()}${said[1..]}"
+        if out.len().to_i64() <= room { break }
+        count -= 1
+    }
+    out
+}

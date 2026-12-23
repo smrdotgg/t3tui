@@ -1,0 +1,136 @@
+namespace notice_tests
+
+const NOW: i64 = 1_798_000_000_000
+
+/// JSON with single quotes.
+priv fn j(source: str) -> std.json.Value { js.parse(source.replace("'", "\"")) }
+
+priv fn at(minutes: i64) -> str { when.iso(NOW - minutes * 60_000) }
+
+/// A server's threads, and what tells of them. Its clock starts at 0.
+struct Desk {
+    shell: store.Shell
+    notices: notice.Notices
+    now: i64
+    bells: i64
+}
+
+/// Hands every changed thread on, as the app does.
+priv fn heard(mut d: Desk, move item: std.json.Value) {
+    for id in d.shell.apply(item) {
+        let place = d.shell.row_at(id)
+        if place >= 0 && d.notices.noticed(d.shell.threads[place.to_u64()], NOW + d.now) { d.bells += 1 }
+    }
+}
+
+priv fn patch(mut d: Desk, id: str, more: str) {
+    heard(mut d, js.object([("kind", js.s("thread.patched")), ("threadId", js.s(id)), ("patch", j("{$more}"))]))
+}
+
+priv fn put(mut d: Desk, id: str, more: str) {
+    heard(mut d, j("{'kind':'thread.updated','thread':{'id':'$id','status':'completed','createdAt':'${at(300)}','latestRunCompletedAt':'${at(190)}','lastVisitedAt':'${at(1)}',$more}}"))
+}
+
+/// Lets time pass.
+priv fn tick(mut d: Desk, ms: i64) {
+    let end: i64 = d.now + ms
+    while d.notices.next_at() != 0 && d.notices.next_at() <= NOW + end {
+        d.now = d.notices.next_at() - NOW
+        d.bells += d.notices.due(d.shell, NOW + d.now).len().to_i64()
+    }
+    d.now = end
+}
+
+/// One idle thread, "a", and one that works, "b".
+priv fn desk() -> Desk {
+    let d = Desk { shell: store.Shell {}, notices: notice.Notices.new(), now: 0, bells: 0 }
+    put(mut d, "a", "'title':'First'")
+    put(mut d, "b", "'status':'running'")
+    d
+}
+
+const AGENT: str = "{'taskId':'x','kind':'subagent'}"
+
+priv fn ended(minutes: i64) -> str { "'status':'completed','latestRunCompletedAt':'${at(minutes)}','pendingBackgroundTasks':[]" }
+
+test "a waiting thread makes no sound, and one that ends for good makes one" {
+    let d = desk()
+    patch(mut d, "b", "'status':'completed','latestRunCompletedAt':'${at(-1)}','pendingBackgroundTasks':[$AGENT]")
+    tick(mut d, 10_000)
+    assert d.bells == 0
+    // The agents end, the thread goes on, and ends for good.
+    patch(mut d, "b", "'status':'running','pendingBackgroundTasks':[]")
+    patch(mut d, "b", ended(-2))
+    assert d.bells == 0
+    tick(mut d, 999)
+    assert d.bells == 0
+    tick(mut d, 1)
+    assert d.bells == 1
+    patch(mut d, "b", "'title':'Second, renamed'")
+    tick(mut d, 10_000)
+    assert d.bells == 1
+}
+
+test "a run that ends and goes straight on makes no sound" {
+    let d = desk()
+    patch(mut d, "b", ended(-1))
+    tick(mut d, 500)
+    // What it waits for can be listed a moment after the run ends.
+    patch(mut d, "b", "'pendingBackgroundTasks':[$AGENT]")
+    tick(mut d, 10_000)
+    assert d.bells == 0
+    // Woken by its background work, it often goes on after a moment.
+    patch(mut d, "b", "${ended(-3)},'latestRunBackgroundWake':true")
+    tick(mut d, 4_000)
+    assert d.bells == 0
+    tick(mut d, 1_500)
+    assert d.bells == 1
+}
+
+test "sounds for what needs a person, once, and never for what they did themselves" {
+    let d = desk()
+    put(mut d, "c", "'latestRunCompletedAt':'${at(1)}','lastVisitedAt':'${at(9)}'")
+    tick(mut d, 10_000)
+    assert d.bells == 0
+    patch(mut d, "b", "'pendingRuntimeRequest':{'id':'q1','kind':'command'}")
+    assert d.bells == 1
+    patch(mut d, "b", "'title':'Same'")
+    assert d.bells == 1
+    patch(mut d, "b", "'pendingRuntimeRequest':null")
+    patch(mut d, "b", "${ended(-1)},'latestRunStopRequested':true")
+    tick(mut d, 10_000)
+    assert d.bells == 1
+    // One that is put off says nothing.
+    patch(mut d, "a", "'snoozedUntil':'${at(-60)}','pendingRuntimeRequest':{'id':'q2','kind':'command'}")
+    assert d.bells == 1
+}
+
+test "a sign-in sounds each time one is needed, and a monitor's thread once the monitor is over" {
+    let d = desk()
+    let login = "'kind':'command','awaited':true,'needsUserAction':true,'needsUserActionAt'"
+    patch(mut d, "b", "'status':'completed','latestRunCompletedAt':'${at(-1)}','pendingBackgroundTasks':[{'taskId':'x',$login:'${at(3)}'}]")
+    assert d.bells == 1
+    patch(mut d, "b", "'pendingBackgroundTasks':[{'taskId':'y',$login:'${at(2)}'}]")
+    assert d.bells == 2
+    patch(mut d, "b", "'status':'running','pendingBackgroundTasks':[]")
+    patch(mut d, "b", "${ended(-3)},'latestRunBackgroundWake':true,'pendingBackgroundTasks':[{'taskId':'m','kind':'monitor'}]")
+    tick(mut d, 10_000)
+    assert d.bells == 2
+    patch(mut d, "b", "'pendingBackgroundTasks':[]")
+    tick(mut d, 10_000)
+    assert d.bells == 3
+}
+
+test "nothing rings for another server's threads" {
+    let d = desk()
+    patch(mut d, "b", ended(-1))
+    assert d.notices.next_at() == NOW + 1_000
+    d.notices.stop()
+    assert d.notices.next_at() == 0
+    tick(mut d, 10_000)
+    assert d.bells == 0
+    patch(mut d, "b", ended(-2))
+    heard(mut d, j("{'kind':'thread.removed','threadId':'b'}"))
+    tick(mut d, 10_000)
+    assert d.bells == 0
+}
