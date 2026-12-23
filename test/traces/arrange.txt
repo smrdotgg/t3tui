@@ -1,0 +1,589 @@
+styles 17
+-1,-1,0,
+-1,-1,1,
+2,-1,0,
+-1,-1,2,
+8,-1,0,
+5,-1,0,
+-1,-1,8,
+3,-1,8,
+-1,-1,17,
+-1,-1,25,
+-1,-1,24,
+-1,-1,16,
+3,-1,0,
+5,-1,8,
+-1,-1,9,
+2,-1,8,
+1,-1,0,
+rows 165
+ devbox                     ●  « │  Apple                                        VS Code ↗   shop · main   «	1-7:1 28-29:2 31-32:3 33-34:4 36-41:1 81-88:3 89-90:3 93-104:3 107-108:3
+                                 │	33-34:4
+ Threads                         │	1-8:3 33-34:4
+▌  Apple                         │	0-1:5 33-34:4
+▌  shop · main                5m │	0-1:5 3-14:3 30-32:3 33-34:4
+   Birch                         │	33-34:4
+   shop · main               15m │	3-14:3 29-32:3 33-34:4
+   Cedar                         │	33-34:4
+   shop · main               25m │	3-14:3 29-32:3 33-34:4
+   Daisy                         │	33-34:4
+   shop · main               35m │                                 ⠋ Loading	3-14:3 29-32:3 33-34:4 67-76:3
+                                 │  ╭──────────────────────────────────────────────────────────────────────╮	33-34:4 36-108:5
+                                 │  │ › Reply, @ for files, / for commands                                 │	33-34:4 36-37:5 38-39:5 40-74:3 107-108:5
+                                 │  ╰──────────────────────────────────────────────────────────────────────╯	33-34:4 36-108:5
+ Usage                     alt+s │  Claude Opus 5.6 · High · Full access · ? help	27-32:3 33-34:4 36-51:3 52-53:4 54-58:3 59-60:4 61-72:3 73-74:4 75-81:4
+   Daisy                   zz  ✓ │	3-8:6 26-27:3 27-29:6 29-31:3 31-32:6 32-33:3 33-34:4
+   shop · main               35m │                                 ⠋ Loading	3-7:6 7-8:3 8-9:6 9-10:3 10-14:6 29-32:6 33-34:4 67-76:3
+▌  Daisy                         │	0-1:7 1-3:8 3-8:9 8-33:8 33-34:4
+▌  shop · main               35m │	0-1:7 1-3:8 3-7:10 7-8:11 8-9:10 9-10:11 10-14:10 14-29:8 29-32:10 32-33:8 33-34:4
+   shop · main               25m │                                 ⠋ Loading	3-14:3 29-32:3 33-34:4 67-76:3
+▌  Daisy                         │	0-1:12 1-33:8 33-34:4
+▌  shop · main               35m │	0-1:12 1-3:8 3-14:11 14-29:8 29-32:11 32-33:8 33-34:4
+   shop · main               35m │	3-7:6 7-8:3 8-9:6 9-10:3 10-14:6 29-32:6 33-34:4
+▌  Apple                   zz  ✓ │	0-1:13 3-8:6 26-27:3 27-29:6 29-31:3 31-32:6 32-33:3 33-34:4
+▌  shop · main                5m │	0-1:13 3-7:6 7-8:3 8-9:6 9-10:3 10-14:6 30-32:6 33-34:4
+   shop · main               35m │	3-14:3 29-32:3 33-34:4
+▌  Apple                         │	0-1:7 1-3:8 3-8:9 8-33:8 33-34:4
+▌  shop · main                5m │	0-1:7 1-3:8 3-7:10 7-8:11 8-9:10 9-10:11 10-14:10 14-30:8 30-32:10 32-33:8 33-34:4
+▌  Apple                         │	0-1:12 1-33:8 33-34:4
+▌  shop · main                5m │	0-1:12 1-3:8 3-14:11 14-30:8 30-32:11 32-33:8 33-34:4
+▌  shop · main                5m │                                 ⠋ Loading	0-1:7 1-3:8 3-7:10 7-8:11 8-9:10 9-10:11 10-14:10 14-30:8 30-32:10 32-33:8 33-34:4 67-76:3
+▌  shop · main                5m │                                 ⠋ Loading	0-1:12 1-3:8 3-14:11 14-30:8 30-32:11 32-33:8 33-34:4 67-76:3
+ Usage                     alt+s │  Claude Opus 5.6 · High · Full access · ? help	1-6:6 27-32:6 33-34:4 36-51:3 52-53:4 54-58:3 59-60:4 61-72:3 73-74:4 75-81:4
+▌  shop · main                5m │                                 ⠋ Loading	0-1:5 3-14:3 30-32:3 33-34:4 67-76:3
+   Cedar                   zz  ✓ │	3-8:6 26-27:3 27-29:6 29-31:3 31-32:6 32-33:3 33-34:4
+   shop · main               25m │	3-7:6 7-8:3 8-9:6 9-10:3 10-14:6 29-32:6 33-34:4
+▌  Cedar                         │	0-1:7 1-3:8 3-8:9 8-33:8 33-34:4
+▌  shop · main               25m │	0-1:7 1-3:8 3-7:10 7-8:11 8-9:10 9-10:11 10-14:10 14-29:8 29-32:10 32-33:8 33-34:4
+▌  Cedar                         │	0-1:12 1-33:8 33-34:4
+▌  shop · main               25m │	0-1:12 1-3:8 3-14:11 14-29:8 29-32:11 32-33:8 33-34:4
+ devbox                     ●  « │  Apple                                        VS Code ↗   shop · main   «	1-7:14 28-29:15 31-32:3 33-34:4 36-41:1 81-88:3 89-90:3 93-104:3 107-108:3
+ ● Birch                         │	1-2:2 3-8:1 33-34:4
+   shop · main               now │	3-14:3 29-32:3 33-34:4
+                                 │                                 ⠋ Loading	33-34:4 67-76:3
+ ▾ Working 3                   ⠋ │	1-12:3 31-32:5 33-34:4
+ ⠋ Elm                           │	1-2:5 3-6:1 33-34:4
+   shop · main                1m │	3-14:3 30-32:3 33-34:4
+ ⠋ Fir                           │	1-2:5 3-6:1 33-34:4
+   shop · main                2m │	3-14:3 30-32:3 33-34:4
+ ⠋ Gorse                         │  ╭──────────────────────────────────────────────────────────────────────╮	1-2:5 3-8:1 33-34:4 36-108:5
+   shop · main                3m │  │ › Reply, @ for files, / for commands                                 │	3-14:3 30-32:3 33-34:4 36-37:5 38-39:5 40-74:3 107-108:5
+ ⠋ Gorse                   zz  ✓ │  ╭──────────────────────────────────────────────────────────────────────╮	1-2:13 3-8:14 26-27:3 27-29:6 29-31:3 31-32:6 32-33:3 33-34:4 36-108:5
+   shop · main                3m │  │ › Reply, @ for files, / for commands                                 │	3-7:6 7-8:3 8-9:6 9-10:3 10-14:6 30-32:6 33-34:4 36-37:5 38-39:5 40-74:3 107-108:5
+▌⠋ Gorse                         │	0-1:7 1-2:9 2-3:8 3-8:9 8-33:8 33-34:4
+▌  shop · main                3m │	0-1:7 1-3:8 3-7:10 7-8:11 8-9:10 9-10:11 10-14:10 14-30:8 30-32:10 32-33:8 33-34:4
+ ⠋ Fir                           │  ╭──────────────────────────────────────────────────────────────────────╮	1-2:5 3-6:1 33-34:4 36-108:5
+   shop · main                2m │  │ › Reply, @ for files, / for commands                                 │	3-14:3 30-32:3 33-34:4 36-37:5 38-39:5 40-74:3 107-108:5
+▌⠋ Gorse                         │	0-1:12 1-33:8 33-34:4
+▌  shop · main                3m │	0-1:12 1-3:8 3-14:11 14-30:8 30-32:11 32-33:8 33-34:4
+ ▾ Working 3                   ⠋ │	1-2:6 2-3:3 3-10:6 10-11:3 11-12:6 31-32:13 33-34:4
+   Daisy                         │	3-8:6 33-34:4
+   Cedar                         │	3-8:6 33-34:4
+   Birch                         │	3-8:6 33-34:4
+   shop · main               15m │	3-7:6 7-8:3 8-9:6 9-10:3 10-14:6 29-32:6 33-34:4
+▌  Apple                         │	0-1:13 3-8:6 33-34:4
+ ⠋ Gorse                         │	1-2:5 3-8:1 33-34:4
+   shop · main                3m │	3-14:3 30-32:3 33-34:4
+ Pinned                          │	1-7:3 33-34:4
+▌  shop · main                1h │	0-1:5 3-14:3 30-32:3 33-34:4
+   shop · main                1h │	3-14:3 30-32:3 33-34:4
+   Daisy                         │                                 ⠋ Loading	33-34:4 67-76:3
+   shop · main                3h │	3-14:3 30-32:3 33-34:4
+   shop · main                1h │	3-7:6 7-8:3 8-9:6 9-10:3 10-14:6 30-32:6 33-34:4
+▌  shop · main                1h │	0-1:7 1-3:8 3-7:10 7-8:11 8-9:10 9-10:11 10-14:10 14-30:8 30-32:10 32-33:8 33-34:4
+▌  shop · main                1h │	0-1:12 1-3:8 3-14:11 14-30:8 30-32:11 32-33:8 33-34:4
+▌  shop · main                1h │	0-1:13 3-7:6 7-8:3 8-9:6 9-10:3 10-14:6 30-32:6 33-34:4
+   Birch                   zz  ✓ │	3-8:6 26-27:3 27-29:6 29-31:3 31-32:6 32-33:3 33-34:4
+▌  Birch                         │	0-1:7 1-3:8 3-8:9 8-33:8 33-34:4
+ Usage                     alt+s │  Too old for that	27-32:3 33-34:4 36-52:16
+   Birch                         │	0-33:8 33-34:4
+   shop · main               15m │	0-3:8 3-14:11 14-29:8 29-32:11 32-33:8 33-34:4
+                                 │  ╭──────────────────────────────────────────────────────────────────────╮	33-34:4 36-108:4
+                                 │  │ › Reply, @ for files, / for commands                                 │	33-34:4 36-37:4 38-39:4 40-74:3 107-108:4
+                                 │  ╰──────────────────────────────────────────────────────────────────────╯	33-34:4 36-108:4
+   shop · main               15m │                                 ⠋ Loading	0-3:8 3-14:11 14-29:8 29-32:11 32-33:8 33-34:4 67-76:3
+ devbox                     ●  « │  Birch                                        VS Code ↗   shop · main   «	1-7:1 28-29:2 31-32:3 33-34:4 36-41:1 81-88:3 89-90:3 93-104:3 107-108:3
+   Apple                         │	33-34:4
+   shop · main                5m │	3-14:3 30-32:3 33-34:4
+▌  Birch                   zz  ✓ │	0-1:13 3-8:6 26-27:3 27-29:6 29-31:3 31-32:6 32-33:3 33-34:4
+▌  shop · main               15m │	0-1:13 3-7:6 7-8:3 8-9:6 9-10:3 10-14:6 29-32:6 33-34:4
+▌  Birch                         │	0-1:13 3-8:6 33-34:4
+▌  Willow                        │	0-1:13 3-9:10 33-34:4
+ devbox                     ●  « │  Willow                                       VS Code ↗   shop · main   «	1-7:1 28-29:2 31-32:3 33-34:4 36-42:1 81-88:3 89-90:3 93-104:3 107-108:3
+▌  Willow                  zz  ✓ │	0-1:13 3-9:6 26-27:3 27-29:6 29-31:3 31-32:6 32-33:3 33-34:4
+                                 │  │ › hi                                                                 │	33-34:4 36-37:5 38-39:5 107-108:5
+▌  Birch                         │	0-1:13 3-8:10 33-34:4
+▌  Birch tree                    │	0-1:13 3-8:10 9-13:10 33-34:4
+ devbox                     ●  « │  Birch tree                                   VS Code ↗   shop · main   «	1-7:1 28-29:2 31-32:3 33-34:4 36-46:1 81-88:3 89-90:3 93-104:3 107-108:3
+▌  Birch tree                    │	0-1:5 33-34:4
+▌  shop · main               15m │	0-1:5 3-14:3 29-32:3 33-34:4
+ devbox                     ●  « │  Cedar                                        VS Code ↗   shop · main   «	1-7:1 28-29:2 31-32:3 33-34:4 36-41:1 81-88:3 89-90:3 93-104:3 107-108:3
+   Birch tree                    │	33-34:4
+▌  Cedar                   zz  ✓ │	0-1:13 3-8:6 26-27:3 27-29:6 29-31:3 31-32:6 32-33:3 33-34:4
+▌  shop · main               25m │	0-1:13 3-7:6 7-8:3 8-9:6 9-10:3 10-14:6 29-32:6 33-34:4
+▌  Cedar                         │	0-1:13 3-8:6 33-34:4
+▌  Nothing                       │	0-1:13 3-10:10 33-34:4
+▌  Cedar                         │	0-1:5 33-34:4
+▌  shop · main               25m │	0-1:5 3-14:3 29-32:3 33-34:4
+ devbox                     ●  « │  Daisy                                        VS Code ↗   shop · main   «	1-7:1 28-29:2 31-32:3 33-34:4 36-41:1 81-88:3 89-90:3 93-104:3 107-108:3
+▌  Daisy                   zz  ✓ │	0-1:13 3-8:6 26-27:3 27-29:6 29-31:3 31-32:6 32-33:3 33-34:4
+▌  shop · main               35m │                                 ⠋ Loading	0-1:13 3-7:6 7-8:3 8-9:6 9-10:3 10-14:6 29-32:6 33-34:4 67-76:3
+▌  Daisy                         │	0-1:13 3-8:6 33-34:4
+▌                                │	0-1:13 33-34:4
+  » Birch                                              shop · main   »  │ ↗ Open in VS Code             alt+o	2-3:3 4-9:1 55-66:3 69-70:3 72-73:4 74-75:5 104-109:3
+                                                                        │   shop	72-73:4
+                                                                        │	72-73:4
+                                                                        │ Side chats	72-73:4 74-84:3
+                                                                        │ + New side chat	72-73:4 74-75:5
+                                                                        │ Terminals	72-73:4 74-83:3
+                                                                        │ + New terminal               ctrl+t	72-73:4 74-75:5 103-109:3
+                               ⠋ Loading                                │	31-40:3 72-73:4
+  ╭──────────────────────────────────────────────────────────────────╮  │	2-70:5 72-73:4
+  │ › Reply, @ for files, / for commands                             │  │	2-3:5 4-5:5 6-40:3 69-70:5 72-73:4
+  ╰──────────────────────────────────────────────────────────────────╯  │	2-70:5 72-73:4
+  Claude Opus 5.6 · High · Full access · ? help                         │	2-17:3 18-19:4 20-24:3 25-26:4 27-38:3 39-40:4 41-47:4 72-73:4
+                 ╭ Rename thread ───────────────────────────────────────────────────────────╮	17-18:5 18-33:1 33-93:5
+                 │  Birch                                                                   │	17-18:5 20-25:11 92-93:5
+                 ╰──────────────────────────────────────────────────────────────────────────╯	17-93:5
+                 │                                                                          │	17-18:5 92-93:5
+                 │  Hazel                                                                   │	17-18:5 92-93:5
+  » Hazel                                              shop · main   »  │ ↗ Open in VS Code             alt+o	2-3:3 4-9:1 55-66:3 69-70:3 72-73:4 74-75:5 104-109:3
+                 │  Hazel                                                                   │	17-18:5 20-25:11 92-93:5
+                 ╭──────────────────────────────────────────────────────────────────────────╮	17-93:5
+                 │  Search threads and commands                                             │	17-18:5 20-47:3 92-93:5
+                 │  Apple  shop                                                             │          ctrl+t	17-18:5 18-27:8 27-31:11 31-92:8 92-93:5 103-109:3
+                 │  Hazel  shop                                                             │	17-18:5 27-31:3 92-93:5
+                 │  Cedar  shop                                                             │	17-18:5 27-31:3 92-93:5
+                 │  Daisy  shop                                                             │	17-18:5 27-31:3 92-93:5
+                 │  New thread                                                      ctrl+n  │	17-18:5 84-90:3 92-93:5
+                 │  Change model                                                    ctrl+l  │	17-18:5 84-90:3 92-93:5
+                 │  Change model options                                             alt+e  │	17-18:5 85-90:3 92-93:5
+                 │  Change permissions                                               alt+p  │	17-18:5 85-90:3 92-93:5
+                 │  Plan mode                                                    shift+tab  │	17-18:5 81-90:3 92-93:5
+                 │  Changes in this thread                                          ctrl+g  │	17-18:5 84-90:3 92-93:5
+                 │  Changes in the last turn                                                │	17-18:5 92-93:5
+                 │  New side chat                                                           │	17-18:5 92-93:5
+                 │  Fork from a message…                                                    │	17-18:5 92-93:5
+                 │  Terminal                                                        ctrl+t  │	17-18:5 84-90:3 92-93:5
+                 │  zzz                                                                     │	17-18:5 92-93:5
+                 │  Nothing matches.                                                        │          ctrl+t	17-18:5 20-36:3 92-93:5 103-109:3
+ Usage                     alt+s │  No	27-32:3 33-34:4 36-38:16
+                                 │  ╭ Shell command ───────────────────────────────────────────────────────╮	33-34:4 36-108:2
+                                 │  │ › !git status @src                                                   │	33-34:4 36-37:2 38-39:2 107-108:2
+                                 │  ╰──────────────────────────────────────────────────────────────────────╯	33-34:4 36-108:2
+ devbox                     ●  « │  Terminal ×   +                                                ctrl+t back	1-7:1 28-29:2 31-32:3 33-34:4 35-45:8 45-47:11 48-51:5 98-109:3
+ Usage                     alt+s │ ⠋ Opening	27-32:3 33-34:4 35-44:3
+                                 │ $	33-34:4
+ Usage                     alt+s │ alt+n new   ctrl+pgup/pgdn next   shift+pgup look back   drag to copy	27-32:3 33-34:4 35-104:4
+                                 │  │ › !                                                                  │	33-34:4 36-37:2 38-39:2 107-108:2
+ devbox                     ●  « │  New thread                                          VS Code ↗   shop   «	1-7:1 28-29:2 31-32:3 33-34:4 36-46:1 88-95:3 96-97:3 100-104:3 107-108:3
+                                 │  Project    shop  ~/shop   ctrl+n	33-34:4 36-43:3 53-59:3 62-68:4
+                                 │  Workspace  Current checkout   alt+w	33-34:4 36-45:3 66-71:4
+                                 │  │ › What should the agent do?                                          │	33-34:4 36-37:5 38-39:5 40-65:3 107-108:5
+                                 │  │ › !ls                                                                │	33-34:4 36-37:2 38-39:2 107-108:2
+ Usage                     alt+s │  Start the thread first. Its commands run in its folder.	27-32:3 33-34:4
+shapes 62
+["columns","rows","config","truecolor","now","told"]
+["servers","last","model","sidebar","sidebarColumns","aside","asideColumns","fold","popup","tips","mouseNotice","autoUpdate","editor","open","usage"]
+["id","name","base","token","expiresAt","ssh","route"]
+["type","config"]
+["providers","settings"]
+["instanceId","displayName","enabled","installed","slashCommands","skills","models"]
+["name","description"]
+["name","description","enabled"]
+["slug","name","isDefault","capabilities"]
+["optionDescriptors"]
+["id","label","type","options"]
+["id","label"]
+["id","label","isDefault"]
+["slug","name","capabilities"]
+[]
+["defaultRuntimeMode"]
+["kind","snapshot"]
+["projects","threads"]
+["id","title","workspaceRoot","archivedAt"]
+["id","projectId","title","status","branch","worktreePath","modelSelection","runtimeMode","interactionMode","lineage","pendingRuntimeRequest","createdAt","latestUserMessageAt","latestRunCompletedAt","lastVisitedAt","archivedAt","deletedAt","settledOverride","snoozedUntil","pinnedAt"]
+["instanceId","model"]
+["relationshipToParent"]
+["op","said","input","drew","rows","calls","out","gets","cursor"]
+["type","commandId","threadId","visitedAt"]
+["op","said","input","drew","rows","out"]
+["op","said","input","drew"]
+["op","said","input","drew","rows"]
+["op","said","input"]
+["op","said","input","drew","rows","calls","out"]
+["type","commandId","threadId","orderKey"]
+["op","said","input","replies"]
+["at","value"]
+["kind"]
+["op","said","input","gets"]
+["activeOrderKey","activeOrderAt"]
+["latestRunCompletedAt"]
+["op","said","input","drew","rows","calls","out","cursor"]
+["latestRunRequestedAt","updatedAt"]
+["op","said","input","calls"]
+["op","said","input","unseen"]
+["op","said","input","drew","rows","replies"]
+["at","error"]
+["op","said","input","drew","rows","calls","cursor"]
+["op","said","input","drew","rows","calls"]
+["op","said","input","drew","rows","calls","gets"]
+["op","said","input","drew","rows","out","cursor"]
+["op","said","input","drew","rows","gets","cursor"]
+["type","commandId","threadId","title"]
+["op","said","input","drew","rows","cursor"]
+["op","said","input","drew","rows","out","gets","cursor"]
+["op","said","input","drew","rows","calls","out","saved","config","cursor"]
+["threadId"]
+["op","said","input","drew","replies"]
+["op","said","input","drew","unseen","calls","out","cursor"]
+["op","said","input","rows"]
+["op","said","input","drew","rows","out","replies"]
+["type","snapshot"]
+["status","history","cols","rows"]
+["op","said","input","calls","replies"]
+["threadId","terminalId","data"]
+["op","said","input","result"]
+["op","said","input","drew","rows","gets"]
+values 75
+[0,[3,"env-1","devbox","http://127.0.0.1:3773","secret",1797126400000,"",""]]
+[2,[-1,0],"env-1",null,true,34,true,38,true,true,true,true,true,"",[0],""]
+[4,"snapshot",[5,[0,[6,"claude","Claude",true,true,[0,[7,"review","Review the changes"]],[0,[8,"tidy","Tidy up",true]],[0,[9,"opus","Claude Opus 5.6",true,[10,[0,[11,"effort","Reasoning","select",[0,[12,"low","Low"],[13,"high","High",true]]]]]],[14,"haiku","Claude Haiku 5.5",[15]]]]],[16,"full-access"]]]
+[0,[19,"p1","shop","/home/dev/shop",null]]
+[21,"claude","opus"]
+[22,null]
+"2026-12-01T07:00:00.000Z"
+"2026-12-01T11:55:00.000Z"
+"2026-12-01T11:59:00.000Z"
+[20,"Apple","p1","Apple","completed","main",null,[-1,4],"full-access","default",[-1,5],null,[-1,6],"2026-12-01T11:50:00.000Z",[-1,7],[-1,8],null,null,null,null,null]
+[20,"Birch","p1","Birch","completed","main",null,[-1,4],"full-access","default",[-1,5],null,[-1,6],"2026-12-01T11:40:00.000Z","2026-12-01T11:45:00.000Z",[-1,8],null,null,null,null,null]
+[20,"Cedar","p1","Cedar","completed","main",null,[-1,4],"full-access","default",[-1,5],null,[-1,6],"2026-12-01T11:30:00.000Z","2026-12-01T11:35:00.000Z",[-1,8],null,null,null,null,null]
+[20,"Daisy","p1","Daisy","completed","main",null,[-1,4],"full-access","default",[-1,5],null,[-1,6],"2026-12-01T11:20:00.000Z","2026-12-01T11:25:00.000Z",[-1,8],null,null,null,null,null]
+[1,110,32,[-1,1],false,1796126400000,[0,[-1,2],[17,"snapshot",[18,[-1,3],[0,[-1,9],[-1,10],[-1,11],[-1,12]]]]]]
+[0,0,5,0,5,1,1,6,2,5,8,1,1,9,2,7,11,1,1,12,2,9,14,1,1,15,1,1,16,1,1,17,1,1,18,1,1,19,1,1,20,1,1,21,1,1,22,1,1,23,1,1,24,1,1,25,1,1,26,1,1,27,1,1,28,4,11]
+"orchestration.dispatchCommand"
+"2026-12-01T12:00:00.000Z"
+[0,[0,[-1,15],[24,"thread.visit","<<u1>>","Apple",[-1,16]]]]
+[0,[0,"terminal","\u001b]0;t3tui\u0007"],[0,"terminal","\u001b]0;Apple · t3tui\u0007"]]
+"input \"\\u001b[<0;6;13M\""
+[0,[0,"mouse","press","left",5,12,0]]
+[0,"terminal","\u001b]22;pointer\u001b\\"]
+[0,[-1,21]]
+"input \"\\u001b[<32;6;12M\""
+[0,[0,"mouse","drag","left",5,11,0]]
+[0,[0,"terminal","\u001b]22;default\u001b\\"]]
+"input \"\\u001b[<32;6;11M\""
+[0,[0,"mouse","drag","left",5,10,0]]
+[0,[0,"terminal","\u001b]22;grabbing\u001b\\"]]
+"input \"\\u001b[<32;6;10M\""
+[0,[0,"mouse","drag","left",5,9,0]]
+"input \"\\u001b[<32;6;9M\""
+[0,[0,"mouse","drag","left",5,8,0]]
+"input \"\\u001b[<32;6;8M\""
+[0,[0,"mouse","drag","left",5,7,0]]
+"input \"\\u001b[<32;6;7M\""
+[0,[0,"mouse","drag","left",5,6,0]]
+"session.sent(\"thread.active.reorder\")"
+"input \"\\u001b[<0;6;7m\""
+[0,[0,"mouse","release","left",5,6,0]]
+[0,[32,0,[15]],[32,1,[15]],[33,"time"]]
+"input \"\\u001b[<32;6;5M\""
+[0,[0,"mouse","drag","left",5,4,0]]
+"input \"\\u001b[<32;6;6M\""
+[0,[0,"mouse","drag","left",5,5,0]]
+"input \"\\u001b[<32;6;13M\""
+[0,[0,"mouse","drag","left",5,12,0]]
+"input \"\\u001b[<32;6;14M\""
+[0,[0,"mouse","drag","left",5,13,0]]
+"input \"\\u001b[<32;6;15M\""
+[0,[0,"mouse","drag","left",5,14,0]]
+"input \"\\u001b[<32;6;29M\""
+[0,[0,"mouse","drag","left",5,28,0]]
+"input \"\\u001b[<32;6;30M\""
+[0,[0,"mouse","drag","left",5,29,0]]
+"input \"\\u001b[<32;6;32M\""
+[0,[0,"mouse","drag","left",5,31,0]]
+"input \"\\u001b[<0;6;10M\""
+[0,[0,"mouse","press","left",5,9,0]]
+"2026-12-01T08:50:00.000Z"
+"input \"\\u001b[<0;6;4m\""
+[0,[0,"mouse","release","left",5,3,0]]
+"2026-12-01T12:01:00.000Z"
+"2026-12-01T08:40:00.000Z"
+[0,[32,0,[15]],[32,1,[15]],[32,2,[15]],[32,3,[15]],[33,"time"]]
+"input \"\\u001b[<0;6;10m\""
+[0,[0,"mouse","release","left",5,9,0]]
+"input \"\\u001b[<0;6;7M\""
+[0,[0,"mouse","press","left",5,6,0]]
+[0,[0,"terminal","\u001b]0;Birch · t3tui\u0007"]]
+[0,[0,"terminal","\u001b]22;text\u001b\\"]]
+[0,[0,"char","W",0,1],[0,"char","i",0,1],[0,"char","l",0,1],[0,"char","l",0,1],[0,"char","o",0,1],[0,"char","w",0,1]]
+"session.sent(\"thread.metadata.update\")"
+"input \"\\u001b[<0;6;13m\""
+[0,[0,"mouse","release","left",5,12,0]]
+trace 59 arrange-03 a thread is dragged to another place among the idle ones, and stays there until something new
+58 [-1,13]
+[23,"start","start",null,true,[-1,14],[-1,17],[-1,18],[0,[0,"thread.id","Apple"]],[0,40,29]]
+[25,"keys",[-1,19],[-1,20],true,[0,12,2,15],[-1,22]]
+[25,"keys",[-1,23],[-1,24],true,[0,12,2,9],[-1,25]]
+[25,"keys",[-1,26],[-1,27],true,[0,9,2,17,12,1,7,13,1,19],[-1,28]]
+[26,"keys",[-1,29],[-1,30],true]
+[27,"keys",[-1,31],[-1,32],true,[0,9,2,20]]
+[27,"keys",[-1,33],[-1,34],true,[0,6,2,17,9,2,5]]
+[26,"keys",[-1,35],[-1,36],true]
+[28,"nothing",[-1,37],null]
+[29,"keys",[-1,38],[-1,39],true,[0,6,1,15,7,1,22],[0,[0,[-1,15],[30,"thread.active.reorder","<<u2>>","Daisy","0zrkjsm"]]],[-1,22]]
+[31,"tick","tick 0",0,[-1,40]]
+[34,"nothing",[-1,37],null,[0,[0,"thread.id","Apple"]]]
+[26,"patch","patch",[0,"Daisy",[35,"0zrkjsm",[-1,16]]],true]
+[27,"keys","input \"\\u001b[<0;6;4M\"",[0,[0,"mouse","press","left",5,3,0]],true,[0,3,2,23,6,1,9,7,1,25]]
+[26,"keys",[-1,41],[-1,42],true]
+[25,"keys",[-1,43],[-1,44],true,[0,3,2,3],[-1,25]]
+[25,"keys",[-1,35],[-1,36],true,[0,3,1,9,4,1,25,6,2,26],[-1,28]]
+[26,"keys",[-1,33],[-1,34],true]
+[27,"keys",[-1,31],[-1,32],true,[0,6,2,28]]
+[27,"keys",[-1,29],[-1,30],true,[0,6,2,5,9,2,26]]
+[26,"keys",[-1,26],[-1,27],true]
+[27,"keys",[-1,23],[-1,24],true,[0,9,2,28]]
+[27,"keys",[-1,45],[-1,46],true,[0,9,2,7,12,1,26,13,1,30]]
+[26,"keys",[-1,47],[-1,48],true]
+[27,"keys",[-1,49],[-1,50],true,[0,12,1,28,13,1,31]]
+[26,"keys","input \"\\u001b[<32;6;16M\"",[0,[0,"mouse","drag","left",5,15,0]],true]
+[26,"keys","input \"\\u001b[<32;6;17M\"",[0,[0,"mouse","drag","left",5,16,0]],true]
+[26,"keys","input \"\\u001b[<32;6;18M\"",[0,[0,"mouse","drag","left",5,17,0]],true]
+[26,"keys","input \"\\u001b[<32;6;19M\"",[0,[0,"mouse","drag","left",5,18,0]],true]
+[26,"keys","input \"\\u001b[<32;6;20M\"",[0,[0,"mouse","drag","left",5,19,0]],true]
+[26,"keys","input \"\\u001b[<32;6;21M\"",[0,[0,"mouse","drag","left",5,20,0]],true]
+[26,"keys","input \"\\u001b[<32;6;22M\"",[0,[0,"mouse","drag","left",5,21,0]],true]
+[26,"keys","input \"\\u001b[<32;6;23M\"",[0,[0,"mouse","drag","left",5,22,0]],true]
+[26,"keys","input \"\\u001b[<32;6;24M\"",[0,[0,"mouse","drag","left",5,23,0]],true]
+[26,"keys","input \"\\u001b[<32;6;25M\"",[0,[0,"mouse","drag","left",5,24,0]],true]
+[26,"keys","input \"\\u001b[<32;6;26M\"",[0,[0,"mouse","drag","left",5,25,0]],true]
+[26,"keys","input \"\\u001b[<32;6;27M\"",[0,[0,"mouse","drag","left",5,26,0]],true]
+[26,"keys","input \"\\u001b[<32;6;28M\"",[0,[0,"mouse","drag","left",5,27,0]],true]
+[26,"keys",[-1,51],[-1,52],true]
+[26,"keys",[-1,53],[-1,54],true]
+[26,"keys","input \"\\u001b[<32;6;31M\"",[0,[0,"mouse","drag","left",5,30,0]],true]
+[27,"keys",[-1,55],[-1,56],true,[0,31,1,32]]
+[29,"keys","input \"\\u001b[<0;6;32m\"",[0,[0,"mouse","release","left",5,31,0]],true,[0,12,1,3,13,1,33],[0,[0,[-1,15],[30,"thread.active.reorder","<<u3>>","Apple","0zw"]]],[-1,22]]
+[27,"keys",[-1,57],[-1,58],true,[0,9,2,34,31,1,14]]
+[25,"keys",[-1,31],[-1,32],true,[0,9,2,7],[-1,25]]
+[25,"keys",[-1,33],[-1,34],true,[0,6,2,36,9,2,5],[-1,28]]
+[26,"keys",[-1,35],[-1,36],true]
+[27,"keys",[-1,43],[-1,44],true,[0,6,2,38]]
+[27,"keys",[-1,41],[-1,42],true,[0,3,2,36,6,1,9,7,1,25]]
+[26,"keys","input \"\\u001b[<32;6;4M\"",[0,[0,"mouse","drag","left",5,3,0]],true]
+[27,"keys","input \"\\u001b[<32;6;3M\"",[0,[0,"mouse","drag","left",5,2,0]],true,[0,3,2,38]]
+[26,"keys","input \"\\u001b[<32;6;2M\"",[0,[0,"mouse","drag","left",5,1,0]],true]
+[27,"keys","input \"\\u001b[<32;6;1M\"",[0,[0,"mouse","drag","left",5,0,0]],true,[0,0,1,40]]
+[29,"keys","input \"\\u001b[<0;6;1m\"",[0,[0,"mouse","release","left",5,0,0]],true,[0,3,2,7],[0,[0,[-1,15],[30,"thread.active.reorder","<<u4>>","Cedar","0zrkjsl"]]],[-1,22]]
+[28,"nothing",[-1,37],null]
+[27,"patch","patch",[0,"Birch",[36,"2026-12-01T12:02:00.000Z"]],true,[0,3,2,41,6,2,7,9,1,9,10,1,25]]
+[31,"flush","flush",null,[0,[32,2,[15]],[32,3,[15]]]]
+[28,"end","end",null]
+trace 42 arrange-04 working threads are arranged too, and only among themselves
+41 [1,110,40,[2,[-1,0],"env-1",null,true,34,true,38,true,true,true,true,true,"",[0,"working"],""],false,1796126400000,[0,[-1,2],[17,"snapshot",[18,[-1,3],[0,[-1,9],[-1,10],[-1,11],[-1,12],[20,"Elm","p1","Elm","running","main",null,[-1,4],"full-access","default",[-1,5],null,[-1,6],[-1,8],[-1,59],[-1,8],null,null,null,null,null],[20,"Fir","p1","Fir","running","main",null,[-1,4],"full-access","default",[-1,5],null,[-1,6],"2026-12-01T11:58:00.000Z",[-1,59],[-1,8],null,null,null,null,null],[20,"Gorse","p1","Gorse","running","main",null,[-1,4],"full-access","default",[-1,5],null,[-1,6],"2026-12-01T11:57:00.000Z",[-1,59],[-1,8],null,null,null,null,null]]]]]]
+[37,"start","start",null,true,[0,0,5,0,5,1,1,6,2,5,8,1,1,9,2,7,11,1,1,12,1,9,13,1,25,14,1,1,15,1,1,16,1,1,17,1,43,18,1,1,19,1,1,20,1,1,21,1,1,22,1,1,23,1,1,24,1,1,25,1,1,26,1,1,27,1,1,28,1,1,29,3,44,32,1,1,33,2,47,35,1,1,36,2,49,38,2,13],[-1,17],[-1,18],[0,40,37]]
+[25,"keys","input \"\\u001b[<0;6;37M\"",[0,[0,"mouse","press","left",5,36,0]],true,[0,36,2,51],[-1,22]]
+[25,"keys","input \"\\u001b[<32;6;36M\"",[0,[0,"mouse","drag","left",5,35,0]],true,[0,36,2,49],[-1,25]]
+[25,"keys","input \"\\u001b[<32;6;35M\"",[0,[0,"mouse","drag","left",5,34,0]],true,[0,33,2,53,36,2,55],[-1,28]]
+[26,"keys","input \"\\u001b[<32;6;34M\"",[0,[0,"mouse","drag","left",5,33,0]],true]
+[27,"keys","input \"\\u001b[<32;6;33M\"",[0,[0,"mouse","drag","left",5,32,0]],true,[0,33,2,57]]
+[27,"keys",[-1,55],[-1,56],true,[0,30,2,53,33,2,45]]
+[26,"keys","input \"\\u001b[<32;6;31M\"",[0,[0,"mouse","drag","left",5,30,0]],true]
+[27,"keys",[-1,53],[-1,54],true,[0,29,1,59,30,2,57]]
+[27,"keys",[-1,51],[-1,52],true,[0,29,1,44]]
+[26,"keys","input \"\\u001b[<32;6;28M\"",[0,[0,"mouse","drag","left",5,27,0]],true]
+[26,"keys","input \"\\u001b[<32;6;27M\"",[0,[0,"mouse","drag","left",5,26,0]],true]
+[26,"keys","input \"\\u001b[<32;6;26M\"",[0,[0,"mouse","drag","left",5,25,0]],true]
+[26,"keys","input \"\\u001b[<32;6;25M\"",[0,[0,"mouse","drag","left",5,24,0]],true]
+[26,"keys","input \"\\u001b[<32;6;24M\"",[0,[0,"mouse","drag","left",5,23,0]],true]
+[26,"keys","input \"\\u001b[<32;6;23M\"",[0,[0,"mouse","drag","left",5,22,0]],true]
+[26,"keys","input \"\\u001b[<32;6;22M\"",[0,[0,"mouse","drag","left",5,21,0]],true]
+[26,"keys","input \"\\u001b[<32;6;21M\"",[0,[0,"mouse","drag","left",5,20,0]],true]
+[26,"keys","input \"\\u001b[<32;6;20M\"",[0,[0,"mouse","drag","left",5,19,0]],true]
+[26,"keys","input \"\\u001b[<32;6;19M\"",[0,[0,"mouse","drag","left",5,18,0]],true]
+[26,"keys","input \"\\u001b[<32;6;18M\"",[0,[0,"mouse","drag","left",5,17,0]],true]
+[26,"keys","input \"\\u001b[<32;6;17M\"",[0,[0,"mouse","drag","left",5,16,0]],true]
+[26,"keys","input \"\\u001b[<32;6;16M\"",[0,[0,"mouse","drag","left",5,15,0]],true]
+[26,"keys",[-1,49],[-1,50],true]
+[27,"keys",[-1,47],[-1,48],true,[0,12,1,60,13,1,22]]
+[26,"keys",[-1,45],[-1,46],true]
+[27,"keys",[-1,23],[-1,24],true,[0,12,1,9,13,1,25]]
+[27,"keys",[-1,26],[-1,27],true,[0,9,1,61,10,1,35]]
+[26,"keys",[-1,29],[-1,30],true]
+[27,"keys",[-1,31],[-1,32],true,[0,9,2,7]]
+[27,"keys",[-1,33],[-1,34],true,[0,6,2,62]]
+[26,"keys",[-1,35],[-1,36],true]
+[27,"keys",[-1,43],[-1,44],true,[0,6,2,5]]
+[27,"keys",[-1,41],[-1,42],true,[0,3,1,64,4,1,24]]
+[26,"keys","input \"\\u001b[<32;6;4M\"",[0,[0,"mouse","drag","left",5,3,0]],true]
+[29,"keys",[-1,60],[-1,61],true,[0,3,1,23,30,2,65],[0,[0,[-1,15],[30,"thread.active.reorder","<<u2>>","Gorse","0zrkjsl"]]],[-1,22]]
+[31,"tick","tick 0",0,[-1,40]]
+[28,"nothing",[-1,37],null]
+[26,"patch","patch",[0,"Gorse",[38,[-1,62],[-1,62]]],true]
+[28,"flush","flush",null]
+[28,"end","end",null]
+trace 23 arrange-05 pinned threads all get a place with the first move
+22 [1,110,32,[-1,1],false,1796126400000,[0,[-1,2],[17,"snapshot",[18,[-1,3],[0,[20,"Apple","p1","Apple","completed","main",null,[-1,4],"full-access","default",[-1,5],null,"2026-12-01T10:20:00.000Z",[-1,63],[-1,59],[-1,8],null,null,null,null,[-1,7]],[20,"Birch","p1","Birch","completed","main",null,[-1,4],"full-access","default",[-1,5],null,"2026-12-01T10:19:00.000Z",[-1,63],[-1,59],[-1,8],null,null,null,null,[-1,7]],[20,"Cedar","p1","Cedar","completed","main",null,[-1,4],"full-access","default",[-1,5],null,"2026-12-01T10:18:00.000Z",[-1,63],[-1,59],[-1,8],null,null,null,null,[-1,7]],[20,"Daisy","p1","Daisy","completed","main",null,[-1,4],"full-access","default",[-1,5],null,[-1,6],[-1,63],[-1,59],[-1,8],null,null,null,null,null]]]]]]
+[37,"start","start",null,true,[0,0,2,0,2,1,67,3,1,3,4,1,68,5,1,1,6,1,5,7,1,69,8,1,1,9,1,7,10,1,69,11,2,1,13,2,70,15,1,1,16,1,1,17,1,1,18,1,1,19,1,1,20,1,1,21,1,1,22,1,1,23,1,1,24,1,1,25,1,1,26,1,1,27,1,1,28,4,11],[-1,17],[-1,18],[0,40,29]]
+[25,"keys",[-1,57],[-1,58],true,[0,9,1,34,10,1,72],[-1,22]]
+[25,"keys",[-1,31],[-1,32],true,[0,9,1,7,10,1,69],[-1,25]]
+[25,"keys",[-1,33],[-1,34],true,[0,6,1,36,7,1,73,9,1,5],[-1,28]]
+[26,"keys",[-1,35],[-1,36],true]
+[27,"keys",[-1,43],[-1,44],true,[0,6,1,38,7,1,74]]
+[27,"keys",[-1,41],[-1,42],true,[0,3,1,36,4,1,73,6,1,3,7,1,68]]
+[26,"keys","input \"\\u001b[<32;6;4M\"",[0,[0,"mouse","drag","left",5,3,0]],true]
+[29,"keys",[-1,38],[-1,39],true,[0,3,1,7,4,1,69,6,1,23,7,1,75],[0,[0,[-1,15],[30,"thread.pin.reorder","<<u2>>","Cedar","gn"]],[0,[-1,15],[30,"thread.pin.reorder","<<u3>>","Apple","nb"]],[0,[-1,15],[30,"thread.pin.reorder","<<u4>>","Birch","tn"]]],[-1,22]]
+[31,"tick","tick 0",0,[-1,64]]
+[28,"nothing","session.sent(\"thread.pin.reorder\")",null]
+[28,"nothing",[-1,37],null]
+[27,"keys",[-1,57],[-1,58],true,[0,6,1,3,7,1,68,9,1,76,10,1,72]]
+[25,"keys",[-1,31],[-1,32],true,[0,9,1,5,10,1,69],[-1,25]]
+[25,"keys",[-1,33],[-1,34],true,[0,6,1,77,7,1,73,9,1,3,10,1,68],[-1,28]]
+[26,"keys",[-1,35],[-1,36],true]
+[29,"keys",[-1,65],[-1,66],true,[0,6,1,5,7,1,69,9,1,23,10,1,75],[0,[0,[-1,15],[30,"thread.pin.reorder","<<u5>>","Birch","k"]]],[-1,22]]
+[28,"nothing","session.sent(\"thread.pin.reorder\")",null]
+[39,"app","togglePinned(\"Daisy\")",[0,"togglePinned","Daisy"],[0,[0,[-1,15],[30,"thread.pin","<<u6>>","Daisy","d"]]]]
+[28,"nothing","session.sent(\"thread.pin\")",null]
+[31,"flush","flush",null,[0,[32,4,[15]],[32,5,[15]]]]
+[28,"end","end",null]
+trace 25 arrange-06 escape lets go of a dragged thread, and a refusal puts it back
+24 [-1,13]
+[37,"start","start",null,true,[-1,14],[-1,17],[-1,18],[0,40,29]]
+[25,"keys",[-1,57],[-1,58],true,[0,9,2,34],[-1,22]]
+[25,"keys",[-1,31],[-1,32],true,[0,9,2,7],[-1,25]]
+[25,"keys",[-1,33],[-1,34],true,[0,6,2,36,9,2,5],[-1,28]]
+[26,"keys",[-1,35],[-1,36],true]
+[27,"keys",[-1,43],[-1,44],true,[0,6,2,38]]
+[27,"keys",[-1,41],[-1,42],true,[0,3,2,36,6,2,3]]
+[26,"keys","input \"\\u001b[<32;6;4M\"",[0,[0,"mouse","drag","left",5,3,0]],true]
+[25,"keys","press escape",[0,[0,"escape","",0,1]],true,[0,3,2,23,6,2,5,9,2,7],[-1,22]]
+[31,"tick","tick 60",60,[0,[32,0,[15]],[33,"time"]]]
+[26,"keys",[-1,41],[-1,42],true]
+[26,"keys",[-1,60],[-1,61],true]
+[40,"nothing",[-1,37],null,true]
+[28,"nothing","session.refuse = \"Too old for that\"",null]
+[27,"keys",[-1,57],[-1,58],true,[0,3,2,3,9,2,34]]
+[25,"keys",[-1,31],[-1,32],true,[0,9,2,7],[-1,25]]
+[25,"keys",[-1,33],[-1,34],true,[0,6,2,36,9,2,5],[-1,28]]
+[26,"keys",[-1,35],[-1,36],true]
+[27,"keys",[-1,43],[-1,44],true,[0,6,2,38]]
+[27,"keys",[-1,41],[-1,42],true,[0,3,2,36,6,2,3]]
+[26,"keys","input \"\\u001b[<32;6;4M\"",[0,[0,"mouse","drag","left",5,3,0]],true]
+[29,"keys",[-1,60],[-1,61],true,[0,3,2,34],[0,[0,[-1,15],[30,"thread.active.reorder","<<u2>>","Cedar","0zrkjsl"]]],[-1,22]]
+[41,"tick","tick 0",0,true,[0,3,2,23,6,2,5,9,2,7,31,1,78],[0,[42,1,"Too old for that"],[33,"time"]]]
+[26,"end","end",null,true]
+trace 11 arrange-07 shift and the arrows move the thread the keys are on
+10 [-1,13]
+[37,"start","start",null,true,[-1,14],[-1,17],[-1,18],[0,40,29]]
+[40,"app","focusSidebar(true)",[0,"focusSidebar",true],true]
+[28,"set","sidebarAt = \"Birch\"",[0,"sidebarAt","Birch"]]
+[43,"keys","press shift+down",[0,[0,"down","",1,1]],true,[0,6,2,7,9,2,79,28,3,81],[0,[0,[-1,15],[30,"thread.active.reorder","<<u2>>","Birch","0zrkjsp"]]],[0]]
+[44,"keys","press shift+down",[0,[0,"down","",1,1]],true,[0,9,1,9,10,1,25,12,1,79,13,1,84],[0,[0,[-1,15],[30,"thread.active.reorder","<<u3>>","Birch","0zw"]]]]
+[26,"keys","press shift+down",[0,[0,"down","",1,1]],true]
+[45,"keys","press shift+up",[0,[0,"up","",1,1]],true,[0,9,2,79,12,2,9],[0,[0,[-1,15],[30,"thread.active.reorder","<<u4>>","Birch","0zrkjsp"]]],[0,[0,"sidebarAt","Birch"]]]
+[28,"nothing",[-1,37],null]
+[31,"flush","flush",null,[0,[32,0,[15]],[32,1,[15]],[32,2,[15]],[32,3,[15]]]]
+[28,"end","end",null]
+trace 13 arrange-08 two clicks on a thread change its name where it is
+12 [-1,13]
+[37,"start","start",null,true,[-1,14],[-1,17],[-1,18],[0,40,29]]
+[25,"keys",[-1,67],[-1,68],true,[0,6,1,76,7,1,63],[-1,22]]
+[29,"keys",[-1,38],[-1,39],true,[0,0,1,85,3,2,86,6,2,88],[0,[0,[-1,15],[24,"thread.visit","<<u2>>","Birch",[-1,16]]]],[-1,69]]
+[46,"keys",[-1,67],[-1,68],true,[0,6,1,90],[-1,70],[0,8,6]]
+[34,"keys",[-1,38],[-1,39],[0,[0,"thread.id","Birch"],[0,"picker",null]]]
+[47,"keys","type \"Willow\"",[-1,71],true,[0,6,1,91],[0,[0,"editor.value",""]],[0,9,6]]
+[37,"keys","press enter",[0,[0,"enter","",0,1]],true,[0,0,1,92,6,1,93],[0,[0,[-1,15],[48,"thread.metadata.update","<<u3>>","Birch","Willow"]]],[0,[-1,21],[0,"terminal","\u001b]0;Willow · t3tui\u0007"]],[0,40,29]]
+[31,"tick","tick 0",0,[0,[32,0,[15]],[32,1,[15]],[32,2,[15]],[33,"time"]]]
+[34,"nothing",[-1,72],null,[0,[0,"renaming",null]]]
+[47,"keys","type \"hi\"",[0,[0,"char","h",0,1],[0,"char","i",0,1]],true,[0,29,1,94],[0,[0,"editor.value","hi"]],[0,42,29]]
+[28,"flush","flush",null]
+[28,"end","end",null]
+trace 28 arrange-09 a name can be changed in part, and left as it was
+27 [-1,13]
+[37,"start","start",null,true,[-1,14],[-1,17],[-1,18],[0,40,29]]
+[25,"keys",[-1,67],[-1,68],true,[0,6,1,76,7,1,63],[-1,22]]
+[29,"keys",[-1,38],[-1,39],true,[0,0,1,85,3,2,86,6,2,88],[0,[0,[-1,15],[24,"thread.visit","<<u2>>","Birch",[-1,16]]]],[-1,69]]
+[46,"keys",[-1,67],[-1,68],true,[0,6,1,90],[-1,70],[0,8,6]]
+[28,"keys",[-1,38],[-1,39]]
+[27,"keys","press end",[0,[0,"end","",0,1]],true,[0,6,1,95]]
+[49,"keys","type \" tree\"",[0,[0,"char"," ",0,1],[0,"char","t",0,1],[0,"char","r",0,1],[0,"char","e",0,1],[0,"char","e",0,1]],true,[0,6,1,96],[0,13,6]]
+[39,"keys","input \"\\u001b[<0;71;11M\"",[0,[0,"mouse","press","left",70,10,0]],[0,[0,[-1,15],[48,"thread.metadata.update","<<u3>>","Birch","Birch tree"]]]]
+[28,"keys","input \"\\u001b[<0;71;11m\"",[0,[0,"mouse","release","left",70,10,0]]]
+[31,"tick","tick 0",0,[0,[32,0,[15]],[32,1,[15]],[32,2,[15]],[33,"time"]]]
+[28,"nothing",[-1,72],null]
+[46,"keys",[-1,57],[-1,58],true,[0,0,1,97,6,2,98,9,2,34],[0,[-1,21],[0,"terminal","\u001b]0;Birch tree · t3tui\u0007"]],[0,40,29]]
+[29,"keys",[-1,65],[-1,66],true,[0,0,1,100,6,1,101,7,1,6,9,2,102],[0,[0,[-1,15],[24,"thread.visit","<<u4>>","Cedar",[-1,16]]]],[0,[0,"terminal","\u001b]0;Cedar · t3tui\u0007"]]]
+[46,"keys",[-1,57],[-1,58],true,[0,9,1,104],[-1,70],[0,8,9]]
+[28,"keys",[-1,65],[-1,66]]
+[49,"keys","type \"Nothing\"",[0,[0,"char","N",0,1],[0,"char","o",0,1],[0,"char","t",0,1],[0,"char","h",0,1],[0,"char","i",0,1],[0,"char","n",0,1],[0,"char","g",0,1]],true,[0,9,1,105],[0,10,9]]
+[46,"keys","press escape",[0,[0,"escape","",0,1]],true,[0,9,1,102],[-1,22],[0,40,29]]
+[31,"tick","tick 60",60,[0,[32,3,[15]],[33,"time"]]]
+[27,"keys",[-1,19],[-1,20],true,[0,9,2,106,12,2,15]]
+[29,"keys",[-1,73],[-1,74],true,[0,0,1,108,9,2,7,12,2,109],[0,[0,[-1,15],[24,"thread.visit","<<u5>>","Daisy","2026-12-01T12:00:00.060Z"]]],[0,[0,"terminal","\u001b]0;Daisy · t3tui\u0007"]]]
+[46,"keys",[-1,19],[-1,20],true,[0,12,1,111],[-1,70],[0,8,12]]
+[28,"keys",[-1,73],[-1,74]]
+[46,"keys","press enter",[0,[0,"enter","",0,1]],true,[0,12,1,109],[-1,22],[0,40,29]]
+[31,"tick","tick 0",0,[0,[32,4,[15]],[33,"time"]]]
+[28,"nothing",[-1,72],null]
+[28,"flush","flush",null]
+[28,"end","end",null]
+trace 24 arrange-10 ctrl+c clears the name, and then leaves it, in the sidebar and without one
+23 [-1,13]
+[37,"start","start",null,true,[-1,14],[-1,17],[-1,18],[0,40,29]]
+[25,"keys",[-1,67],[-1,68],true,[0,6,1,76,7,1,63],[-1,22]]
+[29,"keys",[-1,38],[-1,39],true,[0,0,1,85,3,2,86,6,2,88],[0,[0,[-1,15],[24,"thread.visit","<<u2>>","Birch",[-1,16]]]],[-1,69]]
+[46,"keys",[-1,67],[-1,68],true,[0,6,1,90],[-1,70],[0,8,6]]
+[28,"keys",[-1,38],[-1,39]]
+[49,"keys","press ctrl+c",[0,[0,"char","c",4,1]],true,[0,6,1,112],[0,3,6]]
+[50,"keys","press ctrl+c",[0,[0,"char","c",4,1]],true,[0,6,1,88],[-1,22],[0,[0,"renaming",null]],[0,40,29]]
+[51,"keys","press ctrl+b",[0,[0,"char","b",4,1]],true,[0,0,5,113,5,1,115,6,2,118,8,1,115,9,1,115,10,1,115,11,1,115,12,1,115,13,1,120,14,1,115,15,1,115,16,1,115,17,1,115,18,1,115,19,1,115,20,1,115,21,1,115,22,1,115,23,1,115,24,1,115,25,1,115,26,1,115,27,1,115,28,4,121],[0,[0,"orchestration.getThreadFamily",[52,"Birch"]]],[-1,25],1,[2,[-1,0],"env-1",null,false,34,true,38,true,true,true,true,true,"",[0],""],[0,6,29]]
+[49,"app","rename()",[0,"rename"],true,[0,4,3,125],[0,25,5]]
+[49,"keys","press ctrl+c",[0,[0,"char","c",4,1]],true,[0,5,1,128],[0,20,5]]
+[49,"keys","type \"Hazel\"",[0,[0,"char","H",0,1],[0,"char","a",0,1],[0,"char","z",0,1],[0,"char","e",0,1],[0,"char","l",0,1]],true,[0,5,1,129],[0,25,5]]
+[37,"keys","press enter",[0,[0,"enter","",0,1]],true,[0,0,1,130,4,1,117,5,1,115,6,1,118],[0,[0,[-1,15],[48,"thread.metadata.update","<<u3>>","Birch","Hazel"]]],[0,[0,"terminal","\u001b]0;Hazel · t3tui\u0007"]],[0,6,29]]
+[53,"tick","tick 0",0,true,[-1,64]]
+[28,"nothing",[-1,72],null]
+[49,"app","rename()",[0,"rename"],true,[0,4,1,125,5,1,131,6,1,127],[0,25,5]]
+[49,"keys","press ctrl+c",[0,[0,"char","c",4,1]],true,[0,5,1,128],[0,20,5]]
+[47,"keys","press ctrl+c",[0,[0,"char","c",4,1]],true,[0,4,1,117,5,1,115,6,1,118],[0,[0,"picker",null]],[0,6,29]]
+[49,"keys","press ctrl+k",[0,[0,"char","k",4,1]],true,[0,4,2,132,6,1,128,7,14,134,21,1,127],[0,20,5]]
+[49,"keys","type \"zzz\"",[0,[0,"char","z",0,1],[0,"char","z",0,1],[0,"char","z",0,1]],true,[0,5,1,148,7,1,149,8,1,127,9,1,115,10,1,115,11,1,115,12,1,115,13,1,120,14,1,115,15,1,115,16,1,115,17,1,115,18,1,115,19,1,115,20,1,115,21,1,115],[0,23,5]]
+[49,"keys","press ctrl+c",[0,[0,"char","c",4,1]],true,[0,5,1,133,7,14,134,21,1,127],[0,20,5]]
+[47,"keys","press ctrl+c",[0,[0,"char","c",4,1]],true,[0,4,1,117,5,1,115,6,2,118,8,1,115,9,1,115,10,1,115,11,1,115,12,1,115,13,1,120,14,1,115,15,1,115,16,1,115,17,1,115,18,1,115,19,1,115,20,1,115,21,1,115],[0,[0,"picker",null]],[0,6,29]]
+[28,"flush","flush",null]
+[28,"end","end",null]
+trace 11 arrange-11 a name that is refused goes back
+10 [-1,13]
+[54,"start","start",null,true,true,[-1,17],[-1,18],[0,40,29]]
+[55,"nothing","session.refuse = \"No\"",null,[-1,14]]
+[25,"keys",[-1,67],[-1,68],true,[0,6,1,76,7,1,63],[-1,22]]
+[29,"keys",[-1,38],[-1,39],true,[0,0,1,85,3,2,86,6,2,88],[0,[0,[-1,15],[24,"thread.visit","<<u2>>","Birch",[-1,16]]]],[-1,69]]
+[46,"keys",[-1,67],[-1,68],true,[0,6,1,90],[-1,70],[0,8,6]]
+[28,"keys",[-1,38],[-1,39]]
+[49,"keys","type \"Willow\"",[-1,71],true,[0,6,1,91],[0,9,6]]
+[37,"keys","press enter",[0,[0,"enter","",0,1]],true,[0,0,1,92,6,1,93],[0,[0,[-1,15],[48,"thread.metadata.update","<<u3>>","Birch","Willow"]]],[0,[-1,21],[0,"terminal","\u001b]0;Willow · t3tui\u0007"]],[0,40,29]]
+[56,"tick","tick 0",0,true,[0,0,1,85,6,1,88,31,1,150],[-1,69],[0,[32,0,[15]],[42,1,"No"],[42,2,"No"],[33,"time"]]]
+[26,"end","end",null,true]
+trace 20 arrange-12 a message that begins with ! is a command for the shell
+19 [-1,13]
+[37,"start","start",null,true,[-1,14],[-1,17],[-1,18],[0,40,29]]
+[26,"app","openThread(\"Apple\")",[0,"openThread","Apple"],true]
+[49,"keys","type \"!git status @src\"",[0,[0,"char","!",0,1],[0,"char","g",0,1],[0,"char","i",0,1],[0,"char","t",0,1],[0,"char"," ",0,1],[0,"char","s",0,1],[0,"char","t",0,1],[0,"char","a",0,1],[0,"char","t",0,1],[0,"char","u",0,1],[0,"char","s",0,1],[0,"char"," ",0,1],[0,"char","@",0,1],[0,"char","s",0,1],[0,"char","r",0,1],[0,"char","c",0,1]],true,[0,28,3,151],[0,56,29]]
+[47,"keys","press enter",[0,[0,"enter","",0,1]],true,[0,0,1,154,13,1,25,28,1,1,29,1,1,30,1,1,31,1,155],[0,[0,"terminal.threadId","Apple"],[0,"editor.value",""]],[0,35,1]]
+[49,"watched","watched terminal",[0,"terminal",[57,"snapshot",[58,"running","$ ",80,24]]],true,[0,1,1,156,31,1,157],[0,37,1]]
+[59,"tick","tick 0",0,[0,[0,"terminal.write",[60,"Apple","term-1","git status @src\r"]]],[-1,40]]
+[28,"nothing","session.sent(\"message.dispatch\")",null]
+[49,"keys","press ctrl+t",[0,[0,"char","t",4,1]],true,[0,0,2,0,13,1,10,28,4,11],[0,40,29]]
+[28,"app","setText(\"![a](b.png)\")",[0,"setText","![a](b.png)"]]
+[61,"app","shelling()",[0,"shelling"],false]
+[28,"app","setText(\" !important\")",[0,"setText"," !important"]]
+[61,"app","shelling()",[0,"shelling"],false]
+[28,"app","setText(\"!\")",[0,"setText","!"]]
+[47,"keys","press enter",[0,[0,"enter","",0,1]],true,[0,28,1,151,29,1,158,30,1,153],[0,[0,"terminal",null]],[0,41,29]]
+[46,"app","newThread(\"\")",[0,"newThread",""],true,[0,0,1,159,3,2,86,13,1,25,23,2,160,28,1,11,29,1,162,30,1,13],[0,[0,"terminal","\u001b]0;New thread · t3tui\u0007"]],[0,40,29]]
+[49,"keys","type \"!ls\"",[0,[0,"char","!",0,1],[0,"char","l",0,1],[0,"char","s",0,1]],true,[0,28,1,151,29,1,163,30,1,153],[0,43,29]]
+[62,"keys","press enter",[0,[0,"enter","",0,1]],true,[0,31,1,164],[0,[0,"editor.value","!ls"]]]
+[28,"flush","flush",null]
+[28,"end","end",null]

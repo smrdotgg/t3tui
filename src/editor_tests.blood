@@ -1,0 +1,207 @@
+namespace editor_tests
+
+const PASTED: str = "one two\nthree"
+
+priv fn holding(value: str) -> editor.Editor {
+    let e = editor.Editor.new()
+    e.load(value)
+    e
+}
+
+priv fn named(name: keys.Name) -> keys.Key { keys.Key { name, alone: true } }
+
+priv fn shifted(name: keys.Name) -> keys.Key { keys.Key { name, shift: true, alone: true } }
+
+priv fn area(columns: i64, rows: i64) -> cells.Rect { cells.Rect { x: 2, y: 1, columns, rows } }
+
+priv fn paint() -> editor.Paint { editor.Paint { placeholder: "Say something", plain: 0, dim: 1, chosen: 2 } }
+
+/// The characters of a row that have a style.
+priv fn styled(f: frame.Frame, y: i64, style: i64) -> str {
+    let out = ""
+    for x in 0..f.cells.columns {
+        let at = (y * f.cells.columns + x).to_u64()
+        if f.cells.styles[at] == style { out.push(f.cells.text_at(at)) }
+    }
+    out
+}
+
+test "a drag selects, and typing takes its place" {
+    let e = holding("rename the old handler")
+    let _ = e.rows(60)
+    e.press(0, 11, 0)
+    e.drag(0, 13)
+    e.drag(0, 14)
+    assert e.selected() == "old"
+    let did = e.key(keys.char("n"))
+    assert did == editor.Did { took: true, changed: true }
+    let _ = e.key(keys.char("ew"))
+    assert e.value == "rename the new handler"
+    // Past the end of the field, the drag takes the rest.
+    e.press(0, 11, 1_000)
+    e.drag(3, 70)
+    assert e.selected() == "new handler"
+    e.insert("")
+    assert e.value == "rename the "
+    // Above it, all that is before.
+    e.press(0, 6, 2_000)
+    e.drag(-1, 3)
+    assert e.selected() == "rename"
+}
+
+test "two clicks choose a word, and three a line" {
+    let e = holding("first line\nsecond line")
+    let _ = e.rows(60)
+    e.press(1, 2, 0)
+    e.press(1, 2, 100)
+    assert e.selected() == "second"
+    e.press(1, 2, 200)
+    assert e.selected() == "second line"
+    assert e.select_none()
+    assert e.selected() == ""
+    assert !e.select_none()
+    // A slow second click is a first one, and so is one elsewhere.
+    e.press(1, 2, 1_000)
+    e.press(1, 2, 1_500)
+    assert e.selected() == ""
+    e.press(1, 3, 1_600)
+    assert e.selected() == ""
+    // Moving off the word makes a drag of it.
+    e.press(1, 3, 1_700)
+    e.drag(1, 9)
+    e.press(1, 3, 1_800)
+    assert e.selected() == ""
+}
+
+test "a double click finds the ends of a word that is not plain" {
+    let e = holding("un été\u{a0}ici")
+    let _ = e.rows(60)
+    e.press(0, 4, 0)
+    e.press(0, 4, 10)
+    assert e.selected() == "été"
+}
+
+test "shift and the arrows select" {
+    let e = holding(PASTED)
+    let _ = e.rows(60)
+    let _ = e.key(shifted(.Left))
+    let _ = e.key(shifted(.Left))
+    assert e.selected() == "ee"
+    assert e.key(shifted(.Up)) == editor.Did { took: true }
+    assert e.selected() == " two\nthree"
+    let _ = e.key(named(.Left))
+    assert e.selected() == ""
+    assert e.cursor == 3
+    e.select_all()
+    assert e.key(named(.Backspace)) == editor.Did { took: true, changed: true }
+    assert e.value == ""
+    assert e.key(named(.Backspace)) == editor.Did {}
+}
+
+test "an arrow leaves the selection on its own side" {
+    let e = holding("one two")
+    e.select(4, 7)
+    let _ = e.key(named(.Right))
+    assert e.at_end()
+    e.select(7, 4)
+    let _ = e.key(named(.Left))
+    assert e.cursor == 4
+    e.select(0, 7)
+    assert !e.at_end()
+    assert e.range() == (0, 7)
+}
+
+test "enter sends when it is typed, and starts a line when it is pasted" {
+    let e = holding("one")
+    assert e.key(named(.Enter)).submit
+    assert e.key(keys.Key { name: .Enter }) == editor.Did { took: true, changed: true }
+    assert e.key(shifted(.Enter)).changed
+    assert e.value == "one\n\n"
+    // Over a selection it takes its place.
+    e.select(0, 3)
+    let _ = e.key(keys.Key { name: .Paste, text: "1\n2" })
+    assert e.value == "1\n2\n\n"
+    assert e.cursor == 3
+}
+
+test "a place that is given is moved to a character's edge" {
+    let e = holding("aé")
+    e.select(0, 2)
+    assert e.cursor == 3
+    e.select(-4, 90)
+    assert e.selected() == "aé"
+}
+
+test "the field shows what is written, and follows the cursor" {
+    let f = frame.Frame.new(20, 5)
+    let e = editor.Editor.new()
+    let _ = e.draw(mut f, area(16, 2), paint())
+    assert styled(f, 1, 1) == "Say something"
+    assert f.cursor == .Some(frame.Point { x: 2, y: 1 })
+    f.begin()
+    e.load("one two three\nfour\nfive")
+    let place = e.draw(mut f, area(8, 2), paint())
+    assert place == area(8, 2)
+    assert f.cells.row_text(1) == "  four              "
+    assert f.cells.row_text(2) == "  five              "
+    assert e.offset == 2
+    assert f.cursor == .Some(frame.Point { x: 6, y: 2 })
+    // The rows on screen count from the first in view.
+    e.press(0, 2, 0)
+    assert e.cursor == 16
+    f.begin()
+    e.press(-1, 0, 900)
+    let _ = e.draw(mut f, area(8, 2), editor.Paint { focused: false, ..paint() })
+    assert f.cells.row_text(1) == "  three             "
+    assert f.cursor is .None
+}
+
+test "a chosen line break shows" {
+    let f = frame.Frame.new(12, 5)
+    let e = holding("ab\n\ncd")
+    e.select(1, 5)
+    let _ = e.draw(mut f, area(8, 4), paint())
+    assert styled(f, 1, 2) == "b "
+    assert styled(f, 2, 2) == " "
+    assert styled(f, 3, 2) == "c"
+}
+
+test "a single line moves sideways with the cursor" {
+    let f = frame.Frame.new(12, 3)
+    let e = editor.Editor.one_line()
+    e.load("0123456789abcdef")
+    assert e.draw_line(mut f, area(6, 1), 0, 2) == 7
+    assert f.cells.row_text(1) == "  bcdef     "
+    // A press counts from the first column in view.
+    e.press(0, 1, 0)
+    assert e.cursor == 12
+    let _ = e.key(named(.Home))
+    f.begin()
+    let _ = e.draw(mut f, area(6, 1), paint())
+    assert f.cells.row_text(1) == "  012345    "
+    assert f.cursor == .Some(frame.Point { x: 2, y: 1 })
+    e.select_all()
+    f.begin()
+    let _ = e.draw(mut f, area(6, 1), paint())
+    assert styled(f, 1, 2) == "bcdef"
+    assert e.key(named(.Up)) == editor.Did { took: false }
+}
+
+test "a field of any size draws" {
+    let f = frame.Frame.new(6, 3)
+    for text in ["", "漢字漢字漢字", "one two three\nfour"] {
+        for size in 0..42 {
+            let step: i64 = size.to_i64()
+            let columns: i64 = step % 7 - 2
+            let rows: i64 = step / 7 - 1
+            let e = holding(text)
+            let _ = e.draw(mut f, area(columns, rows), paint())
+            let one = editor.Editor.one_line()
+            one.load(text)
+            let _ = one.draw(mut f, area(columns, rows), paint())
+            one.press(rows, columns, 0)
+            e.press(rows, columns, 0)
+            assert e.cursor <= text.len().to_i64()
+        }
+    }
+}

@@ -1,0 +1,42 @@
+namespace sent_tests
+
+const TEXT: str = "**Yes**, that is a mistake:\n\n```ts\nconst port = 1\n```"
+
+priv fn call(name: str, move output: std.json.Value) -> std.json.Value {
+    js.object([
+        ("toolName", js.s(name)),
+        ("input", js.object([("message", js.s(TEXT))])),
+        ("output", output),
+        ("status", js.s("completed")),
+    ])
+}
+
+priv fn result() -> std.json.Value { js.object([("sentMessage", js.s(TEXT)), ("message", js.s("Shown to the user."))]) }
+
+priv fn parts() -> std.json.Value {
+    js.items([js.object([("type", js.s("text")), ("text", js.s(result().encode()))])])
+}
+
+test "knows the message in every way an agent reports the tool" {
+    let usual: str = "mcp__t3-code__send_to_user"
+    let outputs: Vec<std.json.Value> = [
+        result(),
+        js.s(result().encode()),
+        parts(),
+        js.object([("structuredContent", result())]),
+        js.object([("structuredContent", .Null), ("content", parts())]),
+        .Null,
+    ]
+    for each in outputs { assert sent.sent_message(call(usual, each.clone())) == TEXT }
+    let names: Vec<str> = ["send_to_user", "t3-code.send_to_user", "t3_code__send_to_user", "t3-code/send_to_user", "MCP_T3code__x__send_to_user"]
+    for name in names { assert sent.sent_message(call(name, result())) == TEXT }
+    assert sent.sent_message(call("execute", result())) == TEXT
+    assert sent.sent_message(call("execute", js.s("done"))) == ""
+    // Another server's tool of the same name is not T3 Code speaking.
+    assert sent.sent_message(call("mcp__other__send_to_user", result())) == ""
+    assert sent.sent_message(call("t3-codesend_to_user", result())) == ""
+    assert sent.sent_message(call(usual, js.parse("{\"isError\":true,\"content\":[]}"))) == ""
+    let running = call(usual, .Null)
+    js.set(mut running, "status", js.s("running"))
+    assert sent.sent_message(running) == ""
+}

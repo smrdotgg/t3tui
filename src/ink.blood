@@ -1,0 +1,120 @@
+/// Every style the app draws with, each kept once: a cell holds a style's number. Style 0 is the
+/// terminal's default.
+namespace ink
+
+pub const DEFAULT: i64 = -1
+/// A color at or above this holds red, green and blue; below it is a place in the palette.
+pub const RGB: i64 = 0x1000000
+
+pub const BOLD: i64 = 1
+pub const DIM: i64 = 2
+pub const ITALIC: i64 = 4
+pub const UNDERLINE: i64 = 8
+pub const INVERSE: i64 = 16
+pub const STRIKE: i64 = 32
+
+/// A style to ask for. A color is `DEFAULT`, 0 to 255, or `RGB` with the color added.
+@derive(Eq, Hash, Show)
+pub struct Style {
+    pub fg: i64 = -1
+    pub bg: i64 = -1
+    pub traits: i64 = 0
+    /// An address that the text links to, or "".
+    pub link: str = ""
+}
+
+pub struct Styles {
+    pub all: Vec<Style>
+    ids: Map<Style, i64>
+    /// How often the table started over. What keeps the numbers of styles drops them when it changes.
+    pub generation: i64 = 0
+}
+
+pub fn Styles.new() -> Styles {
+    let s = Styles { all: [], ids: Map.new() }
+    let _ = s.id(Style {})
+    s
+}
+
+/// The most styles that are kept: text in ever-new colors would grow the table without end.
+const MOST: u64 = 65536
+
+/// The number of a style.
+pub fn Styles.id(mut s: Styles, move style: Style) -> i64 {
+    if s.ids.get_view(style) is .Some(known) { return known.to_owned() }
+    let next = s.all.len().to_i64()
+    s.all.push(style.clone())
+    s.ids.insert(style, next)
+    next
+}
+
+/// Whether the table is so full that it should start over before the next frame.
+pub fn Styles.full(s: Styles) -> bool { s.all.len() >= MOST }
+
+/// Drops every style, so that their numbers are given out again.
+pub fn Styles.start_over(mut s: Styles) {
+    let generation: i64 = s.generation + 1
+    s = Styles.new()
+    s.generation = generation
+}
+
+pub fn Styles.plain(mut s: Styles, fg: i64, traits: i64) -> i64 { s.id(Style { fg, traits }) }
+
+/// `over` on `under`: what `over` leaves unset is `under`'s.
+pub fn Style.over(over: Style, under: Style) -> Style {
+    Style {
+        fg: if over.fg == DEFAULT { under.fg } else { over.fg }
+        bg: if over.bg == DEFAULT { under.bg } else { over.bg }
+        traits: over.traits | under.traits
+        link: if over.link.is_empty() { under.link.clone() } else { over.link.clone() }
+    }
+}
+
+pub fn rgb(red: i64, green: i64, blue: i64) -> i64 { RGB + red * 65536 + green * 256 + blue }
+
+/// The red, green and blue of a color made by `rgb`.
+pub fn parts(color: i64) -> (i64, i64, i64) {
+    let v: i64 = color - RGB
+    (v / 65536, v / 256 % 256, v % 256)
+}
+
+priv fn channel(value: f64) -> i64 { std.num.max(0, std.num.min(255, std.f64.floor(value + 0.5).to_i64())) }
+
+/// `color` with `dark` of the way to white where it is dark, or `light` of the way to black.
+pub fn lift(color: i64, dark: f64, light: f64) -> i64 {
+    let (r, g, b): (i64, i64, i64) = parts(color)
+    let is_dark = is_dark(color)
+    let toward: f64 = if is_dark { 255.0 } else { 0.0 }
+    let part: f64 = if is_dark { dark } else { light }
+    rgb(
+        channel(r.to_f64() + (toward - r.to_f64()) * part),
+        channel(g.to_f64() + (toward - g.to_f64()) * part),
+        channel(b.to_f64() + (toward - b.to_f64()) * part),
+    )
+}
+
+pub fn is_dark(color: i64) -> bool {
+    let (r, g, b): (i64, i64, i64) = parts(color)
+    r.to_f64() * 0.2126 + g.to_f64() * 0.7152 + b.to_f64() * 0.0722 < 127.5
+}
+
+/// A part of a line in one style.
+@derive(Eq, Show)
+pub struct Span {
+    pub text: str
+    pub style: i64
+}
+
+/// The text of a line without its styles.
+pub fn plain(line: Vec<Span>) -> str {
+    let out = ""
+    for each in line { out.push(each.text) }
+    out
+}
+
+/// The columns a line takes.
+pub fn width(line: Vec<Span>) -> i64 {
+    let total: i64 = 0
+    for each in line { total += glyph.width(each.text) }
+    total
+}

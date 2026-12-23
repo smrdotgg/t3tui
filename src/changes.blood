@@ -1,0 +1,209 @@
+/// Reads unified diffs into lines to draw.
+namespace changes
+
+@derive(Copy, Eq, Show)
+pub enum Kind {
+    File
+    Hunk
+    Add
+    Remove
+    Same
+    Note
+}
+
+@derive(Eq, Show)
+pub struct DiffLine {
+    pub kind: Kind
+    /// The line number to show: in the new file, or in the old one for a removed line.
+    pub number: i64 = 0
+    pub text: str
+}
+
+@derive(Eq, Show)
+pub struct FileDiff {
+    pub name: str
+    pub added: i64 = 0
+    pub removed: i64 = 0
+    /// The row its heading is on.
+    pub row: i64
+}
+
+pub struct Diff {
+    pub lines: Vec<DiffLine>
+    pub files: Vec<FileDiff>
+}
+
+/// Where a hunk starts in both files, how many lines of each it has, and what follows its `@@`.
+priv struct Hunk {
+    old_at: i64
+    old_lines: i64
+    new_at: i64
+    new_lines: i64
+    text: str
+}
+
+priv fn name_of(line: str) -> str {
+    let end: u64 = line.find_from("\t", 4) ?? line.len()
+    let path = line[4..end].clone()
+    if path.starts_with("\"") && path.ends_with("\"") { path = if path.len() < 2 { "" } else { path[1..path.len() - 1].clone() } }
+    if path == "/dev/null" { return "" }
+    if path.starts_with("a/") || path.starts_with("b/") { path[2..].clone() } else { path }
+}
+
+/// The digits at `at`: their value, and where they end.
+priv fn number_at(s: str, at: u64) -> (i64, u64) {
+    let value: i64 = 0
+    let end: u64 = at
+    while end < s.len() && s.byte(end) >= '0' && s.byte(end) <= '9' {
+        if value < 1_000_000_000_000 { value = value * 10 + (s.byte(end) - '0').to_i64() }
+        end += 1
+    }
+    (value, end)
+}
+
+/// `4,3` at `at`: a line and how many follow, 1 unless it says so, and where that ends.
+priv fn range_at(s: str, at: u64) -> Option<(i64, i64, u64)> {
+    let (start, end): (i64, u64) = number_at(s, at)
+    if end == at { return .None }
+    let lines: i64 = 1
+    if end < s.len() && s.byte(end) == ',' {
+        let (count, stop): (i64, u64) = number_at(s, end + 1)
+        if stop == end + 1 { return .None }
+        lines = count
+        end = stop
+    }
+    .Some((start, lines, end))
+}
+
+priv fn trimmed(s: str) -> str {
+    let end = glyph.end_trimmed(s)
+    let at: u64 = 0
+    while at < end {
+        let (c, next): (u32, u64) = glyph.point_at(s, at)
+        if !glyph.is_space(c) { break }
+        at = next
+    }
+    s[at..end].clone()
+}
+
+/// The `@@ -4,3 +4,3 @@` that starts a hunk.
+priv fn hunk_of(line: str) -> Option<Hunk> {
+    if !line.starts_with("@@ -") { return .None }
+    let .Some(old) = range_at(line, 4) else { return .None }
+    if !line[old.2..].starts_with(" +") { return .None }
+    let .Some(new) = range_at(line, old.2 + 2) else { return .None }
+    let rest = line[new.2..].clone()
+    if !rest.starts_with(" @@") || rest.contains("\r") || rest.contains("\u{2028}") || rest.contains("\u{2029}") { return .None }
+    .Some(Hunk { old_at: old.0, old_lines: old.1, new_at: new.0, new_lines: new.1, text: trimmed(rest[3..]) })
+}
+
+priv fn Diff.note(mut d: Diff, text: str) { d.lines.push(DiffLine { kind: .Note, text: text.clone() }) }
+
+priv fn Diff.open(mut d: Diff, name: str) {
+    if !d.files.is_empty() { d.note("") }
+    d.files.push(FileDiff { name: name.clone(), row: d.lines.len().to_i64() })
+    d.lines.push(DiffLine { kind: .File, text: name.clone() })
+}
+
+/// Reads a unified diff, as Git prints it or as an agent's edit tool reports it.
+pub fn read_diff(source: str) -> Diff {
+    let out = Diff { lines: [], files: [] }
+    let before = ""
+    let old_at: i64 = 0
+    let new_at: i64 = 0
+    // How many lines of each side the hunk still has, so "--- x" inside one is a removed line.
+    let old_left: i64 = 0
+    let new_left: i64 = 0
+    for line in source.split("\n") {
+        if old_left > 0 || new_left > 0 {
+            let mark: u8 = if line.is_empty() { ' ' } else { line.byte(0) }
+            if mark == '+' {
+                out.lines.push(DiffLine { kind: .Add, number: new_at, text: line[1..].clone() })
+                new_at += 1
+                new_left -= 1
+                if !out.files.is_empty() { out.files[out.files.len() - 1].added += 1 }
+                continue
+            }
+            if mark == '-' {
+                out.lines.push(DiffLine { kind: .Remove, number: old_at, text: line[1..].clone() })
+                old_at += 1
+                old_left -= 1
+                if !out.files.is_empty() { out.files[out.files.len() - 1].removed += 1 }
+                continue
+            }
+            if mark == ' ' {
+                out.lines.push(DiffLine { kind: .Same, number: new_at, text: if line.is_empty() { "" } else { line[1..].clone() } })
+                old_at += 1
+                new_at += 1
+                old_left -= 1
+                new_left -= 1
+                continue
+            }
+            if mark == '\\' { continue }
+            old_left = 0
+            new_left = 0
+        }
+        if hunk_of(line) is .Some(hunk) {
+            old_at = hunk.old_at
+            new_at = hunk.new_at
+            old_left = hunk.old_lines
+            new_left = hunk.new_lines
+            out.lines.push(DiffLine { kind: .Hunk, text: hunk.text.clone() })
+        } else if line.starts_with("diff --git ") {
+            let at: u64 = line.rfind(" b/") ?? 8
+            out.open(line[at + 3..].clone())
+            before = ""
+        } else if line.starts_with("--- ") {
+            before = name_of(line)
+        } else if line.starts_with("+++ ") {
+            let name = name_of(line)
+            if name.is_empty() { name = before.clone() }
+            // Git's own heading, or notes under it, came first; a bare patch has only this one.
+            if out.files.is_empty() || out.files[out.files.len() - 1].name != name { out.open(name) }
+        } else if line.starts_with("Binary files ") {
+            out.note("Binary file")
+        } else if line.starts_with("rename from ") {
+            out.note("Renamed from ${line[12..]}")
+        } else if line.starts_with("new file") {
+            out.note("New file")
+        } else if line.starts_with("deleted file") {
+            out.note("Deleted")
+        } else if line == "[truncated]" {
+            out.note("The server cut the rest of this diff off.")
+        }
+    }
+    out
+}
+
+priv fn push_side(mut out: Vec<DiffLine>, kind: Kind, side: str) {
+    if side.is_empty() { return }
+    let end: u64 = if side.ends_with("\n") { side.len() - 1 } else { side.len() }
+    let whole = side[0..end].clone()
+    for text in whole.split("\n") { out.push(DiffLine { kind, text: text.clone() }) }
+}
+
+/// A diff's lines when all there is are the old and new text.
+pub fn replace_diff(before: str, after: str) -> Vec<DiffLine> {
+    let out: Vec<DiffLine> = []
+    push_side(mut out, .Remove, before)
+    push_side(mut out, .Add, after)
+    out
+}
+
+pub fn diff_style(l: look.Look, kind: Kind) -> i64 {
+    match kind {
+        .Add => l.good
+        .Remove => l.bad
+        .File => l.bold
+        .Same => l.plain
+        .Hunk | .Note => l.dim
+    }
+}
+
+pub fn diff_mark(kind: Kind) -> str {
+    match kind {
+        .Add => "+"
+        .Remove => "-"
+        _ => " "
+    }
+}

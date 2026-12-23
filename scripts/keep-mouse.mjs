@@ -4,7 +4,7 @@ import pty from "node-pty"
 
 const size = () => ({ cols: process.stdout.columns, rows: process.stdout.rows })
 const inner = pty.spawn(process.argv[2], [], { name: "xterm-256color", ...size(), env: process.env, cwd: process.cwd() })
-inner.onData((data) => process.stdout.write(data.replace(/\x1b\[\?(1000|1002|1003|1006)[hl]/g, "")))
+inner.onData((data) => process.stdout.write(data.replace(/\x1b\[\?(100[0236];?)+[hl]/g, "")))
 inner.onExit(() => process.exit(0))
 process.stdin.setRawMode(true)
 process.stdin.on("data", (data) => inner.write(data.toString()))

@@ -1,0 +1,74 @@
+/// Messages an agent shows a person in the middle of its work, with T3 Code's own tool.
+namespace sent
+
+/// OpenCode reports the tools a script of its called as one, with the script's result.
+const SCRIPT: str = "execute"
+
+priv fn is_mark(b: u8) -> bool { b == '-' || b == '_' || b == '.' || b == ':' || b == '/' || b == ' ' }
+
+/// Whether it is T3 Code's own tool, by the names agents call it: `mcp__t3-code__send_to_user`,
+/// `t3-code.send_to_user`, or bare.
+priv fn is_tool(name: str) -> bool {
+    let whole = name.lower()
+    if !whole.ends_with("send_to_user") { return false }
+    let before: view str = whole[..whole.len() - 12]
+    if before == "" { return true }
+    let at: u64 = 0
+    if before.starts_with("mcp-") || before.starts_with("mcp_") {
+        at = 4
+        if at < before.len() && (before.byte(at) == '-' || before.byte(at) == '_') { at += 1 }
+    }
+    if !before[at..].starts_with("t3") { return false }
+    at += 2
+    if at < before.len() && (before.byte(at) == '-' || before.byte(at) == '_' || before.byte(at) == ' ') { at += 1 }
+    before[at..].starts_with("code") && before.len() > at + 4 && is_mark(before.byte(before.len() - 1))
+}
+
+priv fn is_there(v: std.json.Value, key: str) -> bool {
+    if v.get_view(key) is .Some(found) { !found.is_null() } else { false }
+}
+
+/// Finds what was shown in a tool's result, however an agent wraps it. `.None` is a call that failed.
+priv fn shown(v: std.json.Value, depth: i64) -> Option<str> {
+    if depth > 6 { return .Some("") }
+    if v.as_str_view() is .Some(text) {
+        let own: view str = format.trimmed(text)
+        if !own.starts_with("{") && !own.starts_with("[") { return .Some("") }
+        return shown(js.parse(own), depth + 1)
+    }
+    if v.is_array() {
+        let found: str = ""
+        for i in 0..v.len() {
+            if v.at_view(i) is .Some(part) && part.get_view("text") is .Some(text) {
+                let .Some(own) = shown(text, depth + 1) else { return .None }
+                if found == "" { found = own }
+            }
+        }
+        return .Some(found)
+    }
+    if !v.is_object() { return .Some("") }
+    if js.bool(v, "isError") || js.bool(v, "is_error") || js.str(v, "_tag") == "OrchestratorMcpFailure" || is_there(v, "error") {
+        return .None
+    }
+    let own = js.str(v, "sentMessage")
+    if own != "" { return .Some(own) }
+    let inside: str = if is_there(v, "structuredContent") { "structuredContent" } else { "content" }
+    if v.get_view(inside) is .Some(content) { shown(content, depth + 1) } else { .Some("") }
+}
+
+/// The Markdown an agent showed a person with T3 Code's `send_to_user`, or "" for any other tool.
+pub fn sent_message(raw: std.json.Value) -> str {
+    let name = js.str(raw, "toolName").trim()
+    let own = is_tool(name)
+    if !own && name != SCRIPT { return "" }
+    let text: str = ""
+    if raw.get_view("output") is .Some(output) {
+        let .Some(found) = shown(output, 0) else { return "" }
+        text = found
+    }
+    // Its input has the same text, for a result that does not repeat it.
+    if text == "" && own && js.str(raw, "status") == "completed" {
+        if raw.get_view("input") is .Some(input) { text = js.str(input, "message") }
+    }
+    if format.trimmed(text).len() == 0 { "" } else { text }
+}

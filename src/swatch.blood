@@ -1,0 +1,204 @@
+/// The five colors that stand for an image.
+namespace swatch
+
+/// How many colors stand for an image.
+pub const SWATCHES: u64 = 5
+/// About how many places across and down are looked at.
+const GRID: u64 = 96
+/// Wider or higher than this is no picture anyone took.
+const MOST: u32 = 30_000
+
+/// The colors at some places of an image that are alike, added up.
+struct Heap {
+    count: i64 = 0
+    red: i64 = 0
+    green: i64 = 0
+    blue: i64 = 0
+}
+
+struct Found {
+    color: i64
+    count: i64
+    /// How unlike those that were chosen it is.
+    far: f64 = 1.0
+}
+
+/// Five colors of an image as 0xRRGGBB, or none for a kind this cannot read. It does the job `Swatches`.
+pub fn swatches_of(bytes: [u8]) -> Vec<i64> {
+    let heaps: Vec<Heap> = Vec.filled(4096, Heap {})
+    let caps = image.Caps { max_pixels: image.MAX_RASTER_PIXELS }
+    let .Some(about) = image.probe(bytes, caps) else { return [] }
+    if about.w > MOST || about.h > MOST { return [] }
+    try {
+        if about.format == .Jpeg {
+            // The mean of each eight by eight pixels is all a few colors need, and quick to come by.
+            let small = image.jpeg_decode_with(bytes, caps, image.JpegOptions { scale: 1 })?
+            let tile = tile_of(bytes)
+            if tile.0 * tile.1 > 1 { even(mut small, tile.0, tile.1) }
+            sample(small, [0, 0, 1, 1], mut heaps)
+        } else if about.format == .Png && bytes[28] == 1 {
+            // In the parts an interlaced image comes in. The last two are most of its pixels, and add little.
+            let whole = image.decode(bytes, caps)?
+            let parts: [[u64; 4]; 5] = [[0, 0, 8, 8], [4, 0, 8, 8], [0, 4, 4, 8], [2, 0, 4, 4], [0, 2, 2, 4]]
+            for part in parts { sample(whole, part, mut heaps) }
+        } else {
+            sample(image.decode(bytes, caps)?, [0, 0, 1, 1], mut heaps)
+        }
+    } catch {
+        _ => return []
+    }
+    pick(heaps)
+}
+
+/// How many eighths of a JPEG across and down have one color between them, and only differ in light.
+/// Most cameras keep less of the color. It is one by one for an image that is gray, or for print.
+priv fn tile_of(bytes: [u8]) -> (u64, u64) {
+    let at = 2u64
+    while at + 18 < bytes.len() {
+        if bytes[at] != 0xff { return (1, 1) }
+        let marker = bytes[at + 1]
+        if marker == 0xff {
+            at += 1
+            continue
+        }
+        if marker >= 0xc0 && marker <= 0xc2 {
+            if bytes[at + 9] != 3 { return (1, 1) }
+            let light = bytes[at + 11].to_u64()
+            let blue = bytes[at + 14].to_u64()
+            if blue >> 4 == 0 || blue & 15 == 0 { return (1, 1) }
+            return (std.num.max<u64>(1, (light >> 4) / (blue >> 4)), std.num.max<u64>(1, (light & 15) / (blue & 15)))
+        }
+        at += 2 + bytes[at + 2].to_u64() * 256 + bytes[at + 3].to_u64()
+    }
+    (1, 1)
+}
+
+/// Gives each tile of an image one color, with the light of its pixels as it was. Pixels between two
+/// colors that the decoder guesses would count as colors of their own.
+priv fn even(mut of: image.Image, across: u64, down: u64) {
+    let w = of.w.to_u64()
+    let h = of.h.to_u64()
+    let top = 0u64
+    while top < h {
+        let bottom = std.num.min<u64>(h, top + down)
+        let left = 0u64
+        while left < w {
+            let right = std.num.min<u64>(w, left + across)
+            let blue = 0.0
+            let red = 0.0
+            for y in top..bottom {
+                for x in left..right {
+                    let at = (y * w + x) * 4
+                    let light = light_at(of.pixels, at)
+                    blue += (of.pixels[at + 2].to_f64() - light) / 1.772
+                    red += (of.pixels[at].to_f64() - light) / 1.402
+                }
+            }
+            let count = ((bottom - top) * (right - left)).to_f64()
+            blue = blue / count
+            red = red / count
+            for y in top..bottom {
+                for x in left..right {
+                    let at = (y * w + x) * 4
+                    let light = light_at(of.pixels, at)
+                    of.pixels[at] = level(light + 1.402 * red)
+                    of.pixels[at + 1] = level(light - 0.344 * blue - 0.714 * red)
+                    of.pixels[at + 2] = level(light + 1.772 * blue)
+                }
+            }
+            left = right
+        }
+        top = bottom
+    }
+}
+
+priv fn light_at(pixels: [u8], at: u64) -> f64 {
+    0.299 * pixels[at].to_f64() + 0.587 * pixels[at + 1].to_f64() + 0.114 * pixels[at + 2].to_f64()
+}
+
+priv fn level(value: f64) -> u8 {
+    if value <= 0.0 { return 0 }
+    if value >= 255.0 { return 255 }
+    (value + 0.5).to_i64().to_u8()
+}
+
+priv fn step(size: u64) -> u64 { std.num.max<u64>(1, size / GRID) }
+
+/// Looks at places of an image, spread evenly. `part` says which of its pixels count: the first column
+/// and row, and how far it is from each to the next.
+priv fn sample(from: image.Image, part: [u64; 4], mut heaps: Vec<Heap>) {
+    let left = part[0]
+    let top = part[1]
+    let across = part[2]
+    let down = part[3]
+    let w = from.w.to_u64()
+    let h = from.h.to_u64()
+    if w <= left || h <= top { return }
+    let columns = (w - left + across - 1) / across
+    let rows = (h - top + down - 1) / down
+    let y = step(rows) / 2
+    while y < rows {
+        let x = step(columns) / 2
+        while x < columns {
+            let at = ((top + y * down) * w + left + x * across) * 4
+            if from.pixels[at + 3] >= 128 { add(mut heaps, from.pixels[at].to_i64(), from.pixels[at + 1].to_i64(), from.pixels[at + 2].to_i64()) }
+            x += step(columns)
+        }
+        y += step(rows)
+    }
+}
+
+priv fn add(mut heaps: Vec<Heap>, red: i64, green: i64, blue: i64) {
+    let at = (((red >> 4) << 8) | ((green >> 4) << 4) | (blue >> 4)).to_u64()
+    heaps[at].count += 1
+    heaps[at].red += red
+    heaps[at].green += green
+    heaps[at].blue += blue
+}
+
+priv fn mean(sum: i64, count: i64) -> i64 { (2 * sum + count) / (2 * count) }
+
+/// The most common color, and then those that are common and unlike the ones before them.
+priv fn pick(heaps: Vec<Heap>) -> Vec<i64> {
+    let found: Vec<Found> = []
+    for heap in heaps {
+        if heap.count == 0 { continue }
+        found.push(Found { color: (mean(heap.red, heap.count) << 16) | (mean(heap.green, heap.count) << 8) | mean(heap.blue, heap.count), count: heap.count })
+    }
+    let out: Vec<i64> = []
+    while out.len() < SWATCHES && !found.is_empty() {
+        let best = 0u64
+        let most = -1.0
+        for i in 0..found.len() {
+            // By the root of how common it is: the few cells of a button say more than their number.
+            let worth = found[i].count.to_f64().sqrt() * found[i].far
+            if worth > most {
+                most = worth
+                best = i
+            }
+        }
+        let chosen = found[best].color
+        out.push(chosen)
+        for i in 0..found.len() {
+            let far = distance(found[i].color, chosen)
+            if out.len() == 1 || far < found[i].far { found[i].far = far }
+        }
+        let _ = found.remove(best) catch { _ => break }
+    }
+    // An image of fewer colors has them more than once.
+    let at = 0u64
+    while !out.is_empty() && out.len() < SWATCHES {
+        out.push(out[at])
+        at += 1
+    }
+    out
+}
+
+/// How unlike two colors look.
+priv fn distance(one: i64, other: i64) -> f64 {
+    let red = ((one >> 16) - (other >> 16)).to_f64()
+    let green = (((one >> 8) & 255) - ((other >> 8) & 255)).to_f64()
+    let blue = ((one & 255) - (other & 255)).to_f64()
+    let mean = ((one >> 16) + (other >> 16)).to_f64() / 2.0
+    ((2.0 + mean / 256.0) * red * red + 4.0 * green * green + (2.0 + (255.0 - mean) / 256.0) * blue * blue).sqrt()
+}

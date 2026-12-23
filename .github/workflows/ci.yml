@@ -6,18 +6,24 @@ on:
 permissions:
   contents: read
 jobs:
+  # There is no Blood compiler for Windows yet. The release workflow runs the program itself there.
   test:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-15, windows-2025]
+        os: [ubuntu-24.04, macos-15]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
           node-version: 24
-          cache: npm
-      - run: npm ci
-      - run: npm run typecheck
-      - run: npm test
+      - name: Install Blood
+        run: |
+          sh scripts/get-blood.sh "$RUNNER_TEMP/blood"
+          echo "$RUNNER_TEMP/blood" >> "$GITHUB_PATH"
+      - run: blood pkg fetch
+      - run: blood check --all-errors
+      - run: blood test
+      - run: node --test test/*.test.mjs

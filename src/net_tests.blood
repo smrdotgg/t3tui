@@ -1,0 +1,14 @@
+namespace net_tests
+
+test "only the server that was paired with gets its token" {
+    let server = config.Server { id: "env", base: "http://box" }
+    assert net.unfit(api.Descriptor { id: "env", protocol: 2 }, server) is .None
+    assert net.unfit(api.Descriptor { id: "other", protocol: 2 }, server) == .Some("http://box is now a different T3 Code server. Pair with it again.")
+    let older = api.Descriptor { id: "other", label: "Box", version: "0", protocol: 1 }
+    assert net.unfit(older, server) == .Some(api.protocol_problem(older))
+}
+
+test "a sign-in that ended waits for the person, and all else is tried again" {
+    assert net.refused(3, api.Problem { text: "x", auth: true }) is .Blocked { epoch: 3, problem: "This server no longer accepts the saved sign-in. Pair with it again." }
+    assert net.refused(3, api.problem("The server did not answer in time.")) is .Lost { epoch: 3, reason: "The server did not answer in time." }
+}

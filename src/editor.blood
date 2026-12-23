@@ -1,0 +1,295 @@
+/// The message being written: its text, the cursor, and what is selected. It knows nothing of the
+/// app: what happened to the text is given back, and so is the place where a press belongs to it.
+namespace editor
+
+/// Presses this close together, on one spot, are a double click.
+const CLICK_MS: i64 = 400
+
+/// Wide enough that no line wraps.
+const ONE_LINE: i64 = 1_000_000_000
+
+/// What a key did.
+@derive(Copy, Eq, Show)
+pub struct Did {
+    /// Whether it took the key. One that it did not take is for whoever asks next.
+    pub took: bool = false
+    /// Whether the text is another than it was.
+    pub changed: bool = false
+    /// Whether the text is to be sent.
+    pub submit: bool = false
+}
+
+pub struct Editor {
+    /// Read these; the functions below are what changes them.
+    pub value: str = ""
+    pub cursor: i64 = 0
+    /// Where the selection started, or -1. The cursor is its other end.
+    priv anchor: i64 = -1
+    priv goal: i64 = -1
+    priv columns: i64 = 80
+    /// The first row in view, or the first column of a field with a single line.
+    pub offset: i64 = 0
+    pub single: bool = false
+    priv laid: Vec<glyph.Row> = []
+    /// The columns `laid` is for, or -1 when the text changed since.
+    priv laid_at: i64 = -1
+    priv clicks: i64 = 0
+    priv click_at: i64 = 0
+    priv click_index: i64 = -1
+}
+
+pub fn Editor.new() -> Editor { Editor {} }
+
+/// One of a single line.
+pub fn Editor.one_line() -> Editor { Editor { single: true, columns: ONE_LINE } }
+
+/// Puts other text in, with the cursor at its end.
+pub fn Editor.load(mut e: Editor, value: str) {
+    e.value = value.clone()
+    e.cursor = value.len().to_i64()
+    e.anchor = -1
+    e.goal = -1
+    e.laid_at = -1
+}
+
+priv fn Editor.lay(mut e: Editor, columns: i64) {
+    if e.laid_at != columns {
+        e.laid = glyph.rows_of(e.value, columns)
+        e.laid_at = columns
+    }
+    e.columns = columns
+}
+
+/// How many rows the text takes, this wide.
+pub fn Editor.rows(mut e: Editor, columns: i64) -> i64 {
+    e.lay(columns)
+    e.laid.len().to_i64()
+}
+
+/// The selection's ends, in the order of the text. Equal when nothing is selected.
+pub fn Editor.range(e: Editor) -> (i64, i64) {
+    if e.anchor < 0 { (e.cursor, e.cursor) } else { (std.num.min(e.anchor, e.cursor), std.num.max(e.anchor, e.cursor)) }
+}
+
+pub fn Editor.selected(e: Editor) -> str {
+    let (from, to): (i64, i64) = e.range()
+    e.value[from.to_u64()..to.to_u64()].clone()
+}
+
+pub fn Editor.has_selection(e: Editor) -> bool { e.anchor >= 0 && e.anchor != e.cursor }
+
+/// Whether the cursor is after all of the text, with nothing selected.
+pub fn Editor.at_end(e: Editor) -> bool { e.cursor == e.value.len().to_i64() && !e.has_selection() }
+
+/// Selects from one place to another, where the cursor then is.
+pub fn Editor.select(mut e: Editor, from: i64, to: i64) {
+    e.anchor = editing.inside(e.value, from)
+    e.cursor = editing.inside(e.value, to)
+    e.goal = -1
+}
+
+pub fn Editor.select_all(mut e: Editor) {
+    let end = e.value.len().to_i64()
+    e.select(0, end)
+}
+
+/// Whether something was selected.
+pub fn Editor.select_none(mut e: Editor) -> bool {
+    let had = e.has_selection()
+    e.anchor = -1
+    had
+}
+
+/// Puts text where the cursor is, over what is selected.
+pub fn Editor.insert(mut e: Editor, text: str) {
+    let (from, to): (i64, i64) = e.range()
+    let _ = editing.replace(mut e.value, mut e.cursor, from, to, text)
+    e.anchor = -1
+    e.goal = -1
+    e.laid_at = -1
+}
+
+/// What a key does to the text.
+pub fn Editor.edit(mut e: Editor, key: keys.Key) -> Did {
+    let chosen = e.has_selection()
+    if key.name is .Left | .Right | .Up | .Down | .Home | .End {
+        if key.shift {
+            if e.anchor < 0 { e.anchor = e.cursor }
+            let plain = keys.Key { shift: false, ..key.clone() }
+            let _ = e.apply(plain)
+            return Did { took: true }
+        }
+        if chosen && !key.ctrl && !key.alt && (key.name is .Left | .Right) {
+            let (from, to): (i64, i64) = e.range()
+            e.cursor = if key.name is .Left { from } else { to }
+            e.anchor = -1
+            e.goal = -1
+            return Did { took: true }
+        }
+        e.anchor = -1
+        return e.apply(key)
+    }
+    let erased = false
+    if chosen {
+        let erases = key.name is .Backspace | .Delete
+        if erases || (key.name is .Paste | .Enter | .Newline) || key.types() {
+            e.insert("")
+            erased = true
+        }
+        if erases { return Did { took: true, changed: true } }
+    }
+    let did = e.apply(key)
+    if did.took { e.anchor = -1 }
+    Did { changed: did.changed || erased, ..did }
+}
+
+priv fn Editor.apply(mut e: Editor, key: keys.Key) -> Did {
+    if key.name is .Up | .Down {
+        let columns = e.columns
+        e.lay(columns)
+    }
+    let did = editing.lines(mut e.value, mut e.cursor, mut e.goal, e.laid, key)
+    if did is .Changed { e.laid_at = -1 }
+    Did { took: !(did is .Nothing), changed: did is .Changed }
+}
+
+/// What a key does in the field: `edit`, and Enter that sends the text.
+pub fn Editor.key(mut e: Editor, key: keys.Key) -> Did {
+    // Enter inside a burst is a paste from a terminal that does not mark one: a new line.
+    if (key.name is .Enter) && key.alone && !key.shift && !key.alt && !key.ctrl { return Did { took: true, submit: true } }
+    e.edit(key)
+}
+
+/// The place in the text at a row and a column of the field.
+priv fn Editor.index_at(mut e: Editor, row: i64, column: i64) -> i64 {
+    if e.single {
+        return glyph.index_at(e.value, whole(e.value), std.num.max(0, e.offset + column)).to_i64()
+    }
+    let columns = e.columns
+    e.lay(columns)
+    let at: i64 = e.offset + row
+    if at < 0 { return 0 }
+    if at >= e.laid.len().to_i64() { return e.value.len().to_i64() }
+    glyph.index_at(e.value, e.laid[at.to_u64()], std.num.max(0, column)).to_i64()
+}
+
+/// The first line of a text, which is all there is of a field with a single line.
+priv fn whole(value: str) -> glyph.Row { glyph.Row { start: 0, end: value.find("\n") ?? value.len() } }
+
+/// The mouse went down at a row and a column of the field: one click puts the cursor, two choose a
+/// word, three a line.
+pub fn Editor.press(mut e: Editor, row: i64, column: i64, now: i64) {
+    let index = e.index_at(row, column)
+    e.clicks = if index == e.click_index && now - e.click_at < CLICK_MS { e.clicks % 3 + 1 } else { 1 }
+    e.click_at = now
+    e.click_index = index
+    if e.clicks == 1 {
+        e.select(index, index)
+        return
+    }
+    let (from, to): (i64, i64) = around(e.value, index, e.clicks == 3)
+    e.select(from, to)
+}
+
+/// The ends of the word at `index`, or of its line.
+priv fn around(value: str, index: i64, line: bool) -> (i64, i64) {
+    if line { return (editing.line_start(value, index), editing.line_end(value, index)) }
+    let from: u64 = index.to_u64()
+    while from > 0 {
+        let at: u64 = from - 1
+        while at > 0 && value.byte(at) & 0xc0 == 0x80 { at -= 1 }
+        let (c, _): (u32, u64) = glyph.point_at(value, at)
+        if glyph.is_space(c) { break }
+        from = at
+    }
+    let to: u64 = index.to_u64()
+    while to < value.len() {
+        let (c, next): (u32, u64) = glyph.point_at(value, to)
+        if glyph.is_space(c) { break }
+        to = next
+    }
+    (from.to_i64(), to.to_i64())
+}
+
+/// The mouse moved with its button down. It may be outside the field.
+pub fn Editor.drag(mut e: Editor, row: i64, column: i64) {
+    e.cursor = e.index_at(row, column)
+    e.goal = -1
+    // Moving off a word that a double click chose is a drag, and not the start of a third click.
+    e.click_index = -1
+}
+
+/// What a field is drawn with.
+pub struct Paint {
+    /// Shown while nothing is written.
+    pub placeholder: str = ""
+    pub plain: i64 = 0
+    pub dim: i64 = 0
+    /// The style of what is selected.
+    pub chosen: i64 = 0
+    /// Whether the keys go to it, so that the cursor shows.
+    pub focused: bool = true
+}
+
+/// The part of a single line that fits, moved so the cursor is in it.
+priv fn Editor.sideways(mut e: Editor, columns: i64) -> glyph.Row {
+    let room: i64 = std.num.max(1, columns)
+    e.columns = ONE_LINE
+    let all = whole(e.value)
+    let column = glyph.width(e.value[0..e.cursor.to_u64()])
+    let wanted = glyph.into_view(e.offset, column, room, glyph.width(e.value) + 1)
+    let start = glyph.index_at(e.value, all, wanted)
+    e.offset = glyph.width(e.value[0..start])
+    glyph.Row { start, end: glyph.index_at(e.value, all, e.offset + room) }
+}
+
+/// Draws one row of the text with what is selected of it.
+priv fn draw_row(mut f: frame.Frame, value: str, line: glyph.Row, chosen: (i64, i64), y: i64, area: cells.Rect, paint: Paint) {
+    let from: u64 = chosen.0.to_u64()
+    let to: u64 = chosen.1.to_u64()
+    let start: u64 = std.num.max(line.start, std.num.min(line.end, from))
+    let end: u64 = std.num.max(line.start, std.num.min(line.end, to))
+    let next = f.clipped(area.x, y, value[line.start..start], paint.plain, area)
+    if from < to {
+        next = f.clipped(next, y, value[start..end], paint.chosen, area)
+        // A chosen line break shows as a space, or a chosen empty line would not show.
+        if from <= line.end && to > line.end && value.byte(line.end) == '\n' {
+            next = f.clipped(next, y, " ", paint.chosen, area)
+        }
+    }
+    let _ = f.clipped(next, y, value[end..line.end], paint.plain, area)
+}
+
+/// Draws a single line with its selection, and gives the column of the cursor in it.
+pub fn Editor.draw_line(mut e: Editor, mut f: frame.Frame, area: cells.Rect, plain: i64, chosen: i64) -> i64 {
+    let line = e.sideways(area.columns)
+    let row = cells.Rect { rows: 1, ..area }
+    draw_row(mut f, e.value, line, e.range(), area.y, row, Paint { plain, chosen })
+    area.x + std.num.min(std.num.max(0, area.columns - 1), glyph.width(e.value[line.start..e.cursor.to_u64()]))
+}
+
+/// Draws the field. A press of the left button in the area this gives is for `press`, and so is
+/// what comes of it until the button goes up, for `drag`: both count from the area's corner.
+pub fn Editor.draw(mut e: Editor, mut f: frame.Frame, area: cells.Rect, paint: Paint) -> cells.Rect {
+    if e.value.is_empty() {
+        let _ = f.clipped(area.x, area.y, paint.placeholder, paint.dim, area)
+    }
+    if e.single {
+        let cursor = e.draw_line(mut f, area, paint.plain, paint.chosen)
+        if paint.focused && area.rows > 0 { f.cursor = .Some(frame.Point { x: cursor, y: area.y }) }
+        return area
+    }
+    e.lay(std.num.max(1, area.columns))
+    let total = e.laid.len().to_i64()
+    let at = glyph.row_of(e.laid, e.cursor.to_u64())
+    e.offset = glyph.into_view(e.offset, at, area.rows, total)
+    let shown: i64 = std.num.min(area.rows, total - e.offset)
+    for row in 0..shown {
+        draw_row(mut f, e.value, e.laid[(e.offset + row).to_u64()], e.range(), area.y + row, area, paint)
+    }
+    if paint.focused && at >= e.offset && at < e.offset + area.rows {
+        let column = glyph.width(e.value[e.laid[at.to_u64()].start..e.cursor.to_u64()])
+        f.cursor = .Some(frame.Point { x: area.x + std.num.min(std.num.max(0, area.columns - 1), column), y: area.y + at - e.offset })
+    }
+    area
+}

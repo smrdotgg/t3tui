@@ -1,0 +1,188 @@
+styles 8
+-1,-1,0,
+-1,-1,1,
+2,-1,0,
+-1,-1,2,
+8,-1,0,
+5,-1,0,
+-1,-1,17,
+-1,-1,16,
+rows 33
+ devbox                     ●  « │  First                                        VS Code ↗   shop · main   «	1-7:1 28-29:2 31-32:3 33-34:4 36-41:1 81-88:3 89-90:3 93-104:3 107-108:3
+                                 │	33-34:4
+ Threads                         │	1-8:3 33-34:4
+▌  First                         │	0-1:5 33-34:4
+▌  shop · main                3h │	0-1:5 3-14:3 30-32:3 33-34:4
+   Second                        │	33-34:4
+   shop · main                3h │	3-14:3 30-32:3 33-34:4
+                                 │                                 ⠋ Loading	33-34:4 67-76:3
+                                 │  ╭──────────────────────────────────────────────────────────────────────╮	33-34:4 36-108:5
+                                 │  │ › Reply, @ for files, / for commands                                 │	33-34:4 36-37:5 38-39:5 40-74:3 107-108:5
+                                 │  ╰──────────────────────────────────────────────────────────────────────╯	33-34:4 36-108:5
+ Usage                     alt+s │  Claude Opus 5.6 · High · Full access · ? help	27-32:3 33-34:4 36-51:3 52-53:4 54-58:3 59-60:4 61-72:3 73-74:4 75-81:4
+                                 │  │ › for the first                                                      │	33-34:4 36-37:5 38-39:5 107-108:5
+ devbox                     ●  « │  Second                                       VS Code ↗   shop · main   «	1-7:1 28-29:2 31-32:3 33-34:4 36-42:1 81-88:3 89-90:3 93-104:3 107-108:3
+   First                         │	33-34:4
+▌  Second                        │	0-1:5 33-34:4
+                                 │  │ › half a tho                                                         │	33-34:4 36-37:5 38-39:5 107-108:5
+ devbox                     ●  « │  New thread                                          VS Code ↗   shop   «	1-7:1 28-29:2 31-32:3 33-34:4 36-46:1 88-95:3 96-97:3 100-104:3 107-108:3
+                                 │  Project    shop  ~/shop   ctrl+n	33-34:4 36-43:3 53-59:3 62-68:4
+                                 │  Workspace  Current checkout   alt+w	33-34:4 36-45:3 66-71:4
+                                 │  │ › What should the agent do?                                          │	33-34:4 36-37:5 38-39:5 40-65:3 107-108:5
+ devbox                     ●  « │                                                                         «	1-7:1 28-29:2 31-32:3 33-34:4 107-108:3
+ Usage                     alt+s │  No model · ? help	27-32:3 33-34:4 36-44:3 45-46:4 47-53:4
+ devbox                     ●  « │  Second                                                          main   «	1-7:1 28-29:2 31-32:3 33-34:4 36-42:1 100-104:3 107-108:3
+    · main                    3h │	3-10:3 30-32:3 33-34:4
+▌   · main                    3h │	0-1:5 3-10:3 30-32:3 33-34:4
+                                 │  │    ■■■■■ a.png 1 KB  ×                                               │	33-34:4 36-37:5 40-41:5 41-46:3 46-53:5 53-61:3 107-108:5
+                                 │  │ › half a thought                                                     │	33-34:4 36-37:5 38-39:5 107-108:5
+ devbox                     ●  « │  First                                                           main   «	1-7:1 28-29:2 31-32:3 33-34:4 36-41:1 100-104:3 107-108:3
+                                 │  │ › Start with this                                                    │	33-34:4 36-37:5 38-39:5 107-108:5
+ devbox                     ●  « │  Terminal ×   +                                                ctrl+t back	1-7:1 28-29:2 31-32:3 33-34:4 35-45:6 45-47:7 48-51:5 98-109:3
+ Usage                     alt+s │ ⠋ Opening	27-32:3 33-34:4 35-44:3
+ Usage                     alt+s │  Still sending. Try again in a moment.	27-32:3 33-34:4
+shapes 53
+["columns","rows","config","truecolor","now","told"]
+["servers","last","model","sidebar","sidebarColumns","aside","asideColumns","fold","popup","tips","mouseNotice","autoUpdate","editor","open","usage"]
+["id","name","base","token","expiresAt","ssh","route"]
+["type","config"]
+["providers","settings"]
+["instanceId","displayName","enabled","installed","slashCommands","skills","models"]
+["name","description"]
+["name","description","enabled"]
+["slug","name","isDefault","capabilities"]
+["optionDescriptors"]
+["id","label","type","options"]
+["id","label"]
+["id","label","isDefault"]
+["slug","name","capabilities"]
+[]
+["defaultRuntimeMode"]
+["kind","snapshot"]
+["projects","threads"]
+["id","title","workspaceRoot","archivedAt"]
+["id","projectId","title","status","branch","worktreePath","modelSelection","runtimeMode","interactionMode","lineage","pendingRuntimeRequest","createdAt","latestUserMessageAt","latestRunCompletedAt","lastVisitedAt","archivedAt","deletedAt","settledOverride","snoozedUntil","pinnedAt"]
+["instanceId","model"]
+["relationshipToParent"]
+["sideChat","parentThreadId"]
+["op","said","input","drew","rows","calls","out","cursor"]
+["type","commandId","threadId","visitedAt"]
+["op","said","input","drew"]
+["op","said","input","drew","rows","cursor"]
+["op","said","input","result"]
+["name","mime","image","bytes"]
+["$map"]
+["op","said","input","out"]
+["server","thread","terminal","draft","unused","texts","files"]
+["a","b"]
+["b"]
+["name","mime","image","data"]
+["op","said","input","replies"]
+["at","value"]
+["op","said","input"]
+["op","said","input","drew","unseen","out","cursor"]
+["op","said","input","rows"]
+["op","said","input","drew","rows","out"]
+["op","said","input","drew","gets"]
+["op","said","input","drew","rows","gets","cursor"]
+["op","said","input","drew","rows","calls","out","gets","cursor"]
+["projectId","worktree","model","runtimeMode","interactionMode"]
+[""]
+["op","said","input","drew","unseen","calls","out","cursor"]
+["op","said","input","drew","rows","out","cursor"]
+["op","said","input","gets","result"]
+["thread","texts","files"]
+["a"]
+["threadId","text","queued"]
+["op","said","input","drew","rows"]
+values 31
+[2,[0,[3,"env-1","devbox","http://127.0.0.1:3773","secret",1797126400000,"",""]],"env-1",null,true,34,true,38,true,true,true,true,true,"",[0],""]
+[4,"snapshot",[5,[0,[6,"claude","Claude",true,true,[0,[7,"review","Review the changes"]],[0,[8,"tidy","Tidy up",true]],[0,[9,"opus","Claude Opus 5.6",true,[10,[0,[11,"effort","Reasoning","select",[0,[12,"low","Low"],[13,"high","High",true]]]]]],[14,"haiku","Claude Haiku 5.5",[15]]]]],[16,"full-access"]]]
+[0,[19,"p1","shop","/home/dev/shop",null]]
+[21,"claude","opus"]
+[22,null]
+"2026-12-01T07:00:00.000Z"
+"2026-12-01T08:40:00.000Z"
+"2026-12-01T08:50:00.000Z"
+"2026-12-01T11:59:00.000Z"
+[0,[20,"a","p1","First","completed","main",null,[-1,3],"full-access","default",[-1,4],null,[-1,5],[-1,6],[-1,7],[-1,8],null,null,null,null,null],[20,"b","p1","Second","completed","main",null,[-1,3],"full-access","default",[-1,4],null,[-1,5],[-1,6],[-1,7],[-1,8],null,null,null,null,null],[20,"c","p1","A side chat","completed","main",null,[-1,3],"full-access","default",[23,true,"a"],null,[-1,5],[-1,6],[-1,7],[-1,8],null,null,null,null,null]]
+[1,110,32,[-1,0],false,1796126400000,[0,[-1,1],[17,"snapshot",[18,[-1,2],[-1,9]]]]]
+[0,0,5,0,5,1,1,6,2,5,8,1,1,9,1,1,10,1,1,11,1,1,12,1,1,13,1,7,14,1,1,15,1,1,16,1,1,17,1,1,18,1,1,19,1,1,20,1,1,21,1,1,22,1,1,23,1,1,24,1,1,25,1,1,26,1,1,27,1,1,28,4,8]
+"orchestration.dispatchCommand"
+"2026-12-01T12:00:00.000Z"
+[0,[0,[-1,12],[25,"thread.visit","<<u1>>","a",[-1,13]]]]
+[0,"terminal","\u001b]0;t3tui\u0007"]
+[0,"terminal","\u001b]0;First · t3tui\u0007"]
+[0,[-1,15],[-1,16]]
+[0,[0,[-1,12],[25,"thread.visit","<<u2>>","b",[-1,13]]]]
+[0,[0,"terminal","\u001b]0;Second · t3tui\u0007"]]
+[0,[29,"a.png","image/png",true,"AQL/"]]
+[32,"env-1","b","",null,[0],[33,"for the first","half a tho"],[34,[0,[35,"a.png","image/png",true,"AQL/"]]]]
+[0,"terminal","\u001b]0;New thread · t3tui\u0007"]
+[0,[-1,15]]
+"session.events.changed()"
+[0,"session.events.changed"]
+[0,[0,[-1,12],[25,"thread.visit","<<u4>>","a",[-1,13]]]]
+[0,[-1,16]]
+[0,[-1,22]]
+[32,"env-1","","",[45,"p1",false,[-1,3],"full-access","default"],[0],[46,"Start with this"],[15]]
+[32,"env-1","b","term-2",null,[0],[46,"Start with this"],[15]]
+trace 21 restart-01 a restart brings back the thread, and what was written and attached in every one
+9 [-1,10]
+[24,"start","start",null,true,[-1,11],[-1,14],[-1,17],[0,40,29]]
+[26,"app","openThread(\"a\")",[0,"openThread","a"],true]
+[27,"keys","type \"for the first\"",[0,[0,"char","f",0,1],[0,"char","o",0,1],[0,"char","r",0,1],[0,"char"," ",0,1],[0,"char","t",0,1],[0,"char","h",0,1],[0,"char","e",0,1],[0,"char"," ",0,1],[0,"char","f",0,1],[0,"char","i",0,1],[0,"char","r",0,1],[0,"char","s",0,1],[0,"char","t",0,1]],true,[0,29,1,12],[0,53,29]]
+[24,"app","openThread(\"b\")",[0,"openThread","b"],true,[0,0,1,13,3,1,14,4,1,6,6,1,15,7,1,4,29,1,9],[-1,18],[-1,19],[0,40,29]]
+[27,"keys","type \"half a tho\"",[0,[0,"char","h",0,1],[0,"char","a",0,1],[0,"char","l",0,1],[0,"char","f",0,1],[0,"char"," ",0,1],[0,"char","a",0,1],[0,"char"," ",0,1],[0,"char","t",0,1],[0,"char","h",0,1],[0,"char","o",0,1]],true,[0,29,1,16],[0,50,29]]
+[28,"app","attached.set(\"b\",[{\"name\":\"a.png\",\"mime\":\"image/png\",\"image\":true,\"by..)",[0,"attached.set","b",[-1,20]],[30,[0,[0,"b",[-1,20]]]]]
+[31,"app","restart()",[0,"restart"],[0,[0,"restarted",[-1,21]]]]
+[36,"flush","flush",null,[0,[37,0,[15]],[37,1,[15]]]]
+[38,"end","end",null]
+10 [1,110,32,[-1,0],false,1796126400000,[0,[-1,1],[17,"snapshot",[18,[-1,2],[0]]]]]
+[39,"start","start",null,true,true,[0,[-1,15],[-1,22]],[0,40,29]]
+[40,"set","draft = null",[0,"draft",null],[0,0,1,17,1,2,1,3,1,1,4,1,1,5,1,1,6,1,1,7,1,1,8,1,1,9,1,1,10,1,1,11,1,1,12,1,1,13,1,1,14,1,1,15,1,1,16,1,1,17,1,1,18,1,1,19,1,1,20,1,1,21,1,1,22,1,1,23,2,18,25,1,1,26,1,1,27,1,1,28,1,8,29,1,20,30,2,10]]
+[41,"app","resume({\"server\":\"env-1\",\"thread\":\"b\",\"terminal\":\"\",\"draft\":nul..)",[0,"resume",[-1,21]],true,[0,0,1,21,13,1,7,23,1,1,24,1,1,31,1,22],[-1,23]]
+[24,"app","session.heard({\"kind\":\"snapshot\",\"snapshot\":{\"projects\":[],\"threads\":[..)",[0,"session.heard",[17,"snapshot",[18,[0],[-1,9]]]],true,[0,0,1,23,3,1,14,4,1,24,6,1,15,7,1,25,27,1,8,28,1,26,29,1,16,31,1,11],[0,[0,[-1,12],[25,"thread.visit","<<u3>>","b",[-1,13]]]],[-1,19],[0,50,29]]
+[42,"app",[-1,24],[-1,25],true,[0,[0,"thread.id","b"],[0,"editor.value","half a tho"]]]
+[28,"app","files()",[0,"files"],[-1,20]]
+[43,"keys","type \"ught\"",[0,[0,"char","u",0,1],[0,"char","g",0,1],[0,"char","h",0,1],[0,"char","t",0,1]],true,[0,29,1,27],[0,[0,"editor.value","half a thought"]],[0,54,29]]
+[44,"app","openThread(\"a\")",[0,"openThread","a"],true,[0,0,1,28,3,1,3,4,1,25,6,1,5,7,1,24,27,1,1,28,1,8,29,1,12],[-1,26],[-1,27],[0,[0,"editor.value","for the first"]],[0,53,29]]
+[36,"flush","flush",null,[0,[37,0,[15]],[37,1,[15]]]]
+[38,"end","end",null]
+trace 25 restart-02 a restart brings back a new thread that was not sent, and a terminal
+9 [-1,10]
+[24,"start","start",null,true,[-1,11],[-1,14],[-1,17],[0,40,29]]
+[41,"app","newThread(\"p1\")",[0,"newThread","p1"],true,[0,0,1,17,3,1,14,4,1,6,13,1,1,23,2,18,29,1,20],[-1,28]]
+[27,"keys","type \"Start with this\"",[0,[0,"char","S",0,1],[0,"char","t",0,1],[0,"char","a",0,1],[0,"char","r",0,1],[0,"char","t",0,1],[0,"char"," ",0,1],[0,"char","w",0,1],[0,"char","i",0,1],[0,"char","t",0,1],[0,"char","h",0,1],[0,"char"," ",0,1],[0,"char","t",0,1],[0,"char","h",0,1],[0,"char","i",0,1],[0,"char","s",0,1]],true,[0,29,1,29],[0,55,29]]
+[31,"app","restart()",[0,"restart"],[0,[0,"restarted",[-1,29]]]]
+[24,"app","openThread(\"b\")",[0,"openThread","b"],true,[0,0,1,13,6,1,15,7,1,4,13,1,7,23,1,1,24,1,1,29,1,9],[-1,18],[-1,19],[0,40,29]]
+[27,"app","openTerminal(\"term-2\")",[0,"openTerminal","term-2"],true,[0,0,1,30,13,1,1,28,1,1,29,1,1,30,1,1,31,1,31],[0,35,1]]
+[31,"app","restart()",[0,"restart"],[0,[0,"restarted",[-1,30]]]]
+[36,"flush","flush",null,[0,[37,0,[15]],[37,1,[15]]]]
+[38,"end","end",null]
+6 [-1,10]
+[47,"start","start",null,true,true,[0,[0,[-1,12],[25,"thread.visit","<<u3>>","a",[-1,13]]]],[-1,17],[0,40,29]]
+[40,"set","thread = null",[0,"thread",null],[-1,11]]
+[48,"app","resume({\"server\":\"env-1\",\"thread\":\"\",\"terminal\":\"\",\"draft\":{\"pr..)",[0,"resume",[-1,29]],true,[0,0,1,17,3,1,14,4,1,6,13,1,1,23,2,18,29,1,29],[-1,28],[0,55,29]]
+[42,"app",[-1,24],[-1,25],true,[0,[0,"thread",null],[0,"editor.value","Start with this"]]]
+[36,"flush","flush",null,[0,[37,0,[15]]]]
+[38,"end","end",null]
+7 [-1,10]
+[47,"start","start",null,true,true,[-1,26],[-1,17],[0,40,29]]
+[40,"set","thread = null",[0,"thread",null],[-1,11]]
+[48,"app","resume({\"server\":\"env-1\",\"thread\":\"b\",\"terminal\":\"term-2\",\"draf..)",[0,"resume",[-1,30]],true,[0,0,1,21,3,1,14,4,1,6,29,1,29,31,1,22],[-1,23],[0,55,29]]
+[24,"app",[-1,24],[-1,25],true,[0,0,1,30,6,1,15,7,1,4,13,1,1,28,1,1,29,1,1,30,1,1,31,1,31],[0,[0,[-1,12],[25,"thread.visit","<<u5>>","b",[-1,13]]]],[-1,19],[0,35,1]]
+[49,"app","listedId()",[0,"listedId"],[0,[0,"terminal.id","term-2"]],"b"]
+[36,"flush","flush",null,[0,[37,0,[15]],[37,1,[15]]]]
+[38,"end","end",null]
+trace 10 restart-03 a thread that is gone opens another, and a message on its way is waited for
+9 [-1,10]
+[47,"start","start",null,true,true,[-1,14],[-1,17],[0,40,29]]
+[40,"set","thread = null",[0,"thread",null],[-1,11]]
+[41,"app","resume({\"thread\":\"gone\",\"texts\":{\"a\":5},\"files\":\"no\"})",[0,"resume",[50,"gone",[51,5],"no"]],true,[0,0,1,21,3,1,14,4,1,6,29,1,20,31,1,22],[-1,23]]
+[41,"app",[-1,24],[-1,25],true,[0,0,1,0,3,2,3,29,1,9,31,1,11],[-1,27]]
+[28,"app","listedId()",[0,"listedId"],"a"]
+[28,"app","sending.push({\"threadId\":\"a\",\"text\":\"hi\",\"queued\":false})",[0,"sending.push",[52,"a","hi",false]],1]
+[53,"app","restart()",[0,"restart"],true,[0,31,1,32]]
+[36,"flush","flush",null,[0,[37,0,[15]]]]
+[38,"end","end",null]

@@ -1,0 +1,427 @@
+/// Reads what is on the clipboard, and the files a terminal pastes the paths of.
+namespace clip
+
+/// PowerShell can take 20 seconds to load what reads it, once a computer's time zone has changed.
+const PATIENCE: i64 = 45_000
+const MEGABYTE: i64 = 1_048_576
+/// The most T3 Code takes in one image, and in one file of another kind.
+const MOST_IMAGE: i64 = 10_485_760
+const MOST_FILE: i64 = 52_428_800
+
+/// What kind of image the bytes are, as T3 Code takes them, or "".
+pub fn image_type(bytes: [u8]) -> str {
+    if starts(bytes, b"\x89PNG\r\n") { return "image/png" }
+    if starts(bytes, b"\xff\xd8\xff") { return "image/jpeg" }
+    if starts(bytes, b"GIF8") { return "image/gif" }
+    if starts(bytes, b"RIFF") && bytes.len() >= 12 && bytes[8..12].eq(b"WEBP") { return "image/webp" }
+    ""
+}
+
+priv fn starts(bytes: [u8], with: [u8]) -> bool { bytes.len() >= with.len() && bytes[0..with.len()].eq(with) }
+
+/// What a file of that kind of image ends with, or "".
+priv fn ending(mime: str) -> str {
+    if mime == "image/png" { return ".png" }
+    if mime == "image/jpeg" { return ".jpg" }
+    if mime == "image/gif" { return ".gif" }
+    if mime == "image/webp" { return ".webp" }
+    ""
+}
+
+/// The folder of the images that were opened, once there is one. Whoever runs the jobs keeps it, and
+/// clears it at the end.
+pub struct Shelf { pub folder: str = "" }
+
+/// Puts an image where another program can open it, and returns its path. It is named for what it
+/// is, whatever it was called, so that nothing but a viewer is asked to open it. It does the job
+/// `Shelve`.
+pub fn Shelf.shelve(mut shelf: Shelf, name: str, bytes: [u8]) -> str needs { std.sys.Env, std.sys.Fs, std.sys.Random } fails { disk.Failed } {
+    let end = ending(image_type(bytes))
+    if end == "" { fail disk.Failed { why: "It is not an image." } }
+    if shelf.folder == "" {
+        // Only this person can look in it.
+        shelf.folder = disk.temp_folder("t3tui-")?
+    }
+    // The same image has one place, however often it is opened.
+    let mark = std.enc.hex_str(std.crypto.sha256(bytes))
+    let path = disk.join([shelf.folder.clone(), "${mark[0..8]}-${plain(name)}$end"])
+    if !disk.exists(path) { disk.put(path, bytes, 0o600)? }
+    path
+}
+
+/// Takes away the images that were opened.
+pub fn Shelf.clear(mut shelf: Shelf) needs { std.sys.Fs } {
+    if shelf.folder == "" { return }
+    // A viewer can hold on to one.
+    let _ = try disk.remove(shelf.folder)
+    shelf.folder = ""
+}
+
+/// A name without its ending, of nothing but letters, digits, _ and -.
+priv fn plain(name: str) -> str {
+    let end = name.len()
+    let dot = name.rfind(".") ?? end
+    let word = dot + 1 < end
+    for i in dot + 1..name.len() { word = word && is_word(name.byte(i)) }
+    if word { end = dot }
+    let out = ""
+    let gap = false
+    for i in 0..end {
+        let c = name.byte(i)
+        if is_word(c) || c == '-' {
+            out.push_byte(c)
+            gap = false
+        } else if !gap {
+            out.push("-")
+            gap = true
+        }
+    }
+    if out.len() > 60 { out = out[0..60].clone() }
+    if out == "" { "image" } else { out }
+}
+
+priv fn is_word(c: u8) -> bool { is_letter(c) || c >= '0' && c <= '9' || c == '_' }
+
+priv fn is_letter(c: u8) -> bool { c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' }
+
+pub fn size_of(bytes: i64) -> str {
+    if bytes < MEGABYTE {
+        let whole = (bytes + 512) / 1024
+        return "${if whole < 1 { 1 } else { whole }} KB"
+    }
+    let tenths = (bytes * 10 + MEGABYTE / 2) / MEGABYTE
+    "${tenths / 10}.${tenths % 10} MB"
+}
+
+/// Adds a file to a clip, or says why it cannot be sent.
+priv fn add(mut clip: Clip, name: str, move bytes: Vec<u8>) {
+    let mime = image_type(bytes)
+    let image = mime != ""
+    let size = bytes.len().to_i64()
+    if size == 0 {
+        clip.problem = "$name is empty."
+    } else if size > (if image { MOST_IMAGE } else { MOST_FILE }) {
+        let most = if image { "images up to 10 MB" } else { "files up to 50 MB" }
+        clip.problem = "$name is ${size_of(size)}. T3 Code takes $most."
+    } else {
+        clip.files.push(Attached { name: name.clone(), mime: if image { mime } else { "application/octet-stream" }, image, bytes })
+    }
+}
+
+priv fn add_path(mut clip: Clip, path: str) needs { std.sys.Fs } {
+    let name = disk.basename(path)
+    let .Some(about) = disk.about(path) else {
+        clip.problem = "$name could not be read."
+        return
+    }
+    if about.kind is .Dir {
+        clip.problem = "$name is a folder."
+    } else if about.len.to_i64() > MOST_FILE {
+        clip.problem = "$name is ${size_of(about.len.to_i64())}. T3 Code takes files up to 50 MB."
+    } else {
+        let bytes = disk.bytes_of(path) catch {
+            _ => {
+                clip.problem = "$name could not be read."
+                return
+            }
+        }
+        add(mut clip, name, bytes)
+    }
+}
+
+/// What the meaning of a path depends on.
+pub struct Here {
+    pub on: disk.Os = .Linux
+    /// Whether it is the Linux inside Windows.
+    pub wsl: bool = false
+    pub home: str = ""
+}
+
+pub fn Here.now() -> Here needs { std.sys.Env } {
+    Here { on: disk.os(), wsl: disk.os() == .Linux && disk.env("WSL_DISTRO_NAME") != "", home: disk.home() }
+}
+
+/// The path a terminal pastes for a file that was copied or dropped on it, as this system has it.
+pub fn local_path(here: Here, pasted: str) -> str {
+    let path = pasted.trim()
+    let last = path.len()
+    if last >= 2 && (path.byte(0) == '"' || path.byte(0) == '\'') && path.byte(last - 1) == path.byte(0) && !path.contains("\n") {
+        let inner = path[1..last - 1].clone()
+        return resolve_path(here, inner)
+    }
+    if here.on != .Windows && !(on_drive(path) && path.len() > 2 && path.byte(2) == '\\') { path = unescaped(path) }
+    resolve_path(here, path)
+}
+
+/// Whether a path starts as `C:` does.
+priv fn on_drive(path: str) -> bool { path.len() >= 2 && is_letter(path.byte(0)) && path.byte(1) == ':' }
+
+/// A path without the backslashes that a shell would take out.
+priv fn unescaped(path: str) -> str {
+    let out: Vec<u8> = []
+    let i: u64 = 0
+    while i < path.len() {
+        if path.byte(i) == '\\' && i + 1 < path.len() && path.byte(i + 1) != '\n' { i += 1 }
+        out.push(path.byte(i))
+        i += 1
+    }
+    std.text.from_utf8(out) ?? path
+}
+
+/// A path without its quotes, as this system has it: links, the home folder, and the drives of Windows in WSL.
+priv fn resolve_path(here: Here, given: str) -> str {
+    let path = given.clone()
+    if path.starts_with("file://") {
+        let rest = path[7..].clone()
+        if rest.starts_with("localhost/") { rest = rest[9..].clone() }
+        path = ""
+        std.enc.push_percent_decode(mut path, rest) catch { _ => return "" }
+        if here.on == .Windows && path.starts_with("/") && on_drive(path[1..]) { path = path[1..].clone() }
+    }
+    if path.starts_with("~/") { path = disk.join_on(here.on, [here.home.clone(), path[2..].clone()]) }
+    if here.wsl && on_drive(path) && path.len() > 2 && (path.byte(2) == '\\' || path.byte(2) == '/') {
+        let drive = path[0..1].lower()
+        let rest = path[3..].clone()
+        path = "/mnt/$drive/${rest.replace("\\", "/")}"
+    }
+    path
+}
+
+/// Splits a line as a shell would, for the several files of one drop. None when a quote is left open.
+pub fn words(on: disk.Os, line: str) -> Option<Vec<str>> {
+    let windows = on == .Windows
+    let out: Vec<str> = []
+    let word: Vec<u8> = []
+    let begun = false
+    let quote: u8 = 0
+    let i: u64 = 0
+    while i < line.len() {
+        let char = line.byte(i)
+        let next: u8 = if i + 1 < line.len() { line.byte(i + 1) } else { 0 }
+        // Windows has its backslashes in the path itself, there and in what WSL is given.
+        let escapes = char == '\\' && next != 0 && !windows && !(word.len() >= 2 && is_letter(word[0]) && word[1] == ':')
+        if quote != 0 {
+            if char == quote {
+                quote = 0
+            } else if quote == '"' && escapes && (next == '\\' || next == '"' || next == '$' || next == '`') {
+                word.push(next)
+                i += 1
+            } else {
+                word.push(char)
+            }
+        } else if char == '"' || char == '\'' && !(windows && begun) {
+            quote = char
+            begun = true
+        } else if char == ' ' || char == '\t' {
+            if begun { out.push(std.text.from_utf8(std.mem.take(mut word)) ?? "") }
+            word.clear()
+            begun = false
+        } else {
+            word.push(if escapes { next } else { char })
+            if escapes { i += 1 }
+            begun = true
+        }
+        i += 1
+    }
+    if begun { out.push(std.text.from_utf8(word) ?? "") }
+    if quote == 0 { .Some(out) } else { .None }
+}
+
+/// Whether a path is one that a drop could name: a command such as /init is not a path, though WSL has a file there.
+priv fn is_whole(path: str) -> bool {
+    if path.starts_with("\\\\") { return true }
+    if on_drive(path) && path.len() > 2 && (path.byte(2) == '\\' || path.byte(2) == '/') { return true }
+    if !path.starts_with("/") { return false }
+    let second = path.find_from("/", 1) ?? 0
+    second > 1
+}
+
+@derive(Copy, Eq)
+priv enum Kind { Nothing, File, Folder }
+
+/// What is at a path that a drop could name.
+priv fn kind_at(path: str) -> Kind needs { std.sys.Fs } {
+    if !is_whole(path) { return .Nothing }
+    let .Some(about) = disk.about(path) else { return .Nothing }
+    if about.kind is .File {
+        .File
+    } else if about.kind is .Dir {
+        .Folder
+    } else {
+        .Nothing
+    }
+}
+
+/// The most that one paste of paths can be: longer than any drop, and short enough to look through.
+const MOST_PATHS: u64 = 65_536
+
+/// Whether a paste could be of files, so that most of them need no look at the disk.
+pub fn may_be_dropped(pasted: str) -> bool {
+    let text = pasted.trim()
+    if text == "" || text.len() > MOST_PATHS { return false }
+    let first = text.byte(0)
+    first == '/' || first == '~' || first == '"' || first == '\'' || first == '\\' || text.starts_with("file:") || on_drive(text)
+}
+
+/// The files dropped on the terminal, which it pastes as their paths, each in its own way: as they
+/// are, quoted, escaped, or as links, with spaces or line ends between them. None when it is text to
+/// be written as it is, as the path of a folder is.
+pub fn dropped_files(pasted: str) -> Option<Clip> needs { std.sys.Env, std.sys.Fs } {
+    if !may_be_dropped(pasted) { return .None }
+    let here = Here.now()
+    let paths: Vec<str> = []
+    let file = false
+    for line in pasted.replace("\r", "\n").split("\n") {
+        let plain = line.trim()
+        if plain == "" { continue }
+        // Some leave the spaces in a name as they are, so the line is first taken for one path.
+        let found: Vec<str> = []
+        for path in [plain.clone(), local_path(here, plain)] {
+            if found.is_empty() && kind_at(path) != .Nothing { found.push(path.clone()) }
+        }
+        if found.is_empty() {
+            let .Some(all) = words(here.on, plain) else { return .None }
+            for each in all { found.push(resolve_path(here, each)) }
+        }
+        for path in found {
+            let kind = kind_at(path)
+            if kind == .Nothing { return .None }
+            file = file || kind == .File
+            paths.push(path.clone())
+        }
+    }
+    if !file { return .None }
+    let clip = Clip {}
+    for path in paths { add_path(mut clip, path) }
+    .Some(clip)
+}
+
+// Both scripts print a line for each thing they find: its kind, then base64.
+
+/// Holds no double quotes: Windows would take them for its own.
+pub const WINDOWS: str = r"$ErrorActionPreference = 'Stop'; Add-Type -AssemblyName System.Windows.Forms, System.Drawing; function Say($kind, $bytes) { [Console]::Out.WriteLine($kind + ' ' + [Convert]::ToBase64String($bytes)) }; function Name($file) { Say 'name' ([Text.Encoding]::UTF8.GetBytes($file.Name)) }; $clip = [Windows.Forms.Clipboard]; if ($clip::ContainsFileDropList()) { foreach ($path in $clip::GetFileDropList()) { $file = Get-Item -LiteralPath $path -Force; Name $file; if ($file.PSIsContainer) { [Console]::Out.WriteLine('folder') } elseif ($file.Length -gt 52428800) { [Console]::Out.WriteLine('large') } else { Say 'file' ([IO.File]::ReadAllBytes($file.FullName)) } } } elseif ($clip::ContainsData('PNG') -and $clip::GetData('PNG') -is [IO.MemoryStream]) { Say 'image' $clip::GetData('PNG').ToArray() } elseif ($clip::ContainsImage()) { $memory = New-Object IO.MemoryStream; $clip::GetImage().Save($memory, [Drawing.Imaging.ImageFormat]::Png); Say 'image' $memory.ToArray() } elseif ($clip::ContainsText()) { Say 'text' ([Text.Encoding]::UTF8.GetBytes($clip::GetText())) }"
+
+pub const MAC: str = r#"
+ObjC.import("AppKit")
+const board = $.NSPasteboard.generalPasteboard
+const out = []
+const say = (kind, data) => out.push(kind + " " + data.base64EncodedStringWithOptions(0).js)
+const utf8 = (value) => $(value).dataUsingEncoding($.NSUTF8StringEncoding)
+const items = board.pasteboardItems
+for (let index = 0; index < items.count; index++) {
+  const url = items.objectAtIndex(index).stringForType("public.file-url")
+  if (!url.isNil()) say("path", $.NSURL.URLWithString(url).path.dataUsingEncoding($.NSUTF8StringEncoding))
+}
+if (out.length === 0) {
+  const png = board.dataForType("public.png")
+  const tiff = board.dataForType("public.tiff")
+  const text = board.stringForType("public.utf8-plain-text")
+  if (!png.isNil()) say("image", png)
+  else if (!tiff.isNil()) say("image", $.NSBitmapImageRep.imageRepWithData(tiff).representationUsingTypeProperties(4, $()))
+  else if (!text.isNil()) say("text", text.dataUsingEncoding($.NSUTF8StringEncoding))
+}
+out.join("\n")
+"#
+
+/// Reads what a script printed.
+pub fn read_clip(output: [u8]) -> Clip needs { std.sys.Fs } {
+    let clip = Clip {}
+    let name = "file"
+    let from: u64 = 0
+    while from < output.len() {
+        let to = from
+        while to < output.len() && output[to] != '\n' { to += 1 }
+        let end = to
+        while end > from && output[end - 1] <= ' ' { end -= 1 }
+        let gap = from
+        while gap < end && output[gap] != ' ' { gap += 1 }
+        let kind = std.text.from_utf8_lossy(output[from..gap])
+        let bytes: Vec<u8> = if gap < end { std.enc.base64_decode_vec(output[gap + 1..end], .Standard) ?? [] } else { [] }
+        if kind == "name" {
+            name = std.text.from_utf8_lossy(bytes)
+        } else if kind == "file" {
+            add(mut clip, name, bytes)
+        } else if kind == "folder" {
+            clip.problem = "$name is a folder."
+        } else if kind == "large" {
+            clip.problem = "$name is too large. T3 Code takes files up to 50 MB."
+        } else if kind == "path" {
+            add_path(mut clip, std.text.from_utf8_lossy(bytes))
+        } else if kind == "image" {
+            add(mut clip, "image.png", bytes)
+        } else if kind == "text" {
+            clip.text = std.text.from_utf8_lossy(bytes).replace("\r\n", "\n")
+        }
+        from = to + 1
+    }
+    clip
+}
+
+priv fn run(program: str, args: Vec<str>) -> disk.Ran needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    disk.run(disk.Run { program: program.clone(), args: args.clone(), patience: PATIENCE })
+}
+
+/// What a desktop's clipboard holds as one type, through wl-paste or xclip.
+priv fn read_type(wayland: bool, type_: str) -> Vec<u8> needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let ran = if wayland {
+        run("wl-paste", ["--no-newline", "--type", type_.clone()])
+    } else {
+        run("xclip", ["-selection", "clipboard", "-o", "-t", type_.clone()])
+    }
+    ran.out
+}
+
+/// What a Linux desktop's own clipboard holds, through wl-paste or xclip.
+priv fn read_linux(here: Here) -> Clip needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let clip = Clip {}
+    let wayland = disk.env("WAYLAND_DISPLAY") != ""
+    if !wayland && disk.env("DISPLAY") == "" {
+        clip.problem = "There is no clipboard on the machine t3tui runs on."
+        return clip
+    }
+    let listed = if wayland { run("wl-paste", ["--list-types"]) } else { run("xclip", ["-selection", "clipboard", "-o", "-t", "TARGETS"]) }
+    if !listed.found {
+        clip.problem = "Install ${if wayland { "wl-clipboard" } else { "xclip" }} to paste images."
+        return clip
+    }
+    let types: Vec<str> = []
+    for each in std.text.from_utf8_lossy(listed.out).lines() { types.push(each.trim()) }
+    if types.contains("text/uri-list") {
+        for line in std.text.from_utf8_lossy(read_type(wayland, "text/uri-list")).lines() {
+            if line.starts_with("file://") { add_path(mut clip, local_path(here, line)) }
+        }
+        if clip.files.len() > 0 || clip.problem != "" { return clip }
+    }
+    for type_ in ["image/png", "image/jpeg", "image/webp", "image/gif"] {
+        if types.contains(type_) {
+            add(mut clip, "image${ending(type_)}", read_type(wayland, type_))
+            return clip
+        }
+    }
+    for type_ in ["text/plain;charset=utf-8", "UTF8_STRING", "text/plain"] {
+        if types.contains(type_) {
+            clip.text = std.text.from_utf8_lossy(read_type(wayland, type_))
+            return clip
+        }
+    }
+    clip
+}
+
+/// Reads the clipboard of the machine this runs on. It does the job `Clipboard`.
+pub fn read_clipboard() -> Clip needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let here = Here.now()
+    if here.on == .Linux && !here.wsl { return read_linux(here) }
+    let program = if here.on == .Mac { "osascript" } else { "powershell.exe" }
+    let ran = if here.on == .Mac {
+        run(program, ["-l", "JavaScript", "-e", MAC])
+    } else {
+        run(program, ["-NoProfile", "-NonInteractive", "-STA", "-Command", WINDOWS])
+    }
+    let clip = read_clip(ran.out)
+    if !ran.found {
+        clip.problem = "The clipboard could not be read: $program was not found."
+    } else if !ran.ok {
+        clip.problem = "The clipboard could not be read."
+    }
+    clip
+}

@@ -1,0 +1,17 @@
+namespace window_tests
+
+priv fn has_line(text: str, line: str) -> bool {
+    for one in text.lines() {
+        if one == line { return true }
+    }
+    false
+}
+
+test "the window's settings keep Windows paths whole, and Windows' keys to itself" {
+    let launch = window.window_launch("C:\\a b\\defaults.toml", "C:\\c\\window.toml", "C:\\me", "C:\\a b\\t3tui.exe")
+    assert has_line(launch, r#"program = "C:\\a b\\t3tui.exe""#)
+    assert has_line(launch, r#"import = ["C:\\a b\\defaults.toml", "C:\\c\\window.toml"]"#)
+    assert has_line(window.window_defaults(.Windows, "Cascadia Mono"), "normal = { family = \"Cascadia Mono\" }")
+    assert window.window_defaults(.Windows, "").contains(r#"chars = "\u001b\r""#)
+    assert !window.window_defaults(.Mac, "").contains("powershell")
+}

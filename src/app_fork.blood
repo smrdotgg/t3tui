@@ -1,0 +1,265 @@
+/// Starting a thread with what another one held up to a message.
+namespace app
+
+/// What a fork from before a message waits for: the new thread, and the files that were sent.
+pub struct Forked {
+    /// Tells it from the forks before it, whose files may still come.
+    pub serial: i64 = 0
+    /// How many answers are still on their way.
+    pub left: i64 = 0
+    /// The new thread, or "" where nothing came before the message.
+    pub id: str = ""
+    /// The thread the message is in.
+    pub thread: str = ""
+    /// Whether nothing came before the message.
+    pub first: bool = false
+    pub text: str = ""
+    /// How many messages come back as the draft.
+    pub messages: i64 = 0
+    /// The files in the order they were sent, without a name where one is missing or not here yet.
+    pub files: Vec<clip.Attached> = []
+    pub missing: Vec<str> = []
+}
+
+/// How this thread can be forked from a message. One that belongs to another cannot.
+pub fn App.forks_from(a: App, item: str) -> fork.Fork {
+    let slot = a.kept()
+    if slot < 0 || a.parent() != "" { return .No }
+    let model: view store.ThreadModel = a.session.kept[slot.to_u64()]
+    let at = model.index_of(item)
+    if at < 0 { .No } else { fork.forks(model, model.items[at.to_u64()]) }
+}
+
+pub fn fork_it(mut a: App, move with: act.Args) { a.fork(with.a) }
+
+/// Starts a thread with what this one held up to a message. One of the person's own is left out, and is its draft.
+pub fn App.fork(mut a: App, item: str) {
+    let slot = a.kept()
+    if !a.session.on || slot < 0 || a.forking { return }
+    if !(a.session.phase is .Online) {
+        a.say("Not connected.", true)
+        return
+    }
+    a.forking = true
+    a.say("Forking the thread.", false)
+    let title = "${a.thread_title()} fork"
+    let with = act.Args { a: a.thread.clone(), b: item.clone(), c: title.clone() }
+    if a.forks_from(item) is .Before {
+        fork_own(mut a, with)
+        return
+    }
+    let at = a.session.kept[slot.to_u64()].index_of(item)
+    if at < 0 {
+        a.fork_failed("That message is no longer in the thread.")
+        return
+    }
+    let from = fork.fork_after(a.session.kept[slot.to_u64()], a.session.kept[slot.to_u64()].items[at.to_u64()])
+    session.fork_thread(mut a, from, title, act.Then { run: forked_reply, with })
+}
+
+priv fn App.fork_failed(mut a: App, problem: str) {
+    a.forking = false
+    a.say(problem, true)
+}
+
+priv fn forked_reply(mut a: App, move with: act.Args, move reply: act.Reply) {
+    if reply.failed {
+        a.fork_failed(reply.problem)
+        return
+    }
+    a.toast = Toast {}
+    if a.thread == with.a { a.open_thread(reply.text) }
+    a.forking = false
+    a.redraw()
+}
+
+/// Goes back as far as the turn before the message `b` of the thread `a`, and forks from there.
+priv fn fork_own(mut a: App, move with: act.Args) {
+    let slot = a.session.kept_at(with.a)
+    let at: i64 = if slot < 0 { -1 } else { a.session.kept[slot.to_u64()].index_of(with.b) }
+    if at < 0 {
+        a.fork_failed("That message is no longer in the thread.")
+        return
+    }
+    let from = fork.fork_before(a.session.kept[slot.to_u64()], at)
+    if from.point is .Some(_) {
+        fork_from(mut a, with, from)
+        return
+    }
+    if a.session.kept[slot.to_u64()].has_more {
+        // The turn before it is further back than what is loaded.
+        let id = with.a.clone()
+        session.earlier(mut a, id, act.Then { run: fork_further, with })
+        return
+    }
+    let error = a.session.kept[slot.to_u64()].error.clone()
+    if error != "" {
+        a.fork_failed("The earlier messages could not be loaded: $error")
+    } else if !from.first {
+        a.fork_failed("T3 Code cannot fork before this message: what comes before it is not a turn of its own.")
+    } else {
+        fork_from(mut a, with, from)
+    }
+}
+
+priv fn fork_further(mut a: App, move with: act.Args, move reply: act.Reply) {
+    if reply.failed { a.fork_failed(reply.problem) } else { fork_own(mut a, with) }
+}
+
+/// Asks for the fork and for what was sent with its messages, all at once.
+priv fn fork_from(mut a: App, move with: act.Args, from: fork.Before) {
+    let slot = a.session.kept_at(with.a).to_u64()
+    let said: Vec<str> = []
+    let sent: Vec<(str, clip.Attached)> = []
+    for at in from.messages {
+        let raw: view std.json.Value = a.session.kept[slot].items[at.to_u64()].raw
+        let text = format.trimmed(store.text(raw, "text"))
+        if !text.is_empty() { said.push(text.to_owned()) }
+        for each in js.list(raw, "attachments") { sent.push(sent_file(each)) }
+    }
+    let serial = a.id()
+    a.forked = Forked {
+        serial
+        left: sent.len().to_i64()
+        thread: with.a.clone()
+        first: from.point.is_none()
+        text: std.text.join(said, "\n\n")
+        messages: from.messages.len().to_i64()
+    }
+    if from.point is .Some(point) {
+        a.forked.left += 1
+        session.fork_thread(mut a, point, with.c, act.Then { run: forked_own, with: act.Args { n: serial } })
+    }
+    for i in 0..sent.len() {
+        let id = sent[i].0.clone()
+        let name = sent[i].1.name.clone()
+        a.forked.files.push(clip.Attached { name: "", mime: sent[i].1.mime.clone(), image: sent[i].1.image })
+        session.attachment(mut a, id, act.Then { run: sent_back, with: act.Args { a: name, n: serial, m: i.to_i64() } })
+    }
+    if a.forked.left == 0 { fork_done(mut a) }
+}
+
+/// What was sent with a message, to be sent again: its id on the server, and what it is.
+priv fn sent_file(raw: std.json.Value) -> (str, clip.Attached) {
+    let image = js.str(raw, "type") == "image"
+    let name = js.str(raw, "name")
+    let mime = js.str(raw, "mimeType")
+    if name == "" { name = if image { "image.png" } else { "file" } }
+    if mime == "" { mime = "application/octet-stream" }
+    (js.str(raw, "id"), clip.Attached { name, mime, image })
+}
+
+priv fn forked_own(mut a: App, move with: act.Args, move reply: act.Reply) {
+    if a.forked.serial != with.n { return }
+    if reply.failed {
+        a.forked = Forked {}
+        a.fork_failed(reply.problem)
+        return
+    }
+    a.forked.id = reply.text.clone()
+    one_less(mut a)
+}
+
+priv fn sent_back(mut a: App, move with: act.Args, move reply: act.Reply) {
+    if a.forked.serial != with.n { return }
+    if reply.failed {
+        a.forked.missing.push(with.a)
+    } else {
+        let slot = with.m.to_u64()
+        a.forked.files[slot].name = with.a
+        a.forked.files[slot].bytes = std.mem.replace(mut reply.bytes, [])
+    }
+    one_less(mut a)
+}
+
+priv fn one_less(mut a: App) {
+    a.forked.left -= 1
+    if a.forked.left == 0 { fork_done(mut a) }
+}
+
+/// All of it is there: writes the messages again in the new thread, or in a new draft.
+priv fn fork_done(mut a: App) {
+    let all = std.mem.replace(mut a.forked, Forked {})
+    a.forking = false
+    a.redraw()
+    a.toast = Toast {}
+    let here = a.thread == all.thread
+    if all.first {
+        if !here { return }
+        let model = a.selection()
+        let runtime_mode = a.runtime_mode()
+        let interaction_mode = if a.planning() { "plan" } else { "default" }
+        let worktree = js.str(a.thread_raw(), "worktreePath") != ""
+        let project = a.project_id()
+        a.new_thread(project)
+        if a.draft.on {
+            a.draft.model = model
+            a.draft.runtime_mode = runtime_mode
+            a.draft.interaction_mode = interaction_mode
+            a.draft.worktree = worktree
+        }
+    }
+    let gone = all.missing.len()
+    let problem = if gone == 0 {
+        ""
+    } else {
+        "The server no longer has ${std.text.join(all.missing, ", ")}. Attach ${if gone == 1 { "it" } else { "them" }} again."
+    }
+    let files: Vec<clip.Attached> = []
+    for each in all.files {
+        if each.name != "" { files.push(each.clone()) }
+    }
+    // Before the thread opens, so that it opens with them. They wait there if the person has moved on.
+    a.restore(all.id, all.text, [])
+    a.take(all.id, clip.Clip { files, problem })
+    if !all.first && here { a.open_thread(all.id) }
+    if gone > 0 { return }
+    if all.first {
+        a.say("Nothing came before that message, so this is a new thread.", false)
+    } else if all.messages > 1 {
+        a.say("The agent was at work when you sent that. The fork is from before that turn, with all you wrote in it.", false)
+    }
+}
+
+/// Lists the messages of the thread, to fork it from one.
+pub fn App.pick_fork(mut a: App) {
+    let slot = a.kept()
+    if !a.session.on || slot < 0 { return }
+    if a.parent() != "" {
+        a.say("This thread belongs to another, and cannot be forked.", false)
+        return
+    }
+    if fork.fork_places(a.session.kept[slot.to_u64()]).len() == 0 {
+        a.say("There is no message to fork from yet.", false)
+        return
+    }
+    let id = a.thread.clone()
+    a.open_picker("Fork from a message", "Search messages", fork_choices, act.Args { a: id })
+}
+
+priv fn fork_choices(mut a: App, move with: act.Args) { a.picker.found = fork_choices_of(a, with) }
+
+priv fn fork_choices_of(a: App, with: act.Args) -> Vec<Choice> {
+    let out: Vec<Choice> = []
+    let slot = a.session.kept_at(with.a)
+    if slot < 0 { return out }
+    let model: view store.ThreadModel = a.session.kept[slot.to_u64()]
+    for at in fork.fork_places(model) {
+        let item: view store.Item = model.items[at.to_u64()]
+        let ended = store.time(item.raw, "completedAt")
+        let when: i64 = if ended > 0 { ended } else { store.time(item.raw, "startedAt") }
+        let end = if fork.forks(model, item) is .Before { "You" } else { "Agent" }
+        out.push(Choice {
+            label: format.clean(fork.gist(item))
+            end: if when > 0 { "$end ${format.ago(when, a.now)}" } else { end }
+            run: act.text(fork_it, item.id)
+        })
+    }
+    if model.has_more {
+        let label = if model.loading_history { "Loading earlier messages…" } else { "Load earlier messages" }
+        out.push(Choice { label, stays: true, keeps: true, run: act.text(older, with.a) })
+    }
+    out
+}
+
+priv fn older(mut a: App, move with: act.Args) { session.load_history(mut a, with.a) }

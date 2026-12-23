@@ -1,0 +1,451 @@
+/// T3TUI among the applications of the system, with an icon and, where it can, a window of its own.
+namespace shortcut
+
+const NAME: str = "T3TUI"
+const ABOUT: str = "T3 Code in the terminal"
+
+/// A file of the app: text, or an icon.
+pub struct AppFile {
+    pub path: str
+    pub data: Vec<u8>
+    pub runs: bool = false
+}
+
+priv fn text(path: str, data: str, runs: bool) -> AppFile { AppFile { path: path.clone(), data: std.bytes.of_str(data), runs } }
+
+/// The icon of one size, as a PNG.
+pub fn picture(size: i64) -> Vec<u8> {
+    for i in 0..icon.SIZES.len() {
+        if icon.SIZES[i] == size { return std.enc.base64_decode_vec(icon.PNGS[i], .Standard) ?? [] }
+    }
+    []
+}
+
+/// A Windows icon: a table of sizes, and then a PNG for each.
+pub fn ico() -> Vec<u8> {
+    let sizes: [i64; 6] = [16, 32, 48, 64, 128, 256]
+    let head = std.bytes.Bytes.new()
+    let body = std.bytes.Bytes.new()
+    head.push_u16_le(0)
+    head.push_u16_le(1)
+    head.push_u16_le(sizes.len().to_u16())
+    let at = 6 + 16 * sizes.len()
+    for size in sizes {
+        let bytes = picture(size)
+        // 0 stands for 256.
+        head.push_byte((size % 256).to_u8())
+        head.push_byte((size % 256).to_u8())
+        head.push_u16_le(0)
+        head.push_u16_le(1)
+        head.push_u16_le(32)
+        head.push_u32_le(bytes.len().to_u32())
+        head.push_u32_le(at.to_u32())
+        at += bytes.len()
+        body.push_bytes(bytes)
+    }
+    head.push_bytes(body.view_of())
+    std.bytes.Bytes.into_vec(move head)
+}
+
+const KINDS: [(i64, str); 7] = [
+    (32, "ic11"),
+    (64, "ic12"),
+    (128, "ic07"),
+    (256, "ic13"),
+    (256, "ic08"),
+    (512, "ic14"),
+    (512, "ic09"),
+]
+
+/// A Mac icon: PNGs, each after its kind and its length.
+pub fn icns() -> Vec<u8> {
+    let body = std.bytes.Bytes.new()
+    for i in 0..KINDS.len() {
+        let bytes = picture(KINDS[i].0)
+        body.push_str(KINDS[i].1)
+        body.push_u32_be(bytes.len().to_u32() + 8)
+        body.push_bytes(bytes)
+    }
+    let out = std.bytes.Bytes.new()
+    out.push_str("icns")
+    out.push_u32_be(body.len().to_u32() + 8)
+    out.push_bytes(body.view_of())
+    std.bytes.Bytes.into_vec(move out)
+}
+
+/// A program as an argument of a desktop entry's Exec, which is quoted once for that and once as a value.
+pub fn exec_quoted(path: str) -> str {
+    let once = path.replace("\\", "\\\\").replace("\"", "\\\"").replace("`", "\\`").replace("$$", "\\$$").replace("%", "%%")
+    "\"${once.replace("\\", "\\\\")}\""
+}
+
+pub fn shell_quoted(value: str) -> str { "'${value.replace("'", "'\\''")}'" }
+
+/// `alacritty` is where that is installed, or "": then the desktop picks the terminal.
+pub fn linux_files(program: str, data: str, alacritty: str) -> Vec<AppFile> {
+    let image = disk.join_on(.Linux, [data.clone(), "icons", "hicolor", "256x256", "apps", "t3tui.png"])
+    let lines: Vec<str> = ["[Desktop Entry]", "Type=Application", "Name=$NAME", "Comment=$ABOUT"]
+    if alacritty == "" {
+        lines.push("Exec=${exec_quoted(program)}")
+    } else {
+        lines.push("Exec=${exec_quoted(alacritty)} --class t3tui --title $NAME -e ${exec_quoted(program)}")
+    }
+    lines.push("Icon=${image.replace("\\", "\\\\")}")
+    if alacritty == "" {
+        lines.push("Terminal=true")
+    } else {
+        lines.push("Terminal=false")
+        lines.push("StartupWMClass=t3tui")
+    }
+    lines.push("Categories=Development;")
+    lines.push("Keywords=t3;agents;code;")
+    lines.push("")
+    [
+        text(disk.join_on(.Linux, [data.clone(), "applications", "t3tui.desktop"]), std.text.join(lines, "\n"), true),
+        AppFile { path: image, data: picture(256) },
+    ]
+}
+
+const LAUNCH_WINDOW: str = r##"#!/bin/sh
+# Opens t3tui in a window of its own. Made by `t3tui app`.
+here="$(cd "$(dirname "$0")" && pwd)"
+# A login shell, for the PATH and the SSH agent that its startup files set.
+exec "$here/alacritty" --config-file "$here/../Resources/launch.toml" -e "${SHELL:-/bin/zsh}" -ilc "exec "@PROGRAM@
+"##
+
+const LAUNCH_TERMINAL: str = r##"#!/bin/sh
+# Opens t3tui in a terminal window. Made by `t3tui app`.
+here="$(cd "$(dirname "$0")" && pwd)"
+exec open -a Terminal "$here/../Resources/T3TUI.command"
+"##
+
+const COMMAND: str = r##"#!/bin/sh
+# Terminal starts out too small for the panels.
+[ "${TERM_PROGRAM:-}" = Apple_Terminal ] && printf '\033[8;44;150t'
+clear
+@PROGRAM@
+code=$?
+if [ $code != 0 ]; then
+  printf '\nt3tui ended with %s. Press enter to close.' "$code"
+  read -r _
+elif [ "${TERM_PROGRAM:-}" = Apple_Terminal ]; then
+  # It would leave the window open, with nothing in it.
+  nohup sh -c 'sleep 0.4; osascript "$0" "$1"' "$(cd "$(dirname "$0")" && pwd)/close.applescript" "$(tty)" >/dev/null 2>&1 &
+fi
+"##
+
+const CLOSE: str = r##"on run argv
+  tell application "Terminal"
+    repeat with one in windows
+      try
+        if (tty of selected tab of one) is (item 1 of argv) then
+          close one
+          return
+        end if
+      end try
+    end repeat
+  end tell
+end run
+"##
+
+const PLIST: str = r##"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleName</key><string>T3TUI</string>
+  <key>CFBundleDisplayName</key><string>T3TUI</string>
+  <key>CFBundleIdentifier</key><string>io.github.smrdotgg.t3tui</string>
+  <key>CFBundleVersion</key><string>@VERSION@</string>
+  <key>CFBundleShortVersionString</key><string>@VERSION@</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleExecutable</key><string>T3TUI</string>
+  <key>CFBundleIconFile</key><string>T3TUI</string>
+  <key>LSMinimumSystemVersion</key><string>14.0</string>
+  <key>NSHighResolutionCapable</key><true/>
+  <key>NSSupportsAutomaticGraphicsSwitching</key><true/>
+@ELEMENT@  <key>LSArchitecturePriority</key><array><string>arm64</string><string>x86_64</string></array>
+</dict>
+</plist>
+"##
+
+/// `has_window` says whether the app has a window of its own. The script then turns into that window, so
+/// the Dock has T3TUI and not a terminal. Without one, Terminal opens.
+pub fn mac_files(program: str, app: str, has_window: bool, own: str, home: str) -> Vec<AppFile> {
+    let inside = disk.join_on(.Mac, [app.clone(), "Contents"])
+    let resources = disk.join_on(.Mac, [inside.clone(), "Resources"])
+    let launcher = if has_window { LAUNCH_WINDOW.replace("@PROGRAM@", shell_quoted(shell_quoted(program))) } else { LAUNCH_TERMINAL.clone() }
+    let plist = PLIST.replace("@VERSION@", version.VERSION).replace("@ELEMENT@", if has_window { "" } else { "  <key>LSUIElement</key><true/>\n" })
+    let files: Vec<AppFile> = [
+        text(disk.join_on(.Mac, [inside.clone(), "Info.plist"]), plist, false),
+        text(disk.join_on(.Mac, [inside.clone(), "MacOS", "T3TUI"]), launcher, true),
+        AppFile { path: disk.join_on(.Mac, [resources.clone(), "T3TUI.icns"]), data: icns() },
+    ]
+    if has_window {
+        let defaults = disk.join_on(.Mac, [resources.clone(), "defaults.toml"])
+        files.push(text(defaults, window.window_defaults(.Mac, ""), false))
+        files.push(text(disk.join_on(.Mac, [resources.clone(), "launch.toml"]), window.window_launch(defaults, own, home, program), false))
+    } else {
+        files.push(text(disk.join_on(.Mac, [resources.clone(), "T3TUI.command"]), COMMAND.replace("@PROGRAM@", shell_quoted(program)), true))
+        files.push(text(disk.join_on(.Mac, [resources.clone(), "close.applescript"]), CLOSE, false))
+    }
+    files
+}
+
+/// What adds a profile to Windows Terminal. It has the icon, and keeps the window when t3tui fails.
+pub fn windows_profile(program: str, image: str) -> str {
+    let profile = js.object([
+        ("name", js.s(NAME)),
+        ("commandline", js.s("\"$program\"")),
+        ("icon", js.s(image)),
+        ("closeOnExit", js.s("graceful")),
+    ])
+    let v = js.object([("profiles", js.items([profile]))])
+    let out = std.json.format_pretty(v.encode()) catch { _ => v.encode() }
+    out.push("\n")
+    out
+}
+
+/// Makes or removes the shortcuts. Only a script can, and it also knows where Windows keeps them.
+pub const SHORTCUTS: str = r##"
+$ErrorActionPreference = "Stop"
+$ProgressPreference = "SilentlyContinue"
+try {
+  $shell = New-Object -ComObject WScript.Shell
+  $terminal = if (-not $env:T3TUI_WINDOW_EXE) { (Get-Command wt.exe -ErrorAction SilentlyContinue | Select-Object -First 1).Source }
+  foreach ($folder in $env:T3TUI_FOLDERS -split ",") {
+    $path = Join-Path ([Environment]::GetFolderPath($folder)) "T3TUI.lnk"
+    if ($env:T3TUI_REMOVE -eq "1") {
+      if (Test-Path $path) { Remove-Item $path }
+      continue
+    }
+    $link = $shell.CreateShortcut($path)
+    if ($env:T3TUI_WINDOW_EXE) {
+      $link.TargetPath = $env:T3TUI_WINDOW_EXE
+      $link.Arguments = '--config-file "' + $env:T3TUI_LAUNCH + '"'
+    } elseif ($terminal) {
+      $link.TargetPath = $terminal
+      $link.Arguments = '-w new new-tab -p T3TUI --title T3TUI "' + $env:T3TUI_PROGRAM.Replace(";", "\;") + '"'
+    } else {
+      $link.TargetPath = $env:T3TUI_PROGRAM
+    }
+    $link.WorkingDirectory = $env:USERPROFILE
+    $link.IconLocation = $env:T3TUI_ICON + ",0"
+    $link.Description = "T3 Code in the terminal"
+    $link.Save()
+  }
+} catch {
+  [Console]::Error.WriteLine($_.Exception.Message)
+  exit 1
+}
+"##
+
+/// `own_window` is the program that draws t3tui's own window, or "" to use the system's terminal.
+priv fn shortcuts(folders: str, program: str, image: str, own_window: str, remove: bool) needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { disk.Failed } {
+    let done = disk.run(disk.Run {
+        program: "powershell"
+        args: ["-NoProfile", "-ExecutionPolicy", "Bypass", "-EncodedCommand", disk.encoded(SHORTCUTS)]
+        // Given like this, no path is ever read as a script.
+        env: [
+            ("T3TUI_FOLDERS", folders.clone()),
+            ("T3TUI_PROGRAM", program.clone()),
+            ("T3TUI_ICON", image.clone()),
+            ("T3TUI_WINDOW_EXE", own_window.clone()),
+            ("T3TUI_LAUNCH", windows_launch(program)),
+            ("T3TUI_REMOVE", if remove { "1" } else { "" }),
+        ]
+    })
+    if !done.ok { fail disk.Failed { why: "Windows did not make the shortcut. ${done.said}".trim() } }
+}
+
+priv fn write(files: Vec<AppFile>) needs { std.sys.Fs } fails { disk.Failed } {
+    for file in files {
+        disk.make_folder(disk.dirname(file.path))?
+        disk.put(file.path, file.data, if file.runs { 0o755 } else { 0o644 })?
+    }
+}
+
+priv fn data_home() -> str needs { std.sys.Env } {
+    let own = disk.env("XDG_DATA_HOME")
+    if own != "" { own } else { disk.join([disk.home(), ".local", "share"]) }
+}
+
+priv fn local() -> str needs { std.sys.Env } {
+    let own = disk.env("LOCALAPPDATA")
+    if own != "" { own } else { disk.join([disk.home(), "AppData", "Local"]) }
+}
+
+/// The Mac's own Desktop folder, or what Linux calls it.
+priv fn desktop() -> str needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    if disk.os() == .Linux {
+        let ran = disk.run(disk.Run { program: "xdg-user-dir", args: ["DESKTOP"] })
+        let found = std.text.from_utf8_lossy(ran.out).trim()
+        if found != "" && found != disk.home() { return found }
+    }
+    disk.join([disk.home(), "Desktop"])
+}
+
+/// What the last `t3tui app` chose: "on" or "off". Kept by itself, since a t3tui that runs writes its config over any change.
+priv fn choice_file() -> str needs { std.sys.Env } { disk.join([disk.config_dir(), "app"]) }
+
+priv fn choice() -> str needs { std.sys.Env, std.sys.Fs } {
+    let text = disk.text_of(choice_file()) ?? ""
+    text.trim()
+}
+
+priv fn choose(value: str) needs { std.sys.Env, std.sys.Fs } fails { disk.Failed } {
+    disk.make_private(disk.config_dir())?
+    disk.put(choice_file(), std.bytes.of_str("$value\n"), 0o644)?
+}
+
+priv fn mac_app() -> str needs { std.sys.Env } { disk.join([disk.home(), "Applications", "$NAME.app"]) }
+
+priv fn windows_icon(program: str) -> str { disk.join([disk.dirname(program), "t3tui.ico"]) }
+
+/// The folder of the profile that Windows Terminal reads.
+priv fn windows_fragment() -> str needs { std.sys.Env } {
+    disk.join([local(), "Microsoft", "Windows Terminal", "Fragments", "t3tui"])
+}
+
+/// Where the installer puts the program that draws the window.
+priv fn window_folder(program: str) -> str needs { std.sys.Env } {
+    if disk.os() == .Windows { disk.join([disk.dirname(program), "window"]) } else { disk.join([data_home(), "t3tui", "window"]) }
+}
+
+priv fn windows_launch(program: str) -> str needs { std.sys.Env } { disk.join([window_folder(program), "launch.toml"]) }
+
+priv fn own_settings() -> str needs { std.sys.Env } { disk.join([disk.config_dir(), "window.toml"]) }
+
+/// Writes the settings of the window on Windows, and opens it out of sight once. Returns its program,
+/// or "" where it does not work: it needs OpenGL.
+priv fn windows_window(program: str) -> str needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { disk.Failed } {
+    let folder = window_folder(program)
+    let drawn = disk.join([folder.clone(), "t3tui-window.exe"])
+    if !disk.exists(drawn) { return "" }
+    let defaults = disk.join([folder.clone(), "defaults.toml"])
+    let launch = windows_launch(program)
+    write([
+        text(defaults, window.window_defaults(.Windows, window.window_font()), false),
+        text(launch, window.window_launch(defaults, own_settings(), disk.home(), program), false),
+    ])?
+    let tried = disk.run(disk.Run {
+        program: drawn.clone()
+        args: ["--config-file", launch.clone(), "-o", "window.position={x=-32000,y=-32000}", "-e", program.clone(), "--version"]
+        patience: 20_000
+    })
+    if tried.ok { drawn } else { "" }
+}
+
+/// Opens another t3tui in its own window, on Windows. False where that does not work, and everywhere
+/// else. It does the job `Window`.
+pub fn open_window(program: str) -> bool needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    if disk.os() != .Windows { return false }
+    let drawn = windows_window(program) ?? ""
+    if drawn == "" { return false }
+    disk.launch(disk.Run { program: drawn, args: ["--config-file", windows_launch(program)], cwd: disk.home() })
+}
+
+/// Adds the app, and returns what it opens in when that is not its own window.
+priv fn add(program: str, on_desktop: bool) -> str needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { disk.Failed } {
+    let on = disk.os()
+    if on == .Windows {
+        let image = windows_icon(program)
+        let drawn = windows_window(program)?
+        write([AppFile { path: image.clone(), data: ico() }])?
+        if drawn == "" {
+            write([text(disk.join([windows_fragment(), "t3tui.json"]), windows_profile(program, image), false)])?
+        } else {
+            disk.remove(windows_fragment())?
+        }
+        shortcuts(if on_desktop { "Programs,Desktop" } else { "Programs" }, program, image, drawn, false)?
+        return if drawn == "" { "Windows' own terminal" } else { "" }
+    }
+    if on == .Mac {
+        let drawn = disk.join([window_folder(program), "alacritty"])
+        let has = disk.exists(drawn)
+        disk.remove(mac_app())?
+        write(mac_files(program, mac_app(), has, own_settings(), disk.home()))?
+        if has {
+            write([AppFile { path: disk.join([mac_app(), "Contents", "MacOS", "alacritty"]), data: disk.bytes_of(drawn)?, runs: true }])?
+        }
+        let link = disk.join([desktop(), "$NAME.app"])
+        if on_desktop && !disk.exists(link) {
+            std.sys.Fs.symlink(mac_app(), link) catch { e => fail disk.failed(e) }
+        }
+        return if has { "" } else { "Terminal" }
+    }
+    let alacritty = disk.find("alacritty") ?? ""
+    let files = linux_files(program, data_home(), alacritty)
+    write(files)?
+    if on_desktop {
+        let path = disk.join([desktop(), "t3tui.desktop"])
+        write([AppFile { path: path.clone(), data: files[0].data.clone(), runs: true }])?
+        // GNOME starts an icon on the desktop only once it is trusted.
+        let _ = disk.run(disk.Run { program: "gio", args: ["set", path, "metadata::trusted", "true"] })
+    }
+    if alacritty == "" { "your desktop's terminal" } else { "Alacritty" }
+}
+
+priv fn where_() -> str {
+    match disk.os() {
+        .Windows => "the Start menu"
+        .Mac => "Applications, in your home folder"
+        .Linux => "your applications"
+    }
+}
+
+/// Adds t3tui to the system's applications. `program` is this t3tui. Returns what to tell the person.
+pub fn add_app(program: str, on_desktop: bool) -> str needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { disk.Failed } {
+    let opens = add(program, on_desktop)?
+    choose("on")?
+    let said = "Added $NAME to ${where_()}${if on_desktop { " and to the desktop" } else { "" }}."
+    if opens != "" { said.push(" It opens in $opens.") }
+    said
+}
+
+/// After an install or an update: brings the app up to date, or adds it the first time. Leaves a removed one alone.
+pub fn refresh_app(program: str) -> str needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { disk.Failed } {
+    let before = choice()
+    if before == "off" || before == "" && !open.has_screen() { return "" }
+    if before == "" { return "${add_app(program, false)?} Remove it with t3tui app remove." }
+    let _ = add(program, false)?
+    ""
+}
+
+/// Removes the app along with t3tui. Installed again, t3tui adds it again, unless the person had removed it before.
+pub fn forget_app(program: str) needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { disk.Failed } {
+    let before = choice()
+    let _ = remove_app(program)?
+    if before != "off" { disk.remove_file(choice_file())? }
+}
+
+/// What the installer put there for the app's own window, and what `t3tui app` wrote beside it.
+pub fn window_files(program: str) -> Vec<str> needs { std.sys.Env } {
+    let folder = window_folder(program)
+    if disk.os() != .Windows { return [folder] }
+    // On Windows it is inside a folder that the person may have picked.
+    let out: Vec<str> = []
+    for name in ["t3tui-window.exe", "conpty.dll", "OpenConsole.exe", "LICENSES.txt", "launch.toml", "defaults.toml"] {
+        out.push(disk.join([folder.clone(), name.clone()]))
+    }
+    out
+}
+
+pub fn remove_app(program: str) -> str needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { disk.Failed } {
+    match disk.os() {
+        .Windows => {
+            shortcuts("Programs,Desktop", program, "", "", true)?
+            disk.remove(windows_fragment())?
+            disk.remove_file(windows_icon(program))?
+        }
+        .Mac => {
+            disk.remove_file(disk.join([desktop(), "$NAME.app"]))?
+            disk.remove(mac_app())?
+        }
+        .Linux => {
+            for file in linux_files(program, data_home(), "") { disk.remove_file(file.path)? }
+            disk.remove_file(disk.join([desktop(), "t3tui.desktop"]))?
+        }
+    }
+    choose("off")?
+    "Removed $NAME from ${where_()}. t3tui itself is still here."
+}

@@ -1,0 +1,125 @@
+namespace editing_tests
+
+struct Line {
+    value: str
+    cursor: i64
+    goal: i64 = -1
+}
+
+priv fn at_end(value: str) -> Line { Line { value: value.clone(), cursor: value.len().to_i64() } }
+
+priv fn named(name: keys.Name) -> keys.Key { keys.Key { name, alone: true } }
+
+priv fn with_ctrl(text: str) -> keys.Key { keys.Key { name: .Char, text: text.clone(), ctrl: true } }
+
+priv fn with_alt(text: str) -> keys.Key { keys.Key { name: .Char, text: text.clone(), alt: true } }
+
+priv fn Line.one(mut l: Line, key: keys.Key) -> editing.Did { editing.line(mut l.value, mut l.cursor, key) }
+
+priv fn Line.many(mut l: Line, columns: i64, key: keys.Key) -> editing.Did {
+    let rows = glyph.rows_of(l.value, columns)
+    editing.lines(mut l.value, mut l.cursor, mut l.goal, rows, key)
+}
+
+test "a line is edited as a shell edits it" {
+    let l = at_end("rename the old_handler, now")
+    assert l.one(keys.Key { name: .Left, ctrl: true }) == .Moved
+    assert l.cursor == 24
+    assert l.one(keys.Key { name: .Left, alt: true }) == .Moved
+    // An underscore is a part of a word, and a comma is not.
+    assert l.cursor == 11
+    assert l.one(with_alt("d")) == .Changed
+    assert l.value == "rename the , now"
+    assert l.one(with_ctrl("w")) == .Changed
+    assert l.value == "rename , now"
+    assert l.one(with_ctrl("k")) == .Changed
+    assert l.value == "rename "
+    assert l.one(with_ctrl("k")) == .Nothing
+    assert l.one(with_ctrl("u")) == .Changed
+    assert l.value == ""
+    assert l.one(named(.Backspace)) == .Nothing
+    assert l.one(with_ctrl("q")) == .Nothing
+}
+
+test "home, end and the words" {
+    let l = at_end("one two")
+    let _ = l.one(with_ctrl("a"))
+    assert l.cursor == 0
+    let _ = l.one(with_alt("f"))
+    assert l.cursor == 3
+    let _ = l.one(keys.Key { name: .Right, ctrl: true })
+    assert l.cursor == 7
+    let _ = l.one(with_alt("b"))
+    assert l.cursor == 4
+    let _ = l.one(named(.Home))
+    assert l.one(with_ctrl("d")) == .Changed
+    assert l.value == "ne two"
+    let _ = l.one(with_ctrl("e"))
+    assert l.cursor == 6
+    assert l.one(named(.Delete)) == .Nothing
+}
+
+test "the cursor passes a character whole" {
+    let l = at_end("a👩‍👩‍👧é")
+    let _ = l.one(named(.Left))
+    let _ = l.one(named(.Left))
+    assert l.cursor == 1
+    assert l.one(named(.Delete)) == .Changed
+    assert l.value == "aé"
+    // An accent joins the letter it is typed after.
+    let accent = at_end("e")
+    let _ = accent.one(keys.char("\u{301}"))
+    assert accent.cursor == 3
+    let _ = accent.one(named(.Backspace))
+    assert accent.value == ""
+}
+
+test "a paste keeps its breaks only where there are lines" {
+    let l = at_end("")
+    let _ = l.one(keys.Key { name: .Paste, text: "a\r\nb\tc\rd" })
+    assert l.value == "a b c d"
+    let m = at_end("")
+    let _ = m.many(20, keys.Key { name: .Paste, text: "a\r\nb\tc\rd" })
+    assert m.value == "a\nb  c\nd"
+}
+
+test "up and down keep a column, over wraps and breaks" {
+    let l = at_end("0123456789\nab\n0123456789")
+    l.cursor = 7
+    assert l.many(20, named(.Down)) == .Moved
+    assert l.cursor == 13
+    assert l.many(20, named(.Down)) == .Moved
+    assert l.cursor == 21
+    assert l.many(20, named(.Down)) == .Nothing
+    assert l.many(20, named(.Up)) == .Moved
+    assert l.many(20, named(.Up)) == .Moved
+    assert l.cursor == 7
+    assert l.many(20, named(.Up)) == .Nothing
+    // A longer line than fits is more than one row.
+    let long = at_end("one two three")
+    assert long.many(8, named(.Up)) == .Moved
+    assert long.cursor == 5
+}
+
+test "the arrows and erasing cross line breaks" {
+    let l = at_end("ab\ncd")
+    l.cursor = 3
+    let _ = l.many(20, named(.Left))
+    assert l.cursor == 2
+    let _ = l.many(20, named(.Right))
+    assert l.cursor == 3
+    assert l.many(20, named(.Backspace)) == .Changed
+    assert l.value == "abcd"
+    assert l.cursor == 2
+    let _ = l.many(20, named(.Enter))
+    let _ = l.many(20, named(.Home))
+    let _ = l.many(20, named(.Up))
+    let _ = l.many(20, named(.End))
+    assert l.cursor == 2
+    assert l.many(20, named(.Delete)) == .Changed
+    assert l.value == "abcd"
+    let _ = l.many(20, with_ctrl("j"))
+    assert l.value == "ab\ncd"
+    let _ = l.many(20, with_ctrl("k"))
+    assert l.value == "ab\n"
+}

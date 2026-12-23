@@ -1,0 +1,41 @@
+namespace mouse_tests
+
+priv fn place(x: i64, y: i64) -> i64 { x + y * 65536 }
+
+test "a mouse that moves over the window unheard is noticed" {
+    let unheard = mouse.Unheard {}
+    for x in 1i64..6 { assert !unheard.at(place(x * 100, 300)) }
+    assert unheard.at(place(600, 300))
+}
+
+test "one that rests, trembles or is elsewhere is not" {
+    let unheard = mouse.Unheard {}
+    for turn in 0i64..50 { assert !unheard.at(place(100 + turn % 2 * 20, 300)) }
+    for turn in 0i64..50 {
+        // In and out of the window, at another place each time.
+        assert !unheard.at(if turn % 2 == 0 { 0 } else { place(turn * 100, 300) })
+    }
+}
+
+test "a terminal that is known to pass the mouse on is trusted" {
+    assert !mouse.trusts({ _name => "" })
+    assert mouse.trusts({ name => if name == "WT_SESSION" { "1" } else { "" } })
+    assert mouse.trusts({ name => if name == "TERM_PROGRAM" { "WezTerm" } else { "" } })
+    assert !mouse.trusts({ name => if name == "TERM_PROGRAM" { "Apple_Terminal" } else { "" } })
+}
+
+test "tmux is named at once, and a terminal only when the mouse went by unheard" {
+    let (tmux, why): (mouse.Watch, mouse.NoMouse) = mouse.Watch.start(true, false, true)
+    assert why is .Tmux
+    assert !tmux.on
+    let (watch, nothing): (mouse.Watch, mouse.NoMouse) = mouse.Watch.start(false, false, true)
+    assert nothing is .Nothing
+    for x in 1i64..6 { assert watch.look(false, place(x * 100, 300)) is .Nothing }
+    assert watch.look(false, place(600, 300)) is .Terminal
+    assert !watch.on
+    let (heard, _w): (mouse.Watch, mouse.NoMouse) = mouse.Watch.start(false, false, true)
+    assert heard.look(true, place(100, 300)) is .Nothing
+    assert !heard.on
+    let (trusted, _t): (mouse.Watch, mouse.NoMouse) = mouse.Watch.start(false, true, true)
+    assert !trusted.on
+}

@@ -1,0 +1,22 @@
+/// Files that go with a message, and what the clipboard holds.
+namespace clip
+
+pub struct Attached {
+    pub name: str = ""
+    pub mime: str = ""
+    pub image: bool = false
+    pub bytes: Vec<u8> = []
+    /// The colors in an image, once they are read.
+    pub swatches: Vec<i64> = []
+    /// Whether its colors were read. There are none where the image has none that can be read.
+    pub painted: bool = false
+    /// Tells it from the others, as files can be alike.
+    pub id: i64 = 0
+}
+
+pub struct Clip {
+    pub files: Vec<Attached> = []
+    pub text: str = ""
+    /// Why something could not be taken, or "".
+    pub problem: str = ""
+}

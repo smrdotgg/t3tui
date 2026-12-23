@@ -1,0 +1,221 @@
+namespace host_tests
+
+const ESC: str = "\u{1b}"
+
+/// What was read, one word a key: its modifiers, `!` when it came alone, its name and its text.
+priv fn told(said: Vec<host.Said>) -> str {
+    let out = ""
+    for each in said {
+        if !out.is_empty() { out.push(" ") }
+        let k = each.key
+        let marks = "${if k.ctrl { "ctrl+" } else { "" }}${if k.alt { "alt+" } else { "" }}${if k.shift { "shift+" } else { "" }}${if k.alone { "!" } else { "" }}"
+        out.push(match each.kind {
+            .Reply => "reply(${k.text})"
+            .Focus => "focus"
+            .Blur => "blur"
+            .Size => "size"
+            .Key => match k.mouse {
+                .Some(m) => "$marks${std.text.show(m.action)}/${std.text.show(m.button)}@${m.x},${m.y}"
+                .None => "$marks${std.text.show(k.name)}(${k.text})"
+            }
+        })
+    }
+    out.replace("Name.", "").replace("Action.", "").replace("Button.", "")
+}
+
+/// The same for the next part of what arrives.
+priv fn next(mut r: host.Reader, s: str) -> str { told(r.read(std.bytes.of_str(s).view_of())) }
+
+/// The same for bytes that arrive at once at a reader that has seen nothing.
+priv fn read(s: str) -> str {
+    let r = host.Reader {}
+    next(mut r, s)
+}
+
+test "keys that are one character" {
+    assert read("a") == "!Char(a)"
+    assert read("ab") == "Char(a) Char(b)"
+    assert read("日") == "!Char(日)"
+    assert read("\r") == "!Enter()"
+    assert read("\n") == "!Newline()"
+    assert read("\t") == "!Tab()"
+    assert read("\u{7f}") == "!Backspace()"
+    assert read("\u{b}") == "ctrl+!Char(k)"
+    assert read("${ESC}n") == "alt+!Char(n)"
+}
+
+test "keys that are sequences" {
+    assert read("$ESC[A") == "!Up()"
+    assert read("$ESC[1;5C") == "ctrl+!Right()"
+    assert read("$ESC[Z") == "shift+!Tab()"
+    assert read("$ESC[3~") == "!Delete()"
+    assert read("${ESC}OP") == read("$ESC[11~")
+    assert read("$ESC[13;2u") == "shift+!Newline()"
+    assert read("$ESC[27;2;13~") == "shift+!Newline()"
+    assert read("$ESC[27;1;27~") == "!Escape()"
+    assert read("$ESC[97;5u") == "ctrl+!Char(a)"
+}
+
+test "keys that are let go or only modify say nothing" {
+    assert read("$ESC[97;1:3u") == ""
+    assert read("$ESC[57441;2u") == ""
+}
+
+test "a sequence that arrives in parts is one key, and a lone escape waits" {
+    let r = host.Reader {}
+    assert next(mut r, "$ESC[1") == ""
+    assert r.delay() == 250
+    assert next(mut r, ";5C") == "ctrl+!Right()"
+    assert r.delay() == 0
+    assert next(mut r, ESC) == ""
+    assert r.delay() == 25
+    assert told(r.flush()) == "!Escape()"
+    assert r.delay() == 0
+}
+
+test "a character that is cut between two reads is whole" {
+    let r = host.Reader {}
+    let bytes = std.bytes.of_str("日")
+    assert told(r.read(bytes[0..2])) == ""
+    assert told(r.read(bytes[2..3])) == "!Char(日)"
+}
+
+test "a paste is one key, however it is cut" {
+    assert read("$ESC[200~a\nb$ESC[A$ESC[201~") == "Paste(a\nb$ESC[A)"
+    let r = host.Reader {}
+    assert next(mut r, "$ESC[200~one ") == ""
+    assert next(mut r, "two$ESC[20") == ""
+    assert next(mut r, "1~x") == "Paste(one two) Char(x)"
+}
+
+test "a paste of two million characters is one key" {
+    let long = "0123456789".repeat(200000)
+    let r = host.Reader {}
+    assert next(mut r, "$ESC[200~") == ""
+    let bytes = std.bytes.of_str(long)
+    let at: u64 = 0
+    while at < bytes.len() {
+        assert r.read(bytes[at..(at + 50000)]).is_empty()
+        at += 50000
+    }
+    let said = r.read(std.bytes.of_str("$ESC[201~").view_of())
+    assert said.len() == 1
+    assert said[0].key.text == long
+}
+
+test "the mouse counts from 0" {
+    assert read("$ESC[<0;5;3M") == "Press/Left@4,2"
+    assert read("$ESC[<2;5;3m") == "Release/Right@4,2"
+    assert read("$ESC[<32;1;1M") == "Drag/Left@0,0"
+    assert read("$ESC[<35;1;1M") == "Move/Nothing@0,0"
+    assert read("$ESC[<64;9;9M") == "ScrollUp/Nothing@8,8"
+    assert read("$ESC[<16;5;3M") == "ctrl+Press/Left@4,2"
+}
+
+test "focus and answers are not keys" {
+    assert read("$ESC[I$ESC[O") == "focus blur"
+    assert read("$ESC]11;rgb:1e1e/1e1e/2e2e\u{7}") == "reply(11;rgb:1e1e/1e1e/2e2e)"
+    assert read("$ESC[?1;2c$ESC[?1u") == ""
+}
+
+test "the background is read from the terminal's answer" {
+    assert host.background_of("11;rgb:1e1e/2020/3030") == ink.rgb(0x1e, 0x20, 0x30)
+    assert host.background_of("11;rgb:f/0/8") == ink.rgb(255, 0, 136)
+    assert host.background_of("11;rgba:ffff/0000/0000/ffff") == ink.rgb(255, 0, 0)
+    assert host.background_of("10;rgb:1e1e/2020/3030") == -1
+    assert host.background_of("11;?") == -1
+}
+
+/// The colors shown where `set` are the environment, each `NAME=value`.
+priv fn depth(windows: bool, set: Vec<str>) -> host.Depth {
+    host.depth_of(windows, { name =>
+        let found = ""
+        for each in set { if each.starts_with("$name=") { found = each[(name.len() + 1)..each.len()].clone() } }
+        found
+    })
+}
+
+test "the colors follow the environment" {
+    assert depth(false, ["TERM=xterm-256color", "COLORTERM=truecolor"]) is .Truecolor
+    assert depth(false, ["TERM=xterm-256color"]) is .C256
+    assert depth(false, ["TERM=xterm"]) is .C16
+    assert depth(false, ["TERM=xterm", "WT_SESSION=1"]) is .Truecolor
+    assert depth(false, ["COLORTERM=truecolor", "NO_COLOR=1"]) is .Nothing
+    assert depth(true, []) is .Truecolor
+}
+
+/// The bytes that show `f`, without what every frame starts and ends with.
+priv fn shown(mut p: host.Painter, f: frame.Frame) -> str {
+    p.paint(f)
+    let all = std.text.from_utf8_lossy(p.out.view_of())
+    let start = "$ESC[?2026h$ESC[?25l"
+    let end = "$ESC[?2026l"
+    assert all.starts_with(start) && all.ends_with(end)
+    all[start.len()..(all.len() - end.len())].clone()
+}
+
+priv fn sample(mut f: frame.Frame) {
+    let red = f.styles.id(ink.Style { fg: ink.rgb(255, 100, 50), traits: ink.BOLD })
+    let link = f.styles.id(ink.Style { traits: ink.UNDERLINE, link: "https://a.example/" })
+    let _ = f.text(0, 0, "ab", red)
+    let _ = f.text(3, 1, "go", link)
+}
+
+const GO: str = "\u{1b}[2;4H\u{1b}[0;4m\u{1b}]8;;https://a.example/\u{1b}\\go\u{1b}]8;;\u{1b}\\"
+
+test "the first frame is whole and the next has only what changed" {
+    let p = host.Painter { depth: .Truecolor }
+    let f = frame.Frame.new(8, 2)
+    sample(mut f)
+    f.cursor = .Some(frame.Point { x: 2, y: 0 })
+    assert shown(mut p, f) == "$ESC[0m$ESC[2J$ESC[1;1H$ESC[0;1;38;2;255;100;50mab$GO$ESC[1;3H$ESC[?25h"
+    p.paint(f)
+    assert p.out.len() == 0
+    let _ = f.text(1, 0, "X", 0)
+    f.cursor = .Some(frame.Point { x: 3, y: 1 })
+    assert shown(mut p, f) == "$ESC[1;2H$ESC[0mX$ESC[2;4H$ESC[?25h"
+    f.cursor = .None
+    assert shown(mut p, f) == ""
+    let _ = f.text(0, 1, "日", 0)
+    assert shown(mut p, f) == "$ESC[2;1H日"
+    let _ = f.text(2, 0, "e\u{301}", 0)
+    assert shown(mut p, f) == "$ESC[1;3He\u{301}"
+    p.forget()
+    assert shown(mut p, f) == "$ESC[0m$ESC[2J$ESC[1;1H$ESC[0;1;38;2;255;100;50ma$ESC[0mXe\u{301}$ESC[2;1H日$GO"
+}
+
+priv fn first(depth: host.Depth) -> str {
+    let p = host.Painter { depth }
+    let f = frame.Frame.new(8, 2)
+    sample(mut f)
+    shown(mut p, f)
+}
+
+test "colors are brought down to what the terminal shows" {
+    assert first(.C256) == "$ESC[0m$ESC[2J$ESC[1;1H$ESC[0;1;38;5;203mab$GO"
+    assert first(.C16) == "$ESC[0m$ESC[2J$ESC[1;1H$ESC[0;1;91mab$GO"
+    assert first(.Nothing) == "$ESC[0m$ESC[2J$ESC[1;1H$ESC[0;1mab$GO"
+}
+
+test "a frame of another size, or with its styles counted anew, is drawn whole" {
+    let p = host.Painter { depth: .Truecolor }
+    let f = frame.Frame.new(8, 2)
+    sample(mut f)
+    let _ = shown(mut p, f)
+    f.resize(9, 2)
+    sample(mut f)
+    assert shown(mut p, f).starts_with("$ESC[0m$ESC[2J")
+    f.styles = ink.Styles.new()
+    f.cells.clear()
+    let blue = f.styles.id(ink.Style { fg: ink.rgb(0, 0, 255) })
+    let _ = f.text(0, 0, "ab", blue)
+    assert shown(mut p, f) == "$ESC[0m$ESC[2J$ESC[1;1H$ESC[0;38;2;0;0;255mab"
+}
+
+test "a link cannot carry a sequence of its own" {
+    let p = host.Painter { depth: .Truecolor }
+    let f = frame.Frame.new(2, 1)
+    let link = f.styles.id(ink.Style { link: "https://a.example/\u{1b}\\\u{7}x" })
+    let _ = f.text(0, 0, "a", link)
+    assert shown(mut p, f).contains("$ESC]8;;https://a.example/\\x$ESC\\a")
+}

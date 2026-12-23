@@ -1,0 +1,109 @@
+styles 9
+-1,-1,0,
+-1,-1,1,
+2,-1,0,
+-1,-1,2,
+8,-1,0,
+5,-1,0,
+0,11,0,
+0,11,1,
+5,-1,1,
+rows 36
+ devbox                     ●  « │  Read the port                                VS Code ↗   shop · main   «	1-7:1 28-29:2 31-32:3 33-34:4 36-49:1 81-88:3 89-90:3 93-104:3 107-108:3
+                                 │	33-34:4
+ Threads                         │	1-8:3 33-34:4
+▌  Read the port                 │	0-1:5 33-34:4
+▌  shop · main                3h │	0-1:5 3-14:3 30-32:3 33-34:4
+                                 │                                 ⠋ Loading	33-34:4 67-76:3
+                                 │  ╭──────────────────────────────────────────────────────────────────────╮	33-34:4 36-108:5
+                                 │  │ › Reply, @ for files, / for commands                                 │	33-34:4 36-37:5 38-39:5 40-74:3 107-108:5
+                                 │  ╰──────────────────────────────────────────────────────────────────────╯	33-34:4 36-108:5
+ Usage                     alt+s │  Claude Opus 5.6 · High · Full access · ? help	27-32:3 33-34:4 36-51:3 52-53:4 54-58:3 59-60:4 61-72:3 73-74:4 75-81:4
+                                 │                   ╭──────────────────────────────────────────────────────╮	33-34:4 53-109:6
+                                 │                   │ The mouse does not work in this terminal             │	33-34:4 53-55:6 55-95:7 95-109:6
+                                 │                   │                                                      │	33-34:4 53-109:6
+                                 │                   │ This terminal keeps clicks, the wheel and drags to   │	33-34:4 53-109:6
+                                 │                   │ itself. They work in Windows Terminal, which is free │	33-34:4 53-109:6
+                                 │                   │ in the Microsoft Store.                              │	33-34:4 53-109:6
+                                 │                   │ f1   Every action has a key                          │	33-34:4 53-55:6 55-57:7 57-109:6
+                                 │                   │ esc  Hide this                                       │	33-34:4 53-55:6 55-58:7 58-109:6
+                                 │                   ╰──────────────────────────────────────────────────────╯	33-34:4 53-109:6
+                                 │                   │ tmux keeps clicks, the wheel and drags to itself.    │	33-34:4 53-109:6
+                                 │                   │ To let them through, run:                            │	33-34:4 53-109:6
+                                 │                   │ tmux set -g mouse on                                 │	33-34:4 53-55:6 55-75:7 75-109:6
+                                 │                   │ The same line in ~/.tmux.conf, without the first     │	33-34:4 53-109:6
+                                 │                   │ word, keeps it on.                                   │	33-34:4 53-109:6
+                                 │  │ › half a thought                                                     │	33-34:4 36-37:5 38-39:5 107-108:5
+ Usage                     alt+s │  /settings brings that notice back.	27-32:3 33-34:4
+ devbox                     ●  « │  Read the port                                VS Code ↗   shop · main   «	1-7:1 28-29:2 31-32:3 33-34:8 36-49:1 81-88:3 89-90:3 93-104:3 107-108:3
+                                 │	33-34:8
+ Threads                         │	1-8:3 33-34:8
+▌  Read the port                 │	0-1:5 33-34:8
+▌  shop · main                3h │	0-1:5 3-14:3 30-32:3 33-34:8
+                                 │                                 ⠋ Loading	33-34:8 67-76:3
+                                 │  ╭──────────────────────────────────────────────────────────────────────╮	33-34:8 36-108:5
+                                 │  │ › Reply, @ for files, / for commands                                 │	33-34:8 36-37:5 38-39:5 40-74:3 107-108:5
+                                 │  ╰──────────────────────────────────────────────────────────────────────╯	33-34:8 36-108:5
+ Usage                     alt+s │  Claude Opus 5.6 · High · Full access · ? help	27-32:3 33-34:8 36-51:3 52-53:4 54-58:3 59-60:4 61-72:3 73-74:4 75-81:4
+shapes 33
+["columns","rows","config","truecolor","now","told"]
+["servers","last","model","sidebar","sidebarColumns","aside","asideColumns","fold","popup","tips","mouseNotice","autoUpdate","editor","open","usage"]
+["id","name","base","token","expiresAt","ssh","route"]
+["type","config"]
+["providers","settings"]
+["instanceId","displayName","enabled","installed","slashCommands","skills","models"]
+["name","description"]
+["name","description","enabled"]
+["slug","name","isDefault","capabilities"]
+["optionDescriptors"]
+["id","label","type","options"]
+["id","label"]
+["id","label","isDefault"]
+["slug","name","capabilities"]
+[]
+["defaultRuntimeMode"]
+["kind","snapshot"]
+["projects","threads"]
+["id","title","workspaceRoot","archivedAt"]
+["id","projectId","title","status","branch","worktreePath","modelSelection","runtimeMode","interactionMode","lineage","pendingRuntimeRequest","createdAt","latestUserMessageAt","latestRunCompletedAt","lastVisitedAt","archivedAt","deletedAt","settledOverride","snoozedUntil","pinnedAt"]
+["instanceId","model"]
+["relationshipToParent"]
+["op","said","input","drew","unseen","calls","out","cursor"]
+["type","commandId","threadId","visitedAt"]
+["op","said","input","rows"]
+["op","said","input","drew","rows"]
+["op","said","input","replies"]
+["at","value"]
+["op","said","input"]
+["op","said","input","drew","rows","cursor"]
+["op","said","input","drew","rows","gets","saved","config"]
+["op","said","input","drew","rows","calls","out","cursor"]
+["op","said","input","drew","rows","out"]
+values 5
+[0,[3,"env-1","devbox","http://127.0.0.1:3773","secret",1797126400000,"",""]]
+[1,110,32,[2,[-1,0],"env-1",null,true,34,true,38,true,true,true,true,true,"",[0],""],false,1796126400000,[0,[4,"snapshot",[5,[0,[6,"claude","Claude",true,true,[0,[7,"review","Review the changes"]],[0,[8,"tidy","Tidy up",true]],[0,[9,"opus","Claude Opus 5.6",true,[10,[0,[11,"effort","Reasoning","select",[0,[12,"low","Low"],[13,"high","High",true]]]]]],[14,"haiku","Claude Haiku 5.5",[15]]]]],[16,"full-access"]]],[17,"snapshot",[18,[0,[19,"p1","shop","/home/dev/shop",null]],[0,[20,"t1","p1","Read the port","completed","main",null,[21,"claude","opus"],"full-access","default",[22,null],null,"2026-12-01T07:00:00.000Z","2026-12-01T08:40:00.000Z","2026-12-01T08:50:00.000Z","2026-12-01T11:59:00.000Z",null,null,null,null,null]]]]]]
+[0,[0,"orchestration.dispatchCommand",[24,"thread.visit","<<u1>>","t1","2026-12-01T12:00:00.000Z"]]]
+[0,[0,"terminal","\u001b]0;t3tui\u0007"],[0,"terminal","\u001b]0;Read the port · t3tui\u0007"]]
+[0,0,5,0,5,1,1,6,1,1,7,1,1,8,1,1,9,1,1,10,1,1,11,1,1,12,1,1,13,1,5,14,1,1,15,1,1,16,1,1,17,1,1,18,1,1,19,1,1,20,1,1,21,1,1,22,1,1,23,1,1,24,1,1,25,1,1,26,1,1,27,1,1,28,4,6]
+trace 7 mouse-03 the notice names what works, and goes at the first word of the mouse
+6 [-1,1]
+[23,"start","start",null,true,true,[-1,2],[-1,3],[0,40,29]]
+[25,"set","noMouse = \"terminal\"",[0,"noMouse","terminal"],[-1,4]]
+[26,"app","redraw()",[0,"redraw"],true,[0,16,6,10,22,1,12,23,3,16]]
+[26,"keys","input \"\\u001b[<35;51;11M\"",[0,[0,"mouse","move","none",50,10,0]],true,[0,16,1,1,17,1,1,18,1,1,19,1,1,20,1,1,21,1,1,22,1,1,23,1,1,24,1,1,25,1,1]]
+[27,"flush","flush",null,[0,[28,0,[15]]]]
+[29,"end","end",null]
+trace 7 mouse-04 esc hides the notice for good, and leaves what is written
+6 [-1,1]
+[23,"start","start",null,true,true,[-1,2],[-1,3],[0,40,29]]
+[25,"set","noMouse = \"tmux\"",[0,"noMouse","tmux"],[-1,4]]
+[30,"keys","input \"half a thought\"",[0,[0,"char","h",0,0],[0,"char","a",0,0],[0,"char","l",0,0],[0,"char","f",0,0],[0,"char"," ",0,0],[0,"char","a",0,0],[0,"char"," ",0,0],[0,"char","t",0,0],[0,"char","h",0,0],[0,"char","o",0,0],[0,"char","u",0,0],[0,"char","g",0,0],[0,"char","h",0,0],[0,"char","t",0,0]],true,[0,14,3,10,17,5,19,22,1,12,23,3,16,29,1,24],[0,54,29]]
+[31,"keys","press escape",[0,[0,"escape","",0,1]],true,[0,14,1,1,15,1,1,16,1,1,17,1,1,18,1,1,19,1,1,20,1,1,21,1,1,22,1,1,23,1,1,24,1,1,25,1,1,31,1,25],[0,[0,"config.mouseNotice",false]],1,[2,[-1,0],"env-1",null,true,34,true,38,true,true,true,false,true,"",[0],""]]
+[27,"flush","flush",null,[0,[28,0,[15]]]]
+[29,"end","end",null]
+trace 5 mouse-05 where the background is not known, the divider lights up without lines across it
+4 [-1,1]
+[32,"start","start",null,true,[-1,4],[-1,2],[-1,3],[0,40,29]]
+[33,"keys","input \"\\u001b[<35;34;13M\"",[0,[0,"mouse","move","none",33,12,0]],true,[0,0,5,26,5,1,27,6,1,27,7,1,27,8,1,27,9,1,27,10,1,27,11,1,27,12,1,27,13,1,31,14,1,27,15,1,27,16,1,27,17,1,27,18,1,27,19,1,27,20,1,27,21,1,27,22,1,27,23,1,27,24,1,27,25,1,27,26,1,27,27,1,27,28,4,32],[0,[0,"terminal","\u001b]22;ew-resize\u001b\\"]]]
+[27,"flush","flush",null,[0,[28,0,[15]]]]
+[29,"end","end",null]

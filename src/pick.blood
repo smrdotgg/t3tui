@@ -1,0 +1,161 @@
+/// Text chosen with the mouse in the transcript.
+namespace pick
+
+/// A cell of the transcript, which stays with its text as that scrolls or grows.
+pub struct Spot {
+    pub block: str = ""
+    pub row: i64 = 0
+    pub column: i64 = 0
+}
+
+/// Text chosen with the mouse. Both ends are in it, whichever comes first.
+pub struct Pick {
+    pub from: Spot = Spot {}
+    pub to: Spot = Spot {}
+    /// Whether it takes only messages, and passes over the work between them.
+    pub said: bool = false
+}
+
+/// A piece of a row: byte indexes, the end not included.
+@derive(Copy)
+pub struct Part {
+    pub from: i64 = 0
+    pub to: i64 = 0
+}
+
+@derive(Copy)
+pub struct Place {
+    pub block: i64
+    pub row: i64
+    pub column: i64
+}
+
+@derive(Copy)
+pub struct Ends {
+    pub first: Place
+    pub last: Place
+}
+
+/// The block and row at a row of the screen: the nearest one, where that is between two.
+pub fn spot_at(layout: app.Layout, blocks: transcript.Transcript, x: i64, y: i64) -> Option<Spot> {
+    let at: i64 = y - layout.y + layout.top - layout.shift
+    let found: Option<Spot> = .None
+    for i in 0..blocks.count() {
+        let block: view transcript.Block = blocks.at(i)
+        let rows: i64 = block.rows.len().to_i64()
+        let start: i64 = if i < layout.starts.len().to_i64() { layout.starts[i.to_u64()] } else { 0 }
+        if rows == 0 || block.id.starts_with("~") { continue }
+        if at < start { return if found.is_some() { found } else { .Some(Spot { block: block.id.clone() }) } }
+        let row: i64 = at - start
+        // Past the last row, the choice reaches to the end of it.
+        found = if row < rows {
+            .Some(Spot { block: block.id.clone(), row, column: std.num.max(0, x - layout.x) })
+        } else {
+            .Some(Spot { block: block.id.clone(), row: rows - 1, column: layout.columns })
+        }
+    }
+    found
+}
+
+priv fn place_of(blocks: transcript.Transcript, spot: Spot) -> Option<Place> {
+    for i in 0..blocks.count() {
+        if blocks.at(i).id == spot.block { return .Some(Place { block: i, row: spot.row, column: spot.column }) }
+    }
+    .None
+}
+
+/// The ends of a choice in the order of the text, or `.None` when one is no longer there.
+pub fn ends(blocks: transcript.Transcript, pick: Pick) -> Option<Ends> {
+    let .Some(from) = place_of(blocks, pick.from) else { return .None }
+    let .Some(to) = place_of(blocks, pick.to) else { return .None }
+    let ordered = if from.block != to.block { from.block < to.block } else if from.row != to.row { from.row < to.row } else { from.column <= to.column }
+    .Some(if ordered { Ends { first: from, last: to } } else { Ends { first: to, last: from } })
+}
+
+/// Whether a choice passes over this block. Within the one it began in, it takes what is there.
+pub fn passes(pick: Pick, block: transcript.Block) -> bool { pick.said && !block.said && pick.from.block != pick.to.block }
+
+/// The chosen part of one row, or `.None` when none of it is.
+pub fn part_of(row: transcript.Row, block: i64, at: i64, first: Place, last: Place) -> Option<Part> {
+    let before = block < first.block || (block == first.block && at < first.row)
+    let after = block > last.block || (block == last.block && at > last.row)
+    if before || after || row.lead < 0 { return .None }
+    let text = ink.plain(row.line)
+    let whole = glyph.Row { start: 0, end: text.len() }
+    let end: u64 = glyph.end_trimmed(text)
+    let start: u64 = glyph.index_at(text, whole, row.lead)
+    if block == first.block && at == first.row { start = std.num.max(start, glyph.index_at(text, whole, first.column)) }
+    let to: u64 = end
+    if block == last.block && at == last.row {
+        to = glyph.index_at(text, whole, last.column + 1)
+        // The first half of a wide character is all of it.
+        if to < end && glyph.width(text[0..to]) == last.column { to = glyph.index_at(text, whole, last.column + 2) }
+    }
+    .Some(Part { from: start.to_i64(), to: std.num.max(start, std.num.min(end, to)).to_i64() })
+}
+
+/// A row without the spaces and bars before its text, and the spaces after it.
+priv fn bare(text: str) -> view str {
+    let end: u64 = glyph.end_trimmed(text)
+    let at: u64 = 0
+    while at < end {
+        let (c, next): (u32, u64) = glyph.point_at(text, at)
+        if !glyph.is_space(c) && c != 0x2502 && c != 0x2503 { break }
+        at = next
+    }
+    text[at..end]
+}
+
+/// What stood between each row and the next before the text was cut to the window's width, or
+/// `.None` where a new line starts. `source` has the same text in whole lines.
+pub fn seams_of(rows: Vec<str>, source: Vec<str>) -> Vec<Option<str>> {
+    let out: Vec<Option<str>> = []
+    for i in 0..rows.len() {
+        out.push(if i + 1 < rows.len() { seam_of(bare(rows[i]), bare(rows[i + 1]), source) } else { .None })
+    }
+    out
+}
+
+priv fn seam_of(above: str, below: str, source: Vec<str>) -> Option<str> {
+    if above == "" || below == "" { return .None }
+    for line in source {
+        let from: u64 = 0
+        while from < line.len() {
+            let at: u64 = line.find_from(above, from) catch { std.NotFound => break }
+            let rest: u64 = at + above.len()
+            let next: u64 = rest
+            while next < line.len() {
+                let (c, after): (u32, u64) = glyph.point_at(line, next)
+                if !glyph.is_space(c) { break }
+                next = after
+            }
+            if line[next..].starts_with(below) { return .Some(line[rest..next].clone()) }
+            let (_, after): (u32, u64) = glyph.point_at(line, at)
+            from = after
+        }
+    }
+    .None
+}
+
+/// Whether the character at `at` parts words.
+priv fn is_blank(text: str, at: u64) -> bool {
+    let (c, _): (u32, u64) = glyph.point_at(text, at)
+    glyph.is_space(c)
+}
+
+/// The word around an index in bytes.
+pub fn word_at(text: str, index: i64) -> Part {
+    let from: u64 = index.to_u64()
+    let to: u64 = from
+    while from > 0 {
+        let at: u64 = from - 1
+        while at > 0 && text.byte(at) & 0xc0 == 0x80 { at -= 1 }
+        if is_blank(text, at) { break }
+        from = at
+    }
+    while to < text.len() && !is_blank(text, to) {
+        let (_, next): (u32, u64) = glyph.point_at(text, to)
+        to = next
+    }
+    Part { from: from.to_i64(), to: to.to_i64() }
+}

@@ -1,0 +1,69 @@
+/// One line of text to type into, as the lists and forms have it. It edits the way a shell does,
+/// takes a paste whole, and scrolls sideways to keep the cursor in view. It has no selection:
+/// where text can be selected there is an `editor.Editor`.
+namespace field
+
+pub struct Field {
+    /// Read these; the functions below are what changes them.
+    pub value: str = ""
+    pub cursor: i64 = 0
+    /// The first column in view.
+    priv offset: i64 = 0
+}
+
+pub fn Field.new() -> Field { Field {} }
+
+/// Replaces the text and puts the cursor at its end.
+pub fn Field.load(mut l: Field, value: str) {
+    l.value = value.clone()
+    l.cursor = value.len().to_i64()
+}
+
+/// What a key does to the text. Enter that was typed asks to `submit`, and is not taken: a place
+/// that does nothing with it lets it go on to whoever asks next.
+pub fn Field.key(mut l: Field, key: keys.Key) -> editor.Did {
+    if (key.name is .Enter) && !key.ctrl && !key.alt && !key.shift { return editor.Did { submit: key.alone } }
+    let did = editing.line(mut l.value, mut l.cursor, key)
+    editor.Did { took: !(did is .Nothing), changed: did is .Changed }
+}
+
+/// A press of the left button, `column` columns into the field: the cursor goes before the
+/// character there, or after the text.
+pub fn Field.press(mut l: Field, column: i64) { l.cursor = upto(l.value, l.offset + column).0.to_i64() }
+
+/// Where the characters end that fit in `columns`, and the columns they take.
+priv fn upto(value: str, columns: i64) -> (u64, i64) {
+    let at: u64 = 0
+    let used: i64 = 0
+    while at < value.len() {
+        let next = glyph.step(value, at)
+        if used + next.width > columns { break }
+        used += next.width
+        at = next.end
+    }
+    (at, used)
+}
+
+/// Draws the field, `placeholder` in the `dim` style while it is empty, and the cursor when it is
+/// `focused`. A press in the area this gives is for `press`.
+pub fn Field.draw(mut l: Field, mut f: frame.Frame, area: cells.Rect, placeholder: str, plain: i64, dim: i64, focused: bool) -> cells.Rect {
+    if l.value.is_empty() {
+        let _ = f.clipped(area.x, area.y, placeholder, dim, area)
+    }
+    let room: i64 = std.num.max(1, area.columns)
+    let column = glyph.width(l.value[0..l.cursor.to_u64()])
+    // One column past the text is where the cursor sits at its end.
+    let wanted = glyph.into_view(l.offset, column, room, glyph.width(l.value) + 1)
+    // A wide character cannot be cut in half: the view starts where the next one starts, so the
+    // text, the cursor and the mouse count columns from the same place.
+    let (from, shown): (u64, i64) = upto(l.value, wanted)
+    if shown < wanted {
+        let next = glyph.step(l.value, from)
+        from = next.end
+        shown += next.width
+    }
+    l.offset = std.num.min(column, shown)
+    let _ = f.clipped(area.x, area.y, l.value[from..], plain, area)
+    if focused { f.cursor = .Some(frame.Point { x: area.x + column - l.offset, y: area.y }) }
+    area
+}

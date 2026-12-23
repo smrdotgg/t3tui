@@ -1,0 +1,417 @@
+/// What the usage view shows, and what it asks the server for. The functions take the app, whose
+/// `usage` this is.
+namespace usage
+
+/// A summary that was read, for the server and the days that `key` says, and when it was asked for.
+pub struct Kept {
+    pub key: str
+    pub summary: Summary
+    pub at: i64
+}
+
+/// The usage view.
+pub struct Usage {
+    pub open: bool = false
+    pub metric: Metric = .Cost
+    pub days: i64 = 30
+    /// Whether the table is by day rather than by model.
+    pub by_time: bool = false
+    pub top: i64 = 0
+    /// How far down the view can go, as last drawn.
+    pub most: i64 = 0
+    pub rows: i64 = 0
+    /// The column of the chart the keys are on, or -1, and how many it has.
+    pub at: i64 = -1
+    pub columns: i64 = 0
+    /// What a column stands for.
+    pub unit: str = "day"
+    pub error: str = ""
+    /// Of the agents asked about: the row the keys are on, and those not to read.
+    pub choice: i64 = 0
+    pub declined: Vec<str> = []
+    pub answering: bool = false
+    pub kept: Vec<Kept> = []
+    /// The keys of the summaries that are on their way.
+    pub reading: Vec<str> = []
+    pub probing: bool = false
+    /// When the server was last told to look at the limits, or 0.
+    pub probed: i64 = 0
+    /// Which turn the sidebar shows, or -1 where there is only one limit.
+    pub shown_turn: i64 = -1
+}
+
+/// The view as it was left: `kept` is `config.usage`.
+pub fn Usage.of(kept: str) -> Usage {
+    let u = Usage {}
+    let at: i64 = 0
+    for part in kept.split(":") {
+        if at == 0 {
+            for each in METRICS {
+                if word(each.0) == part { u.metric = each.0 }
+            }
+        } else if at == 1 {
+            for each in PERIODS {
+                if "${each.0}" == part { u.days = each.0 }
+            }
+        } else if at == 2 {
+            u.by_time = part == "time"
+        }
+        at += 1
+    }
+    u
+}
+
+/// A metric as the settings name it.
+priv fn word(metric: Metric) -> str {
+    match metric {
+        .Cost => "cost"
+        .Tokens => "tokens"
+        .Limits => "limits"
+    }
+}
+
+/// The server on screen and the days: what a summary is kept for.
+priv fn key(a: app.App) -> str { "${server(a)}:${a.usage.days}" }
+
+priv fn server(a: app.App) -> str { if a.session.on { a.session.server.id.clone() } else { "" } }
+
+/// Where the summary of what the view is on is in `kept`, or -1.
+pub fn kept_at(a: app.App) -> i64 { place_of(a.usage, key(a)) }
+
+priv fn place_of(u: Usage, key: str) -> i64 {
+    let at: i64 = 0
+    for each in u.kept {
+        if each.key == key { return at }
+        at += 1
+    }
+    -1
+}
+
+pub fn summary(a: app.App) -> Option<view Summary> {
+    let at = kept_at(a)
+    if at < 0 { .None } else { .Some(a.usage.kept[at.to_u64()].summary) }
+}
+
+pub fn loading(a: app.App) -> bool {
+    if a.usage.metric is .Limits { a.usage.probing } else { a.usage.reading.contains(key(a)) }
+}
+
+/// The agents a person has yet to answer for. A summary says who that was when it was read, so it
+/// is held against the settings as they are now.
+pub fn asked(a: app.App) -> Vec<Asked> {
+    let out: Vec<Asked> = []
+    if !a.session.on || a.usage.metric is .Limits { return out }
+    let .Some(instances) = js.at(a.session.settings, "providerInstances") else { return out }
+    if !instances.is_object() { return out }
+    let at = kept_at(a)
+    if at < 0 { return out }
+    for item in a.usage.kept[at.to_u64()].summary.asked {
+        let answered = if js.at(instances, item.id) is .Some(entry) { js.str(entry, "usageAccess") != "" } else { false }
+        if !answered && enabled(a, item.id) { out.push(item.clone()) }
+    }
+    out
+}
+
+priv fn enabled(a: app.App, id: str) -> bool {
+    for provider in a.session.providers {
+        if provider.id == id && provider.enabled { return true }
+    }
+    false
+}
+
+/// Lets T3 Code read the usage of the agents asked for that are not declined, or of none.
+pub fn answer(mut a: app.App, allow: bool) {
+    let list = asked(a)
+    if list.is_empty() || a.usage.answering { return }
+    a.usage.answering = true
+    a.usage.error = ""
+    let items: Vec<std.json.Value> = []
+    for item in list { items.push(js.object([("id", js.s(item.id)), ("driver", js.s(item.driver))])) }
+    answer_next(mut a, act.Args { json: js.items(items), on: allow })
+}
+
+/// Saves the answer for one agent: the one at `with.n` of those in `with.json`.
+priv fn answer_next(mut a: app.App, move with: act.Args) {
+    let .Some(item) = with.json.at_view(with.n.to_u64()) else { return }
+    let id = js.str(item, "id")
+    // The server takes the whole entry, so all that is in it goes back.
+    let instance = js.obj(js.obj(a.session.settings, "providerInstances"), id)
+    let driver = js.str(instance, "driver")
+    js.set(mut instance, "driver", js.s(if driver == "" { js.str(item, "driver") } else { driver }))
+    js.set(mut instance, "usageAccess", js.s(if with.on && !a.usage.declined.contains(id) { "allowed" } else { "denied" }))
+    let change = js.object([("operation", js.s("upsert")), ("instanceId", js.s(id)), ("instance", instance)])
+    let payload = js.object([("patch", js.empty()), ("providerInstanceMutation", change)])
+    a.call("server.updateSettings", payload, act.Then { run: answered, with })
+}
+
+priv fn answered(mut a: app.App, move with: act.Args, move reply: act.Reply) {
+    if reply.failed {
+        a.usage.error = reason(reply)
+    } else {
+        with.n += 1
+        if with.n.to_u64() < js.size(with.json) {
+            answer_next(mut a, with)
+            return
+        }
+        a.usage.kept = []
+        a.usage.probed = 0
+    }
+    a.usage.answering = false
+    if a.usage.error == "" { load(mut a, true) }
+    a.redraw()
+}
+
+/// Where the provider is that the thread on screen uses, or a new one would, or -1, and where the
+/// one is that has its limits: two of them can use one account, and have asked after its limits
+/// at different times.
+priv fn current_at(a: app.App) -> (i64, i64) {
+    let id = js.str(a.selection(), "instanceId")
+    let found: i64 = -1
+    for i in 0..a.session.providers.len() {
+        if found < 0 && a.session.providers[i].id == id { found = i.to_i64() }
+    }
+    if !a.session.on || found < 0 { return (-1, -1) }
+    let newest: u64 = found.to_u64()
+    let account = a.session.providers[newest].account.clone()
+    if account == "" { return (found, found) }
+    for i in 0..a.session.providers.len() {
+        let other: view store.Provider = a.session.providers[i]
+        if other.account == account && other.limits_at > a.session.providers[newest].limits_at { newest = i }
+    }
+    (found, newest.to_i64())
+}
+
+/// The provider the thread on screen uses, or a new one would, with the newest limits of its account.
+pub fn current(a: app.App) -> Option<store.Provider> {
+    let (at, limits): (i64, i64) = current_at(a)
+    if at < 0 { return .None }
+    let found = a.session.providers[at.to_u64()].clone()
+    if limits != at {
+        found.limits = a.session.providers[limits.to_u64()].limits.clone()
+        found.limits_at = a.session.providers[limits.to_u64()].limits_at
+    }
+    .Some(found)
+}
+
+/// How much is used of the limits of the thread's provider, which take turns at the sidebar.
+pub fn glance(mut a: app.App) -> Option<usage_limits.Glance> {
+    a.usage.shown_turn = -1
+    let (at, limits): (i64, i64) = current_at(a)
+    if at < 0 { return .None }
+    let slot: u64 = limits.to_u64()
+    let places = usage_limits.glanced(a.session.providers[slot])
+    if places.is_empty() { return .None }
+    let turn: i64 = a.now / usage_limits.TURN_MS
+    if places.len() > 1 { a.usage.shown_turn = turn }
+    // Room for either, so that nothing moves when they change places.
+    let widest: i64 = 0
+    for place in places {
+        widest = std.num.max(widest, glyph.width(usage_limits.short_limit(a.session.providers[slot].limits[place])))
+    }
+    let limit: view store.Limit = a.session.providers[slot].limits[places[turn.to_u64() % places.len()]]
+    .Some(usage_limits.Glance {
+        name: a.session.providers[at.to_u64()].name.clone()
+        label: usage_limits.short_limit(limit)
+        widest
+        // One that has started over since is empty, until the server says otherwise.
+        used: if limit.resets_at > 0 && limit.resets_at <= a.now { 0.0 } else { limit.used }
+    })
+}
+
+/// Whether the other limit is next at the sidebar.
+pub fn due(a: app.App) -> bool {
+    a.sidebar_shown && a.usage.shown_turn >= 0 && a.usage.shown_turn != a.now / usage_limits.TURN_MS
+}
+
+/// Asks after the limits at the sidebar when they are old. While the agent works they come by
+/// themselves.
+pub fn keep_fresh(mut a: app.App) {
+    if !a.sidebar_shown || !a.focused || !a.online() { return }
+    let (at, limits): (i64, i64) = current_at(a)
+    if at < 0 { return }
+    let slot: u64 = limits.to_u64()
+    let read_at = a.session.providers[slot].limits_at
+    let places = usage_limits.glanced(a.session.providers[slot])
+    let over = false
+    for place in places {
+        let resets = a.session.providers[slot].limits[place].resets_at
+        if resets > read_at && resets <= a.now { over = true }
+    }
+    let old = !places.is_empty() && (over || a.now - read_at > usage_limits.OLD_MS) && a.now - a.usage.probed > usage_limits.PROBE_MS
+    // A server that never read them is asked once, as not every provider has limits.
+    if old || (read_at == 0 && a.usage.probed == 0) { probe(mut a, false) }
+}
+
+pub fn show(mut a: app.App, metric: Metric) {
+    if !a.session.on { return }
+    a.usage.open = true
+    set(mut a, metric)
+}
+
+pub fn close(mut a: app.App) {
+    a.usage.open = false
+    // The thread under it is on screen again, so what it finished is seen.
+    a.set_focused(a.focused)
+}
+
+/// Has the settings remember what the view is on.
+priv fn keep(mut a: app.App) {
+    a.config.usage = "${word(a.usage.metric)}:${a.usage.days}:${if a.usage.by_time { "time" } else { "model" }}"
+    a.save()
+}
+
+pub fn set(mut a: app.App, metric: Metric) {
+    a.usage.metric = metric
+    a.usage.top = 0
+    a.usage.at = -1
+    keep(mut a)
+    load(mut a, false)
+}
+
+pub fn set_days(mut a: app.App, days: i64) {
+    a.usage.days = days
+    a.usage.top = 0
+    a.usage.at = -1
+    keep(mut a)
+    load(mut a, false)
+}
+
+pub fn set_by_time(mut a: app.App, by_time: bool) {
+    a.usage.by_time = by_time
+    keep(mut a)
+}
+
+pub fn refresh(mut a: app.App) { load(mut a, true) }
+
+priv fn load(mut a: app.App, force: bool) {
+    a.usage.error = ""
+    if a.usage.metric is .Limits {
+        probe(mut a, force)
+        return
+    }
+    let at = kept_at(a)
+    if force || at < 0 || a.now - a.usage.kept[at.to_u64()].at > STALE_MS { read(mut a, force) }
+}
+
+/// Asks the server to look at the limits again. They come with its config.
+priv fn probe(mut a: app.App, force: bool) {
+    if !a.session.on || a.usage.probing || (!force && a.now - a.usage.probed < when.MINUTE) { return }
+    a.usage.probing = true
+    let payload = js.object([("limitsOnly", js.b(true)), ("fresh", js.b(force))])
+    a.call("server.refreshProviders", payload, act.Then { run: probed, with: act.Args { on: force } })
+}
+
+priv fn probed(mut a: app.App, move with: act.Args, move reply: act.Reply) {
+    a.usage.probed = a.now
+    // What is on screen still holds; a person who asked should know it is not newer.
+    if reply.failed && with.on { a.usage.error = reason(reply) }
+    a.usage.probing = false
+    a.redraw()
+}
+
+/// How a summary is asked for: the last reading at once, if the server kept one, then what is not
+/// old, and then what is new.
+const PROVISIONAL: i64 = 0
+const RECENT: i64 = 1
+const NEW: i64 = 2
+
+/// Reads the summary of what the view is on.
+priv fn read(mut a: app.App, force: bool) {
+    let name = key(a)
+    if !a.session.on || a.usage.reading.contains(name) { return }
+    a.usage.reading.push(name.clone())
+    let stage: i64 = if force { NEW } else if place_of(a.usage, name) >= 0 { RECENT } else { PROVISIONAL }
+    let days: i64 = a.usage.days
+    ask(mut a, stage, act.Args { a: name, b: server(a), json: window_of(days, a.now, a.zone), n: a.now, m: days })
+}
+
+/// Asks for a summary: `with.a` is its key, `with.b` the server, `with.json` the days, `with.n` when
+/// this began and `with.m` how many days it is of.
+priv fn ask(mut a: app.App, stage: i64, move with: act.Args) {
+    let payload = with.json.clone()
+    if stage == PROVISIONAL {
+        js.set(mut payload, "provisional", js.b(true))
+    } else if stage == RECENT {
+        js.set(mut payload, "maxStaleMs", js.n(STALE_MS))
+    } else {
+        js.set(mut payload, "awaitRefresh", js.b(true))
+    }
+    let then = if stage == PROVISIONAL {
+        act.Then { run: provisional_read, with }
+    } else if stage == RECENT {
+        act.Then { run: recent_read, with }
+    } else {
+        act.Then { run: new_read, with }
+    }
+    a.call("server.getUsageSummary", payload, then)
+}
+
+priv fn provisional_read(mut a: app.App, move with: act.Args, move reply: act.Reply) { took(mut a, PROVISIONAL, with, reply) }
+
+priv fn recent_read(mut a: app.App, move with: act.Args, move reply: act.Reply) { took(mut a, RECENT, with, reply) }
+
+priv fn new_read(mut a: app.App, move with: act.Args, move reply: act.Reply) { took(mut a, NEW, with, reply) }
+
+/// Keeps a summary that came, and asks for a newer one while the server still reads.
+priv fn took(mut a: app.App, stage: i64, move with: act.Args, move reply: act.Reply) {
+    let problem = if reply.failed { reason(reply) } else { version_problem(reply.json) }
+    let more = false
+    if problem == "" {
+        let summary = read_summary(reply.json, with.m, with.n, a.zone)
+        more = summary.refreshing && stage < NEW
+        let at = place_of(a.usage, with.a)
+        if at >= 0 { let _ = a.usage.kept.try_remove(at.to_u64()) }
+        a.usage.kept.push(Kept { key: with.a.clone(), summary, at: with.n })
+        a.redraw()
+        if more && server(a) == with.b {
+            ask(mut a, stage + 1, with)
+            return
+        }
+        // Another server took its place, which knows nothing of this.
+    } else if key(a) == with.a {
+        a.usage.error = problem
+    }
+    a.usage.reading.retain(|each| each != with.a)
+    a.redraw()
+}
+
+priv fn reason(reply: act.Reply) -> str {
+    if js.str(reply.sent, "_tag") == "EnvironmentAuthorizationError" {
+        return "This device was paired without permission to see usage. Pair it again with t3 pair."
+    }
+    format.clean(reply.problem)
+}
+
+/// What the slots of the period are called.
+pub fn Usage.each(u: Usage) -> str { if u.days == 1 { "hour" } else { "day" } }
+
+pub fn Usage.toggle(mut u: Usage, id: str) {
+    if u.declined.contains(id) {
+        u.declined.retain(|each| each != id)
+    } else {
+        u.declined.push(id.clone())
+    }
+}
+
+pub fn next(mut a: app.App, by: i64) {
+    let count: i64 = METRICS.len().to_i64()
+    let at: i64 = 0
+    for i in 0..METRICS.len() {
+        if METRICS[i].0 == a.usage.metric { at = i.to_i64() }
+    }
+    let to: u64 = ((at + by + count) % count).to_u64()
+    set(mut a, METRICS[to].0)
+}
+
+pub fn Usage.move_by(mut u: Usage, by: i64) {
+    if u.columns == 0 { return }
+    u.at = if u.at >= 0 {
+        std.num.max(0, std.num.min(u.columns - 1, u.at + by))
+    } else if by < 0 {
+        u.columns - 1
+    } else {
+        0
+    }
+}
+
+pub fn counted(count: i64) -> str { "${grouped("$count")} ${if count == 1 { "session" } else { "sessions" }}" }

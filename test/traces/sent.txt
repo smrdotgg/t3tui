@@ -1,0 +1,88 @@
+styles 8
+-1,-1,0,
+-1,-1,1,
+2,-1,0,
+-1,-1,2,
+8,-1,0,
+5,-1,0,
+5,-1,1,
+6,-1,0,
+rows 17
+ devbox                     ●  « │  Read the port                                VS Code ↗   shop · main   «	1-7:1 28-29:2 31-32:3 33-34:4 36-49:1 81-88:3 89-90:3 93-104:3 107-108:3
+                                 │	33-34:4
+ Threads                         │	1-8:3 33-34:4
+▌  Read the port                 │	0-1:5 33-34:4
+▌  shop · main                3h │	0-1:5 3-14:3 30-32:3 33-34:4
+                                 │                                 ⠋ Loading	33-34:4 67-76:3
+                                 │  ╭──────────────────────────────────────────────────────────────────────╮	33-34:4 36-108:5
+                                 │  │ › Reply, @ for files, / for commands                                 │	33-34:4 36-37:5 38-39:5 40-74:3 107-108:5
+                                 │  ╰──────────────────────────────────────────────────────────────────────╯	33-34:4 36-108:5
+ Usage                     alt+s │  Claude Opus 5.6 · High · Full access · ? help	27-32:3 33-34:4 36-51:3 52-53:4 54-58:3 59-60:4 61-72:3 73-74:4 75-81:4
+ devbox                     ●  « │  Read the port from the environment           VS Code ↗   shop · main   «	1-7:1 28-29:2 31-32:3 33-34:4 36-70:1 81-88:3 89-90:3 93-104:3 107-108:3
+                                 │  ┃ Is that right?	33-34:4 36-38:6
+                                 │    copy  quote  reuse  fork	33-34:4 38-42:4 44-49:4 51-56:4 58-62:4
+                                 │  ▸ Ran 2 commands	33-34:4 36-52:3
+                                 │  Yes, that is a mistake:	33-34:4 36-39:1
+                                 │    const port = 1	33-34:4 38-52:7
+                                 │  ✓ $ npm test	33-34:4 36-48:3
+shapes 41
+["columns","rows","config","truecolor","now","told"]
+["servers","last","model","sidebar","sidebarColumns","aside","asideColumns","fold","popup","tips","mouseNotice","autoUpdate","editor","open","usage"]
+["id","name","base","token","expiresAt","ssh","route"]
+["type","config"]
+["providers","settings"]
+["instanceId","displayName","enabled","installed","slashCommands","skills","models"]
+["name","description"]
+["name","description","enabled"]
+["slug","name","isDefault","capabilities"]
+["optionDescriptors"]
+["id","label","type","options"]
+["id","label"]
+["id","label","isDefault"]
+["slug","name","capabilities"]
+[]
+["defaultRuntimeMode"]
+["kind","snapshot"]
+["projects","threads"]
+["id","title","workspaceRoot","archivedAt"]
+["id","projectId","title","status","branch","worktreePath","modelSelection","runtimeMode","interactionMode","lineage","pendingRuntimeRequest","createdAt","latestUserMessageAt","latestRunCompletedAt","lastVisitedAt","archivedAt","deletedAt","settledOverride","snoozedUntil","pinnedAt"]
+["instanceId","model"]
+["relationshipToParent"]
+["op","said","input","drew","rows","calls","out","cursor"]
+["type","commandId","threadId","visitedAt"]
+["op","said","input","drew","rows","out"]
+["kind","snapshotSequence","historyCursor","hasMoreHistory","projection"]
+["thread","runs","runtimeRequests","messages","visibleTurnItems","checkpoints","providerThreads"]
+["id","status","startedAt","completedAt"]
+["position","visibility","item"]
+["id","type","ordinal","runId","status","title","startedAt","completedAt","text","createdBy"]
+["id","type","ordinal","runId","status","title","startedAt","completedAt","input","output","exitCode"]
+["id","type","ordinal","runId","status","title","startedAt","completedAt","toolName","input","output"]
+["message"]
+["sentMessage"]
+["op","said","input","result"]
+["id","type","status","runId","ordinal","local","raw","rev"]
+["id","type","ordinal","runId","status","title","startedAt","completedAt","toolName","input","output","text"]
+["short","label","key"]
+["op","said","input","replies"]
+["at","value"]
+["op","said","input"]
+values 11
+[21,"claude","opus"]
+[22,null]
+"2026-12-01T07:00:00.000Z"
+"2026-12-01T08:40:00.000Z"
+"2026-12-01T08:50:00.000Z"
+"2026-12-01T11:59:00.000Z"
+"2026-12-01T11:55:00.000Z"
+"mcp__t3-code__send_to_user"
+"**Yes**, that is a mistake:\n\n```ts\nconst port = 1\n```"
+[33,[-1,8]]
+[34,[-1,8]]
+trace 6 sent-02 a message sent in the middle of the work stands on its own, whole, between the folded steps
+5 [1,110,32,[2,[0,[3,"env-1","devbox","http://127.0.0.1:3773","secret",1797126400000,"",""]],"env-1",null,true,34,true,38,true,true,true,true,true,"",[0],""],false,1796126400000,[0,[4,"snapshot",[5,[0,[6,"claude","Claude",true,true,[0,[7,"review","Review the changes"]],[0,[8,"tidy","Tidy up",true]],[0,[9,"opus","Claude Opus 5.6",true,[10,[0,[11,"effort","Reasoning","select",[0,[12,"low","Low"],[13,"high","High",true]]]]]],[14,"haiku","Claude Haiku 5.5",[15]]]]],[16,"full-access"]]],[17,"snapshot",[18,[0,[19,"p1","shop","/home/dev/shop",null]],[0,[20,"t1","p1","Read the port","completed","main",null,[-1,0],"full-access","default",[-1,1],null,[-1,2],[-1,3],[-1,4],[-1,5],null,null,null,null,null]]]]]]
+[23,"start","start",null,true,[0,0,5,0,5,1,1,6,1,1,7,1,1,8,1,1,9,1,1,10,1,1,11,1,1,12,1,1,13,1,5,14,1,1,15,1,1,16,1,1,17,1,1,18,1,1,19,1,1,20,1,1,21,1,1,22,1,1,23,1,1,24,1,1,25,1,1,26,1,1,27,1,1,28,4,6],[0,[0,"orchestration.dispatchCommand",[24,"thread.visit","<<u1>>","t1","2026-12-01T12:00:00.000Z"]]],[0,[0,"terminal","\u001b]0;t3tui\u0007"],[0,"terminal","\u001b]0;Read the port · t3tui\u0007"]],[0,40,29]]
+[25,"stream","stream",[0,[26,"snapshot",1,null,false,[27,[20,"t1","p1","Read the port from the environment","completed","main",null,[-1,0],"full-access","default",[-1,1],null,[-1,2],[-1,3],[-1,4],[-1,5],null,null,null,null,null],[0,[28,"r1","completed","2026-12-01T11:54:00.000Z",[-1,6]]],[0],[0],[0,[29,0,"local",[30,"item-1","user_message",1,"r1","completed",null,[-1,6],[-1,6],"Is that right?","user"]],[29,1,"local",[31,"item-2","command_execution",2,"r1","completed",null,[-1,6],[-1,6],"npm test","ok",0]],[29,2,"local",[31,"item-3","command_execution",3,"r1","completed",null,[-1,6],[-1,6],"npm test","ok",0]],[29,3,"local",[32,"item-4","dynamic_tool",4,"r1","completed",null,[-1,6],[-1,6],[-1,7],[-1,9],[-1,10]]],[29,4,"local",[31,"item-5","command_execution",5,"r1","completed",null,[-1,6],[-1,6],"npm test","ok",0]]],[0],[0]]]],true,[0,0,1,10,13,1,1,17,2,11,20,1,13,22,1,14,24,1,15,26,1,16],[0,[0,"terminal","\u001b]0;Read the port from the environment · t3tui\u0007"]]]
+[35,"app","actions({\"id\":\"item-4\",\"type\":\"sent_message\",\"status\":\"completed..)",[0,"actions",[36,"item-4","sent_message","completed","r1",4,true,[37,"item-4","dynamic_tool",4,"r1","completed",null,[-1,6],[-1,6],[-1,7],[-1,9],[-1,10],[-1,8]],4]],[0,[38,"copy","Copy message",""],[38,"quote","Quote in your message",""],[38,"fork","Fork the thread from here",""]]]
+[39,"flush","flush",null,[0,[40,0,[15]]]]
+[41,"end","end",null]

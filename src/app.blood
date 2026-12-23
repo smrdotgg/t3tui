@@ -1,0 +1,716 @@
+/// Everything on screen as plain state, and what each key and click does to it. The app does
+/// nothing to the world: it leaves what it wants done in `out`, and hears the answers. The other
+/// files of this namespace have the rest of what an app does.
+namespace app
+
+/// The least columns of the sidebar, and how near its edge a divider hides what it is of.
+pub const NARROWEST: i64 = 24
+pub const HIDES: i64 = 12
+/// The least columns of the panel.
+pub const LEAST_ASIDE: i64 = 26
+/// How long the mouse rests on a button before it says what it does.
+pub const TIP_MS: i64 = 600
+const TOAST_MS: i64 = 5000
+
+pub struct Choice {
+    pub label: str
+    pub detail: str = ""
+    /// Shown at the right: a shortcut, or when a thread last changed.
+    pub end: str = ""
+    /// What is set now.
+    pub current: bool = false
+    /// Listed last, whatever was typed.
+    pub stays: bool = false
+    /// The list stays open, to change more than one thing.
+    pub keeps: bool = false
+    pub run: act.Act
+}
+
+/// Asked for the choices on each draw, so that they follow the server. It changes nothing but
+/// `picker.found`, where it puts them: what a stored function gives back the compiler takes for a
+/// part of the app.
+pub struct Lister {
+    pub run: fn(mut App, move act.Args) -> ()
+    pub with: act.Args
+}
+
+/// A list to filter and pick from, or one line of text to give when it has no choices.
+pub struct Picker {
+    pub on: bool = false
+    pub title: str = ""
+    pub placeholder: str = ""
+    pub query: field.Field = field.Field.new()
+    pub at: i64 = 0
+    /// What it lists: one, or none where it only takes a text. (A list, as the language lets no struct
+    /// hold a function of itself but in one.)
+    pub lists: Vec<Lister> = []
+    /// Where that leaves them for `App.picked`.
+    pub found: Vec<Choice> = []
+    /// Takes the typed text when nothing listed is picked: one, or none where it does not.
+    pub submit: Vec<act.Say> = []
+    /// Holds the text instead of `query` where `edits`: it starts with something to change.
+    pub editor: editor.Editor = editor.Editor.one_line()
+    pub edits: bool = false
+}
+
+
+/// Whose changes: the last turn's, the whole thread's, or the folder's that are not committed.
+@derive(Copy, Eq, Show)
+pub enum Changes {
+    Turn
+    Thread
+    Files
+}
+
+pub struct Viewer {
+    pub on: bool = false
+    pub title: str = ""
+    /// Whether they are read yet.
+    pub loaded: bool = false
+    pub diff: changes.Diff = changes.Diff { lines: [], files: [] }
+    pub error: str = ""
+    pub what: Changes = .Turn
+    pub top: i64 = 0
+    pub thread_id: str = ""
+}
+
+/// A thread that is not started yet.
+pub struct Draft {
+    pub on: bool = false
+    /// Tells it from one that was begun later.
+    pub id: i64 = 0
+    pub project_id: str = ""
+    pub worktree: bool = false
+    pub model: std.json.Value = .Null
+    pub runtime_mode: str = ""
+    pub interaction_mode: str = ""
+}
+
+/// The screen that asks for a server.
+pub struct Connect {
+    pub on: bool = false
+    pub text: field.Field = field.Field.new()
+    /// The pairing link given first, when it needs an SSH host to be reached.
+    pub link: str = ""
+    pub busy: bool = false
+    pub error: str = ""
+}
+
+pub struct Completion {
+    pub label: str
+    pub detail: str
+    /// What replaces the draft, or "" for a command that `run`s.
+    pub text: str = ""
+    pub run: act.Act
+}
+
+/// Something to do with a message: a word for the bar below it, and a line for the menu.
+pub struct Action {
+    pub short: str
+    pub label: str
+    pub key: str
+    pub run: act.Act
+}
+
+/// What a press of the right button opens, where it was pressed.
+pub struct Menu {
+    pub on: bool = false
+    pub x: i64 = 0
+    pub y: i64 = 0
+    pub at: i64 = 0
+    pub actions: Vec<Action> = []
+}
+
+/// Where the transcript was last drawn. What is in it is `App.transcript`.
+pub struct Layout {
+    pub x: i64 = 0
+    pub y: i64 = 0
+    pub columns: i64 = 0
+    /// Empty rows above a thread too short to fill the view.
+    pub shift: i64 = 0
+    /// The row each block starts on, from the top of the transcript.
+    pub starts: Vec<i64> = []
+    pub total: i64 = 0
+    pub rows: i64 = 0
+    pub top: i64 = 0
+}
+
+pub struct Answer {
+    pub label: str
+    pub detail: str
+    pub value: str
+}
+
+pub struct Question {
+    pub id: str
+    pub header: str
+    pub text: str
+    pub options: Vec<Answer>
+    pub multi: bool
+    pub custom: bool
+    pub required: bool
+}
+
+/// What the agent waits for, as the panel that takes the composer's place shows it.
+pub struct Panel {
+    pub on: bool = false
+    pub request_id: str = ""
+    pub kind: store.AskKind = .Approval
+    /// Which question is on screen, and the row of it the keys are on.
+    pub step: i64 = 0
+    pub at: i64 = 0
+    pub picked: Vec<str> = []
+    pub custom: field.Field = field.Field.new()
+    pub answers: std.json.Value = .Null
+    /// Keys before this are left over from typing, and must not answer.
+    pub armed_at: i64 = 0
+    pub sending: bool = false
+}
+
+pub struct Mode {
+    pub id: str
+    pub label: str
+    pub detail: str
+}
+
+pub fn modes() -> Vec<Mode> {
+    [
+        Mode { id: "approval-required", label: "Supervised", detail: "Ask before commands and edits" },
+        Mode { id: "auto-accept-edits", label: "Auto-accept edits", detail: "Ask before commands" },
+        Mode { id: "auto", label: "Auto", detail: "The provider decides what to ask about" },
+        Mode { id: "full-access", label: "Full access", detail: "Never ask" },
+    ]
+}
+
+pub fn mode_label(id: str) -> str {
+    for each in modes() {
+        if each.id == id { return each.label.clone() }
+    }
+    id.clone()
+}
+
+/// A message on its way to the server.
+pub struct Sending {
+    pub id: i64
+    pub thread_id: str
+    pub text: str
+    pub queued: bool
+}
+
+/// The thread that is dragged in the sidebar, and the one it would come before: "" at the end of its
+/// section.
+pub struct Carried {
+    pub on: bool = false
+    pub id: str = ""
+    pub section: store.Section = .Active
+    pub before: str = ""
+}
+
+/// A line of a thread in the sidebar, as last drawn.
+pub struct Tile {
+    pub id: str
+    pub section: store.Section
+    pub y: i64
+}
+
+/// The thread whose name is being changed in the sidebar.
+pub struct Renaming {
+    pub on: bool = false
+    pub id: str = ""
+    pub editor: editor.Editor = editor.Editor.one_line()
+    pub x: i64 = 0
+}
+
+pub struct Tip {
+    pub on: bool = false
+    pub x: i64 = 0
+    pub y: i64 = 0
+    pub over: str = ""
+}
+
+/// The last click that could be the first of two.
+pub struct Clicked {
+    pub at: i64 = 0
+    pub group: str = ""
+}
+
+pub struct Toast {
+    pub on: bool = false
+    pub text: str = ""
+    pub bad: bool = false
+    pub until: i64 = 0
+}
+
+/// The text chosen in the transcript, and the thread and width it was chosen at.
+pub struct Chosen {
+    pub on: bool = false
+    pub pick: pick.Pick = pick.Pick {}
+    pub thread_id: str = ""
+    pub columns: i64 = 0
+}
+
+/// The block and the row in it at the top of the view.
+pub struct Anchor {
+    pub on: bool = false
+    pub id: str = ""
+    pub row: i64 = 0
+}
+
+/// Where the button went down, when, and how many clicks that makes.
+@derive(Copy)
+pub struct Pressed {
+    pub x: i64 = -1
+    pub y: i64 = -1
+    pub at: i64 = 0
+    pub clicks: i64 = 0
+}
+
+/// The last files that were dropped, and what the terminal pasted for them.
+pub struct Dropped {
+    pub on: bool = false
+    pub key: str = ""
+    pub ids: Vec<i64> = []
+    pub text: str = ""
+}
+
+/// What came too fast to be typed by hand, and where in the message it begins.
+pub struct Burst {
+    pub on: bool = false
+    pub from: i64 = 0
+    pub text: str = ""
+    pub at: i64 = 0
+}
+
+/// Where a text field was last drawn: "composer", "query", "connect", "custom", "rename" or "browser".
+pub struct FieldArea {
+    pub what: str
+    pub rect: cells.Rect
+}
+
+pub struct Timer {
+    pub id: i64
+    pub at: i64
+    /// How long until it goes again, or 0 for once.
+    pub every: i64
+    pub run: act.Act
+}
+
+/// What goes on once the answer with this number comes.
+pub struct Waiting {
+    pub id: i64
+    pub then: act.Then
+}
+
+/// A stream that goes on.
+pub struct Stream {
+    pub id: i64
+    pub take: act.Take
+}
+
+/// An answer that is there already, for when what goes on now is done.
+pub struct Ready {
+    pub id: i64
+    pub reply: act.Reply
+}
+
+pub struct Files {
+    pub key: str
+    pub files: Vec<clip.Attached>
+}
+
+pub struct App {
+    // Between the app and what runs it.
+
+    /// What the app wants done, in order.
+    pub out: Vec<fx.Effect> = []
+    /// The time of the event that is handled, in milliseconds since 1970.
+    pub now: i64 = 0
+    /// Whether the screen has to be drawn again.
+    pub dirty: bool = true
+    pub timers: Vec<Timer> = []
+    pub waiting: Vec<Waiting> = []
+    pub streams: Vec<Stream> = []
+    pub ready: Vec<Ready> = []
+    /// The last id of a call, a stream, a job or a timer.
+    pub ids: i64 = 0
+    pub random_state: u64 = 1
+    /// The time zone here, for the days of the usage view and for the times to snooze until.
+    pub zone: usage.Zone = usage.Zone { name: "UTC", minutes: 0, changed_at: 0, before: 0 }
+    pub local: zone.Local = zone.Local { minutes: 0, changes_at: 0, then: 0 }
+    pub home: str = ""
+    /// Whether this is an installed t3tui, which can start itself again, and whether it can open in a
+    /// window of its own.
+    pub installed: bool = false
+    pub has_window: bool = false
+    /// The editors on this machine that the app knows.
+    pub local_editors: Vec<str> = []
+    /// What the text pasted next stands for, when the loop found that it names files that are here.
+    pub dropping: Option<clip.Clip> = .None
+    /// What has the mouse while its button is held: one, or none.
+    pub capture: Vec<act.Hold> = []
+
+    // What is on screen.
+
+    /// The size of the screen, as last drawn.
+    pub columns: i64 = 80
+    pub rows: i64 = 24
+    /// Whether the last frame had a spinner in it.
+    pub spins: bool = false
+    pub config: config.Config
+    pub session: session.Session
+    pub connect: Connect = Connect {}
+    /// What stands for the fields of a thread that is not there: always null.
+    pub nothing: std.json.Value = .Null
+    /// The id of the thread on screen, or "" while a new one is being written.
+    pub thread: str = ""
+    pub draft: Draft = Draft {}
+    pub picker: Picker
+    pub browser: browse.Browser = browse.Browser {}
+    pub viewer: Viewer = Viewer {}
+    pub help: bool = false
+    pub help_top: i64 = 0
+    pub panel: Panel = Panel {}
+    pub hits: Vec<draw.Hit> = []
+    pub fields: Vec<FieldArea> = []
+    /// What the mouse was over when the screen was last drawn, as `over_at` names it.
+    pub over: str = ""
+    /// Where the mouse rests on a button that has something to say, and which one that is.
+    pub tip: Tip = Tip {}
+    pub tip_timer: i64 = 0
+    /// What the mouse rested on last, which says what it does only once.
+    pub rested: str = ""
+    pub layout: Layout = Layout {}
+    /// Whether the transcript is on screen, and not something in its place.
+    pub transcript_shown: bool = false
+    pub menu: Menu
+    pub chosen: Chosen = Chosen {}
+    /// The timer that goes while the button is down over the transcript, or 0.
+    pub picking: i64 = 0
+    pub pressed: Pressed = Pressed {}
+    /// What goes on while the button is down, and what it went down on: one act, or none.
+    pub drag: Drag = Drag {}
+    pub under: Vec<act.Act> = []
+    /// Holds the view still under a choice made while the agent writes.
+    pub held: Anchor = Anchor {}
+    pub transcript: transcript.Transcript = transcript.Transcript.new()
+
+    /// What is written but not sent, for each thread, and under "" for a new one.
+    pub drafts: Map<str, str> = std.Map.new()
+    pub editor: editor.Editor = editor.Editor.new()
+    /// The files each draft will be sent with, by thread.
+    pub attached: Vec<Files> = []
+    /// How many pastes are still being read from the clipboard.
+    pub reading: i64 = 0
+    pub completions: Vec<Completion> = []
+    pub completion_at: i64 = 0
+    pub completion_for: str = ""
+    pub completion_timer: i64 = 0
+    pub recall: i64 = -1
+    pub recalled: str = ""
+    pub sending: Vec<Sending> = []
+
+    pub sidebar_focus: bool = false
+    pub sidebar_at: str = ""
+    pub sidebar_top: i64 = 0
+    pub sidebar_rows: i64 = 0
+    /// The ids of its rows, in the order they are in.
+    pub sidebar_ids: Vec<str> = []
+    pub sidebar_columns: i64 = 0
+    /// The most columns there is room for.
+    pub sidebar_most: i64 = 80
+    /// Set while the wheel, not the selection, decides what the sidebar shows.
+    pub sidebar_held: bool = false
+    /// The divider that is dragged, "divider" or "aside-divider", or "".
+    pub resizing: str = ""
+    pub resized: Clicked = Clicked {}
+    pub carried: Carried = Carried {}
+    pub tiles: Vec<Tile> = []
+    /// The rows of the sidebar the threads are in: the first, and how many.
+    pub side_y: i64 = 0
+    pub side_rows: i64 = 0
+    pub renaming: Renaming = Renaming {}
+    pub open_sections: Vec<str> = []
+    pub wide: bool = true
+    pub sidebar_shown: bool = false
+
+    /// Whether steps are open, unless they are in `toggled`.
+    pub details: bool = false
+    pub toggled: Vec<str> = []
+    /// Steps whose batch is the other way around than `details` has it.
+    pub folds: Vec<str> = []
+    /// The batch of steps that was just opened or closed, or "".
+    pub turned: str = ""
+    /// The rows whose full output was asked for.
+    pub asked: Vec<str> = []
+    pub anchor: Anchor = Anchor {}
+
+    pub aside: aside.Aside = aside.Aside {}
+    pub usage: usage.Usage = usage.Usage {}
+    pub terminal: pane.Terminal = pane.Terminal.none()
+    /// The timer until a terminal that changed its size tells the server, or 0.
+    pub settling: i64 = 0
+    /// What was typed in terminals and is not with the server yet, in order.
+    pub writes: Vec<Write> = []
+    /// The cells a terminal gets, as last drawn.
+    pub room_columns: i64 = 80
+    pub room_rows: i64 = 24
+    /// The terminal used last, by thread.
+    pub terminals: Map<str, str> = std.Map.new()
+    /// Side chats started here that nothing was sent in yet.
+    pub unused: Vec<str> = []
+
+    pub updates: update.Updates = update.Updates {}
+    /// Whether t3tui looks for newer versions of itself.
+    pub updating: bool = false
+    pub toast: Toast = Toast {}
+    pub mouse: bool = true
+    /// Whether the terminal has said anything of the mouse.
+    pub heard: bool = false
+    /// Why it will not.
+    pub no_mouse: mouse.NoMouse = .Nothing
+    pub focused: bool = true
+    pub escape_at: i64 = 0
+    pub forking: bool = false
+    pub forked: Forked = Forked {}
+    /// What to open first, when this t3tui goes on where another was.
+    pub resuming_thread: str = ""
+    pub resuming_terminal: str = ""
+    pub dropped: Dropped = Dropped {}
+    pub burst: Burst = Burst {}
+    pub burst_timer: i64 = 0
+    pub quit_at: i64 = 0
+    pub title: str = ""
+    pub notices: notice.Notices = notice.Notices.new()
+    /// The timer of the next sound, or 0.
+    pub notice_timer: i64 = 0
+    /// The shape the pointer has.
+    pub shape: str = "default"
+}
+
+/// An app at a moment. `seed` is any number that is another one each time.
+pub fn App.new(move c: config.Config, now: i64, seed: u64) -> App {
+    let open = c.open.clone()
+    let use = usage.Usage.of(c.usage)
+    App { config: c, now, random_state: seed | 1, open_sections: open, usage: use, session: session.Session {}, picker: Picker {}, menu: Menu {} }
+}
+
+// Asking the world, and hearing from it.
+
+pub fn App.redraw(mut a: App) { a.dirty = true }
+
+/// Keeps the settings as they are now.
+pub fn App.save(mut a: App) { a.out.push(.Save) }
+
+pub fn App.id(mut a: App) -> i64 {
+    a.ids += 1
+    a.ids
+}
+
+/// The next number of a sequence that no one could tell apart from chance here.
+priv fn App.next(mut a: App) -> u64 {
+    let x = a.random_state
+    x ^= x << 13
+    x ^= x >> 7
+    x ^= x << 17
+    a.random_state = x
+    x
+}
+
+/// A number from 0 up to 1.
+pub fn App.random(mut a: App) -> f64 { (a.next() >> 11).to_f64() / 9007199254740992.0 }
+
+/// A new id, as the server takes them.
+pub fn App.uuid(mut a: App) -> str {
+    let high = (a.next() & 0xffff_ffff_ffff_0fff) | 0x4000
+    let low = (a.next() & 0x3fff_ffff_ffff_ffff) | 0x8000_0000_0000_0000
+    let out = ""
+    for i in 0..32 {
+        if i == 8 || i == 12 || i == 16 || i == 20 { out.push("-") }
+        let word = if i < 16 { high } else { low }
+        let digit = (word >> (60 - (i % 16) * 4)) & 15
+        out.push(std.text.from_scalar(if digit < 10 { 48 + digit.to_u32() } else { 87 + digit.to_u32() }))
+    }
+    out
+}
+
+/// Does something after a while. The number that this gives ends it: `cancel`.
+pub fn App.after(mut a: App, ms: i64, move run: act.Act) -> i64 {
+    let id = a.id()
+    a.timers.push(Timer { id, at: a.now + std.num.max(0, ms), every: 0, run })
+    id
+}
+
+pub fn App.every(mut a: App, ms: i64, move run: act.Act) -> i64 {
+    let id = a.id()
+    a.timers.push(Timer { id, at: a.now + ms, every: ms, run })
+    id
+}
+
+pub fn App.cancel(mut a: App, timer: i64) {
+    if timer != 0 { a.timers.retain(|each| each.id != timer) }
+}
+
+/// When the next timer is due, or 0 for none.
+pub fn App.next_at(a: App) -> i64 {
+    let first: i64 = 0
+    for each in a.timers {
+        if first == 0 || each.at < first { first = each.at }
+    }
+    first
+}
+
+/// Runs the timers that are due by `now`, each at its own time.
+pub fn App.tick(mut a: App, now: i64) {
+    while true {
+        let first: i64 = -1
+        let at: i64 = 0
+        for i in 0..a.timers.len() {
+            let due = a.timers[i].at
+            if due <= now && (first < 0 || due < at || (due == at && a.timers[i].id < a.timers[first.to_u64()].id)) {
+                first = i.to_i64()
+                at = due
+            }
+        }
+        if first < 0 { break }
+        a.now = std.num.max(a.now, at)
+        let slot = first.to_u64()
+        let run = a.timers[slot].run.clone()
+        if a.timers[slot].every > 0 {
+            a.timers[slot].at = at + a.timers[slot].every
+        } else {
+            let id = a.timers[slot].id
+            a.timers.retain(|each| each.id != id)
+        }
+        let go = run.run
+        go(mut a, run.with)
+        a.settle_ready()
+    }
+    a.now = std.num.max(a.now, now)
+}
+
+pub fn App.run(mut a: App, move what: act.Act) {
+    let run = what.run
+    run(mut a, what.with)
+}
+
+pub fn App.online(a: App) -> bool { a.session.on && a.session.phase is .Online }
+
+/// Hands an answer on after what goes on now.
+pub fn App.soon(mut a: App, move then: act.Then, move reply: act.Reply) {
+    let id = a.park(then)
+    a.ready.push(Ready { id, reply })
+}
+
+/// Hands on the answers that are there already. Whoever gives the app an event calls this after it.
+pub fn App.settle_ready(mut a: App) {
+    while a.ready.len() > 0 {
+        let next = a.ready[0].clone()
+        a.ready.retain(|each| each.id != next.id)
+        a.answer(next.id, next.reply)
+    }
+}
+
+/// Keeps what goes on after an answer while that is on its way, and gives its number.
+pub fn App.park(mut a: App, move then: act.Then) -> i64 {
+    let id = a.id()
+    a.waiting.push(Waiting { id, then })
+    id
+}
+
+/// Hands the answer to who waits for it: what was parked, or asked with this number.
+pub fn App.answer(mut a: App, id: i64, move reply: act.Reply) {
+    for i in 0..a.waiting.len() {
+        if a.waiting[i].id == id {
+            let then = a.waiting[i].then.clone()
+            a.waiting.retain(|each| each.id != id)
+            let run = then.run
+            run(mut a, then.with, reply)
+            return
+        }
+    }
+}
+
+/// Asks the server something. Without a connection it fails, but not before what goes on now is done.
+pub fn App.call(mut a: App, tag: str, move payload: std.json.Value, move then: act.Then) {
+    let id = a.park(then)
+    a.call_as(id, tag, payload)
+}
+
+/// The same for who was parked already.
+pub fn App.call_as(mut a: App, id: i64, tag: str, move payload: std.json.Value) {
+    if a.online() {
+        a.out.push(.Call { id, tag: tag.clone(), payload })
+    } else {
+        a.ready.push(Ready { id, reply: act.failure("Not connected.") })
+    }
+}
+
+/// Has the server send something again and again. The number that this gives ends it: `end_stream`.
+pub fn App.stream(mut a: App, tag: str, move payload: std.json.Value, move take: act.Take, move then: act.Then) -> i64 {
+    let id = a.park(then)
+    a.streams.push(Stream { id, take })
+    a.out.push(.Stream { id, tag: tag.clone(), payload })
+    id
+}
+
+pub fn App.end_stream(mut a: App, id: i64) {
+    a.waiting.retain(|each| each.id != id)
+    a.streams.retain(|each| each.id != id)
+    a.out.push(.Cancel { id })
+}
+
+/// Has a job done away from the screen.
+pub fn App.work(mut a: App, move job: fx.Job, move then: act.Then) {
+    let id = a.park(then)
+    a.out.push(.Work { id, job })
+}
+
+/// The same for who was parked already.
+pub fn App.work_as(mut a: App, id: i64, move job: fx.Job) { a.out.push(.Work { id, job }) }
+
+/// Takes the answer to a call or a job, or the end of a stream.
+pub fn App.replied(mut a: App, id: i64, move reply: act.Reply) {
+    a.streams.retain(|each| each.id != id)
+    a.answer(id, reply)
+}
+
+/// Takes one item of a stream.
+pub fn App.streamed(mut a: App, id: i64, move item: std.json.Value) {
+    for i in 0..a.streams.len() {
+        if a.streams[i].id == id {
+            let take = a.streams[i].take.clone()
+            let run = take.run
+            run(mut a, take.with, item)
+            a.redraw()
+            return
+        }
+    }
+}
+
+/// Something of the session is another than it was.
+pub fn App.changed(mut a: App) {
+    a.settle()
+    a.redraw()
+}
+
+// Small things that all of the app uses.
+
+/// Says something at the bottom of the screen for a while.
+pub fn App.say(mut a: App, text: str, bad: bool) {
+    a.toast = Toast { on: true, text: text.clone(), bad, until: a.now + TOAST_MS }
+    let _ = a.after(TOAST_MS, act.of(redrawn))
+    a.redraw()
+}
+
+/// Draws the screen again, as an act.
+pub fn redrawn(mut a: App, move _with: act.Args) { a.redraw() }
+
+/// Goes on after work that only has to say so when it fails.
+pub fn reported() -> act.Then { act.Then { run: report, with: act.Args {} } }
+
+priv fn report(mut a: App, move _with: act.Args, move reply: act.Reply) {
+    if reply.failed { a.say(reply.problem, true) }
+}
+
+/// Where the thread on screen is in `session.kept`, or -1.
+pub fn App.kept(a: App) -> i64 { a.session.kept_at(a.thread) }

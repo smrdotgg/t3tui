@@ -1,0 +1,67 @@
+namespace open_tests
+
+test "a folder on another machine opens in each editor by a link of its own" {
+    let route = open.Route { host: "box", user: "me" }
+    assert open.remote_url("vscode", route, "/a b/c#d", "") == "vscode://vscode-remote/ssh-remote+me%40box/a%20b/c%23d?windowId=_blank"
+    assert open.remote_url("vscode", route, "/a/b.ts", ":3:1") == "vscode://vscode-remote/ssh-remote+me%40box/a/b.ts:3:1"
+    assert open.remote_url("vscodium", open.Route { host: "box" }, "C:\\code\\x", "") == "vscodium://vscode-remote/ssh-remote+box/C%3A/code/x?windowId=_blank"
+    assert open.remote_url("zed", route, "/a/b", "") == "zed://ssh/me@box/a/b"
+    assert open.remote_url("zed", route, "C:\\code", "") == "zed://ssh/me@box/code"
+    let hex = std.enc.hex_str(std.bytes.of_str("{\"hostName\":\"box\",\"user\":\"me+x\"}"))
+    assert open.remote_url("vscode", open.Route { host: "box", user: "me+x" }, "/a", "") == "vscode://vscode-remote/ssh-remote+$hex/a?windowId=_blank"
+    assert open.remote_url("idea", route, "/a/b", "") == "jetbrains://gateway/ssh/environment?h=box&launchIde=true&ideHint=IU&projectHint=%2Fa%2Fb&u=me"
+    assert open.route_of("me@box") == open.Route { host: "box", user: "me" }
+    assert open.route_of("box") == open.Route { host: "box" }
+    assert open.encoded("é (a)*'!~&") == "%C3%A9%20(a)*'!~%26"
+}
+
+test "editors that are here are offered first" {
+    let all = open.remote_editors(["zed", "cursor"])
+    assert all.len() == 17
+    assert all[0].id == "cursor" && all[0].found
+    assert all[1].id == "zed" && all[1].found
+    assert all[2].id == "vscode" && !all[2].found
+    assert all[5].id == "idea"
+    assert open.editor_name("vscode-insiders") == "VS Code Insiders"
+    assert open.editor_name("idea") == "IntelliJ IDEA"
+    assert open.editor_name("other") == "other"
+    assert open.is_jet_brains("rider") && !open.is_jet_brains("zed")
+}
+
+test "each system has its own opener" {
+    assert open.opener(.Windows, false, "https://a.dev/?b&c").program == "rundll32.exe"
+    assert open.opener(.Mac, false, "x").program == "open"
+    assert open.opener(.Linux, false, "x").program == "xdg-open"
+    assert open.opener(.Linux, true, "x").args[0] == "url.dll,FileProtocolHandler"
+}
+
+test "a link opens only where there is a screen, with what the desktop has" {
+    // Another system has its own ways for this.
+    if disk.os() != .Linux { return }
+    provide { std.sys.SystemFs, std.sys.SystemProcess, std.sys.Env.Test } {
+        let t = std.r#test.TempDir.new_in("/tmp", "t3tui-open-")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        let bin = t.path()
+        std.sys.Env.Test.set("PATH", bin)
+        assert !open.has_screen()
+        assert !open.open_url("https://a.dev")
+        std.sys.Env.Test.set("DISPLAY", ":7")
+        assert open.has_screen()
+        // Nothing here can open it.
+        assert !open.open_url("https://a.dev")
+        // This one opens nothing, and only writes down what it was given.
+        disk.put("$bin/xdg-open", std.bytes.of_str("#!/bin/sh\nprintf %s \"$$1\" >'$bin/opened'\n"), 0o755)?
+        assert open.open_url("https://a.dev/?b=1&c='2'")
+        assert disk.text_of("$bin/opened")? == "https://a.dev/?b=1&c='2'"
+        disk.put("$bin/xdg-open", b"#!/bin/sh\nexit 3\n", 0o755)?
+        assert !open.open_url("https://a.dev")
+        std.sys.Env.Test.set("SSH_TTY", "/dev/pts/7")
+        assert !open.has_screen()
+        assert open.openable("/a/b") == "/a/b"
+        std.sys.Env.Test.set("WSL_DISTRO_NAME", "Ubuntu")
+        assert open.openable("/a/b") == "\\\\wsl.localhost\\Ubuntu\\a\\b"
+        assert open.editors().is_empty()
+        disk.put("$bin/zed", b"", 0o755)?
+        assert std.text.join(open.editors(), " ") == "zed"
+    }
+}

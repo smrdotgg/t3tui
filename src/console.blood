@@ -1,0 +1,41 @@
+/// What native/console.c knows of the Windows console. Anywhere else there is nothing to tell.
+namespace console
+
+pub extern service ConsoleSys {
+    @target(os: "windows")
+    fn pointer() -> u32 = "t3tui_console_pointer";
+    @target(os: "windows")
+    fn background() -> u32 = "t3tui_console_background";
+    @target(os: "windows")
+    fn zone(mut to: [u8]) -> u32 = "t3tui_console_zone";
+}
+
+/// Where the mouse is over the window t3tui runs in, x + y * 65536, or 0 for elsewhere.
+pub fn pointer() -> i64 needs { ConsoleSys } {
+    if std.os.target() is .Windows {
+        ConsoleSys.pointer().to_i64()
+    } else {
+        0
+    }
+}
+
+/// The terminal's background as `ink.rgb` makes it, or -1 where there is no telling.
+pub fn background() -> i64 needs { ConsoleSys } {
+    if std.os.target() is .Windows {
+        let color: i64 = ConsoleSys.background().to_i64()
+        if color == 0 { -1 } else { ink.rgb(color >> 16 & 255, color >> 8 & 255, color & 255) }
+    } else {
+        -1
+    }
+}
+
+/// The IANA name of the time zone that Windows is set to, or "".
+pub fn zone() -> str needs { ConsoleSys } {
+    if std.os.target() is .Windows {
+        let name: [u8; 128] = [0; 128]
+        let length = ConsoleSys.zone(mut name[..])
+        std.text.from_utf8_lossy(name[0..length.to_u64()])
+    } else {
+        ""
+    }
+}

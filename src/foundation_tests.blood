@@ -1,0 +1,63 @@
+namespace foundation_tests
+
+test "text takes the columns a terminal gives it" {
+    assert glyph.width("plain") == 5
+    assert glyph.width("日本語") == 6
+    assert glyph.width("👩‍👩‍👧 ok") == 5
+    assert glyph.width("🇫🇷") == 2
+    assert glyph.width("1️⃣") == 2
+    assert glyph.width("❤️") == 2
+    assert glyph.width("é") == 1
+    assert glyph.truncate("a longer line", 8) == "a longe…"
+}
+
+test "lines break at spaces" {
+    let lines = glyph.wrap("one two three\n\nfour", 8)
+    assert std.text.join(lines, "|") == "one two|three||four"
+    assert std.text.join(glyph.wrap("abcdefghij", 4), "|") == "abcd|efgh|ij"
+    let rows = glyph.rows_of("one two three", 8)
+    assert rows.len() == 2
+    assert rows[1].start == 8
+}
+
+test "a wide character that is written over leaves no half" {
+    let c = cells.Cells.new(6, 1)
+    let _ = c.write(0, 0, "日本語", 0, 6, 0)
+    let _ = c.write(1, 0, "x", 0, 6, 0)
+    assert c.row_text(0) == " x本語"
+}
+
+test "json is read without trust" {
+    let v = js.parse("{\"a\":{\"b\":[1,2]},\"t\":\"2026-12-01T12:00:00.000Z\"}")
+    assert js.list(js.obj(v, "a"), "b").len() == 2
+    assert js.str(v, "none") == ""
+    assert when.iso(js.time(v, "t")) == "2026-12-01T12:00:00.000Z"
+    js.set(mut v, "a", js.n(4))
+    assert v.encode() == "{\"a\":4,\"t\":\"2026-12-01T12:00:00.000Z\"}"
+}
+
+test "keys name shortcuts" {
+    let k = keys.Key { name: .Char, text: "K", ctrl: true }
+    assert k.is("ctrl+k")
+    assert !k.is("k")
+}
+
+test "settings survive being written and read" {
+    let c = config.read("{\"servers\":[{\"id\":\"a\",\"base\":\"https://x.test\",\"token\":\"t\"}],\"fold\":false,\"open\":[\"settled\"]}")
+    assert c.servers.len() == 1
+    assert c.servers[0].name == "https://x.test"
+    assert !c.fold
+    let again = config.read(config.write(c))
+    assert again.open.len() == 1
+    assert again.sidebar_columns == 34
+    c.remember(config.Server { id: "a", base: "https://y.test", token: "u" })
+    assert c.servers.len() == 1
+    assert c.find("y.test") is .Some(_)
+}
+
+test "a number no server means is still a number" {
+    let v = js.parse("{\"a\":1e300,\"b\":-1e300,\"c\":12}")
+    assert js.int(v, "a") == 9_007_199_254_740_991
+    assert js.int(v, "b") == -9_007_199_254_740_991
+    assert js.int(v, "c") == 12
+}

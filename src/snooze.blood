@@ -1,0 +1,126 @@
+/// The times a thread can be put off to.
+namespace snooze
+
+/// A time to put a thread off to.
+pub struct Snooze {
+    pub label: str
+    /// When that is, or "" when the label says so.
+    pub detail: str
+    pub until: i64
+}
+
+const DAYS: [str; 7] = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"]
+/// T3 Code's time for a thread that stays put off until a person takes it back: the end of 9999.
+pub const NEVER: i64 = 253_402_300_799_000
+
+/// The time as the server takes it. `when.iso` does not reach as far as `NEVER`.
+pub fn iso(until: i64) -> str { if until >= NEVER { "9999-12-31T23:59:59.000Z" } else { when.iso(until) } }
+
+/// A time the server says, which can be `NEVER`: `when.parse` has nothing for one after 2262.
+pub fn parse(iso: str) -> i64 {
+    let known = when.parse(iso)
+    if known == 0 && iso.len() > 10 && iso.byte(4) == '-' && iso > "2262" && iso < "9999-13" { NEVER } else { known }
+}
+
+/// T3 Code's own, for a server that says nothing of them.
+priv fn usual() -> Vec<std.json.Value> {
+    [
+        js.object([("kind", js.s("after")), ("minutes", js.n(60))]),
+        js.object([("kind", js.s("after")), ("minutes", js.n(180))]),
+        js.object([("kind", js.s("at")), ("day", js.s("today")), ("time", js.s("18:00"))]),
+        js.object([("kind", js.s("at")), ("day", js.s("tomorrow")), ("time", js.s("09:00"))]),
+        js.object([("kind", js.s("at")), ("day", js.s("monday")), ("time", js.s("09:00"))]),
+    ]
+}
+
+priv fn push_two(mut out: str, value: i64) { out.push_u64_pad_start(value.to_u64(), 2, std.text.Char('0')) }
+
+/// A day's name with a capital.
+priv fn named(day: str) -> str { "${day[..1].upper()}${day[1..]}" }
+
+priv fn length(minutes: i64) -> str {
+    if minutes % 1440 == 0 { return format.plural(minutes / 1440, "day") }
+    if minutes % 60 == 0 { format.plural(minutes / 60, "hour") } else { format.plural(minutes, "minute") }
+}
+
+/// The minutes of a time such as `09:30`, or -1.
+priv fn minutes_of(time: str) -> i64 {
+    let total: i64 = 0
+    let count: i64 = 0
+    for part in time.split(":") {
+        let own: view str = format.trimmed(part)
+        let number: i64 = if own == "" { 0 } else { std.num.parse_i64(own) catch { _ => return -1 } }
+        if count < 2 { total = total * 60 + number }
+        count += 1
+    }
+    if count == 1 { total * 60 } else { total }
+}
+
+/// The longest that a thread is put off for, a hundred years.
+const MOST_MINUTES: i64 = 52_560_000
+
+/// The times a person can pick from, which T3 Code's settings can change, the soonest first.
+pub fn snoozes(settings: std.json.Value, now: i64, here: zone.Local) -> Vec<Snooze> {
+    let own = js.list(settings, "snoozePresets")
+    let out: Vec<Snooze> = []
+    let today: i64 = std.i64.div_floor(here.clock(now), when.DAY)
+    for preset in if own.len() > 0 { own } else { usual() } {
+        let kind = js.str(preset, "kind")
+        let minutes = std.num.min(MOST_MINUTES, js.int(preset, "minutes"))
+        let label: str = ""
+        let until: i64 = 0
+        if kind == "after" && minutes > 0 {
+            label = "In ${length(minutes)}"
+            until = now + minutes * when.MINUTE
+        } else {
+            let day = js.str(preset, "day")
+            let time = minutes_of(js.str(preset, "time"))
+            let ahead = days_ahead(day, today)
+            if kind != "at" || ahead < 0 || time < 0 { continue }
+            until = here.moment((today + ahead) * when.DAY + time * when.MINUTE)
+            label = if ahead == 0 { "Today" } else if ahead == 1 { "Tomorrow" } else { named(day) }
+        }
+        if until <= now { continue }
+        let taken = false
+        for other in out {
+            if other.until / when.MINUTE == until / when.MINUTE { taken = true }
+        }
+        if taken { continue }
+        let clock: i64 = here.clock(until)
+        let wakes: i64 = std.i64.div_floor(clock, when.DAY)
+        let detail: str = ""
+        if kind == "after" && wakes != today {
+            detail.push(named(DAYS[weekday(wakes)])[..3])
+            detail.push(" ")
+        }
+        let minute: i64 = std.i64.rem_floor(clock, when.DAY) / when.MINUTE
+        push_two(mut detail, minute / 60)
+        detail.push(":")
+        push_two(mut detail, minute % 60)
+        out.push(Snooze { label, detail, until })
+    }
+    out.sort_by(|one, other| one.until.cmp(other.until))
+    out.push(Snooze { label: "Until I wake it", detail: "", until: NEVER })
+    out
+}
+
+/// Which day of the week a day since 1970 is, from Sunday.
+priv fn weekday(day: i64) -> u64 { std.i64.rem_floor(day + 4, 7).to_u64() }
+
+/// How many days away a day is by its name, with a week for today's own, or -1.
+priv fn days_ahead(day: str, today: i64) -> i64 {
+    if day == "today" { return 0 }
+    if day == "tomorrow" { return 1 }
+    for i in 0..DAYS.len() {
+        if DAYS[i] == day { return (i.to_i64() - weekday(today).to_i64() + 6) % 7 + 1 }
+    }
+    -1
+}
+
+/// How long until a thread is back, as short as its age.
+pub fn wakes_in(until: i64, now: i64) -> str {
+    if until >= NEVER { return "∞" }
+    let minutes: i64 = std.num.max(1, std.i64.div_floor(until - now + when.MINUTE - 1, when.MINUTE))
+    if minutes < 60 { return "${minutes}m" }
+    if minutes < 1440 { "${(minutes + 59) / 60}h" } else { "${(minutes + 1439) / 1440}d" }
+}

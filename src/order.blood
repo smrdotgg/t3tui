@@ -1,0 +1,147 @@
+/// The places of threads in a list, as T3 Code keeps them: a string for each, and the smaller one
+/// is higher up. A thread that is moved gets one between its neighbors', so the rest keep theirs,
+/// and every app that shows the list agrees on it.
+namespace order
+
+const DIGITS: str = "abcdefghijklmnopqrstuvwxyz"
+/// Begins the places that times stand for, which are above all others.
+const TIMES: str = "0"
+/// The last number that ten letters can write.
+const LATEST: i64 = 141_167_095_653_375
+
+priv fn push_digit(mut out: str, digit: i64) { out.push(DIGITS[digit.to_u64()..digit.to_u64() + 1]) }
+
+priv fn digit_at(s: str, at: u64) -> i64 { s.byte(at).to_i64() - 97 }
+
+/// A number in letters, with as many as `width`.
+priv fn push_number(mut out: str, number: i64, width: i64) {
+    let unit: i64 = 1
+    for _ in 1..width { unit *= 26 }
+    while unit > 0 {
+        push_digit(mut out, number / unit % 26)
+        unit /= 26
+    }
+}
+
+/// The place of a thread nobody moved, by when something last happened in it: the newest is on top.
+pub fn place_at(time: i64) -> str {
+    let out = TIMES.clone()
+    push_number(mut out, LATEST - std.num.clamp(time, 0, LATEST), 10)
+    // The end leaves room for places right before it.
+    out.push("n")
+    out
+}
+
+priv fn rest(s: str, from: u64) -> view str { s[std.num.min(from, s.len())..] }
+
+priv fn push_middle(mut out: str, a: str, b: str) {
+    if b.len() > 0 {
+        let same: u64 = 0
+        while same < b.len() && (if same < a.len() { a.byte(same) } else { 'a' }) == b.byte(same) { same += 1 }
+        if same > 0 {
+            out.push(b[..same])
+            push_middle(mut out, rest(a, same), b[same..])
+            return
+        }
+    }
+    let low: i64 = if a.len() == 0 { 0 } else { digit_at(a, 0) }
+    let high: i64 = if b.len() == 0 { 26 } else { digit_at(b, 0) }
+    if high - low > 1 {
+        push_digit(mut out, (low + high + 1) / 2)
+        return
+    }
+    if b.len() > 1 {
+        out.push(b[..1])
+        return
+    }
+    push_digit(mut out, low)
+    push_middle(mut out, rest(a, 1), "")
+}
+
+/// One that ends in the lowest digit would leave no room right before it.
+priv fn is_place(s: str) -> bool {
+    let from: u64 = if s.starts_with(TIMES) { 1 } else { 0 }
+    for i in from..s.len() {
+        if s.byte(i) < 'a' || s.byte(i) > 'z' { return false }
+    }
+    s.len() > from && s.byte(s.len() - 1) != 'a'
+}
+
+/// A place between two others, where "" is no neighbor on that side. "" when there is no room between them.
+pub fn place_between(above: str, below: str) -> str {
+    if above != "" && !is_place(above) { return "" }
+    if below != "" && (!is_place(below) || above >= below) { return "" }
+    let out: str = ""
+    if below.starts_with(TIMES) {
+        out.push(TIMES)
+        push_middle(mut out, rest(above, 1), rest(below, 1))
+    } else if above.starts_with(TIMES) {
+        out.push(TIMES)
+        push_middle(mut out, rest(above, 1), "")
+    } else {
+        push_middle(mut out, above, below)
+    }
+    out
+}
+
+/// Places for a whole list, with room between them.
+pub fn spread(count: i64) -> Vec<str> {
+    let width: i64 = 2
+    let all: i64 = 676
+    while all <= (count + 1) * 2 {
+        width += 1
+        all *= 26
+    }
+    let step: f64 = all.to_f64() / (count + 1).to_f64()
+    let out: Vec<str> = []
+    for index in 1..=count {
+        let number: i64 = (step * index.to_f64() + 0.5).to_i64()
+        if number % 26 == 0 { number += 1 }
+        let place: str = ""
+        push_number(mut place, number, width)
+        out.push(place)
+    }
+    out
+}
+
+pub struct Placed {
+    pub id: str
+    /// "" for one that has none.
+    pub place: str
+}
+
+/// The places to save after `id` was moved to where it is in `list`: its own, or everybody's when
+/// its neighbors leave no room. `top` is what the first of the list has to stay below, or "".
+pub fn rearranged(list: Vec<Placed>, id: str, top: str) -> Vec<Placed> {
+    let out: Vec<Placed> = []
+    let at: i64 = -1
+    for i in 0..list.len() {
+        if list[i].id == id {
+            at = i.to_i64()
+            break
+        }
+    }
+    if at < 0 { return out }
+    let first = at == 0
+    let last = at + 1 == list.len().to_i64()
+    if (first || list[(at - 1).to_u64()].place != "") && (last || list[(at + 1).to_u64()].place != "") {
+        let under: str = if last { "" } else { list[(at + 1).to_u64()].place.clone() }
+        let over: str = if !first {
+            list[(at - 1).to_u64()].place.clone()
+        } else if top != "" && (under == "" || top < under) {
+            top.clone()
+        } else {
+            ""
+        }
+        let place = place_between(over, under)
+        if place != "" {
+            out.push(Placed { id: id.clone(), place })
+            return out
+        }
+    }
+    let places = spread(list.len().to_i64())
+    for i in 0..list.len() {
+        if places[i] != list[i].place { out.push(Placed { id: list[i].id.clone(), place: places[i].clone() }) }
+    }
+    out
+}

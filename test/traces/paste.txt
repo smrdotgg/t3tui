@@ -1,0 +1,414 @@
+styles 12
+-1,-1,0,
+-1,-1,1,
+2,-1,0,
+-1,-1,2,
+8,-1,0,
+5,-1,0,
+1,-1,0,
+5,-1,8,
+-1,-1,8,
+-1,-1,17,
+-1,-1,16,
+-1,-1,9,
+rows 76
+ devbox                     ●  « │  Read the port                                VS Code ↗   shop · main   «	1-7:1 28-29:2 31-32:3 33-34:4 36-49:1 81-88:3 89-90:3 93-104:3 107-108:3
+                                 │	33-34:4
+ Threads                         │	1-8:3 33-34:4
+▌  Read the port                 │	0-1:5 33-34:4
+▌  shop · main                3h │	0-1:5 3-14:3 30-32:3 33-34:4
+                                 │                                 ⠋ Loading	33-34:4 67-76:3
+                                 │  ╭──────────────────────────────────────────────────────────────────────╮	33-34:4 36-108:5
+                                 │  │ › Reply, @ for files, / for commands                                 │	33-34:4 36-37:5 38-39:5 40-74:3 107-108:5
+                                 │  ╰──────────────────────────────────────────────────────────────────────╯	33-34:4 36-108:5
+ Usage                     alt+s │  Claude Opus 5.6 · High · Full access · ? help	27-32:3 33-34:4 36-51:3 52-53:4 54-58:3 59-60:4 61-72:3 73-74:4 75-81:4
+                                 │  │ › Look at this                                                       │	33-34:4 36-37:5 38-39:5 107-108:5
+                                 │  │   ⠋ Reading the clipboard                                            │	33-34:4 36-37:5 40-63:3 107-108:5
+                                 │  │    image.png 1 KB  ×                                                 │	33-34:4 36-37:5 40-51:5 51-59:3 107-108:5
+                                 │  │    image.png 1 KB  ×  ⠋ Reading the clipboard                        │	33-34:4 36-37:5 40-51:5 51-59:3 60-83:3 107-108:5
+                                 │  │    image.png 1 KB  ×   image-2.png 1 KB  ×                           │	33-34:4 36-37:5 40-51:5 51-59:3 60-73:5 73-81:3 107-108:5
+ Usage                     alt+s │  No room	27-32:3 33-34:4 36-43:6
+ devbox                     ●  « │  First                                        VS Code ↗   shop · main   «	1-7:1 28-29:2 31-32:3 33-34:4 36-41:1 81-88:3 89-90:3 93-104:3 107-108:3
+▌  First                         │	0-1:5 33-34:4
+   Second                        │	33-34:4
+   shop · main                3h │	3-14:3 30-32:3 33-34:4
+ devbox                     ●  « │  Second                                       VS Code ↗   shop · main   «	1-7:1 28-29:2 31-32:3 33-34:4 36-42:1 81-88:3 89-90:3 93-104:3 107-108:3
+   First                         │	33-34:4
+▌  Second                        │	0-1:5 33-34:4
+                                 │  │    image.png 1 KB  ×                                                 │	33-34:4 36-37:5 40-41:5 41-50:7 50-51:5 51-52:8 52-53:3 53-55:8 55-59:3 107-108:5
+                                 │  │ › two                                                                │	33-34:4 36-37:5 38-39:5 107-108:5
+                                 │  │   lines                                                              │	33-34:4 36-37:5 107-108:5
+                                 │  │   and lines                                                          │	33-34:4 36-37:5 107-108:5
+ Usage                     alt+s │  Install xclip to paste images.	27-32:3 33-34:4 36-66:6
+                                 │  │ › Read                                                               │	33-34:4 36-37:5 38-39:5 107-108:5
+                                 │  │    plain.csv 1 KB  ×                                                 │	33-34:4 36-37:5 40-51:5 51-59:3 107-108:5
+ Usage                     alt+s │  Press ctrl+z for its path instead.	27-32:3 33-34:4
+                                 │  │ › Read /tmp/t3tui-paste-folder/plain.csv                             │	33-34:4 36-37:5 38-39:5 107-108:5
+                                 │  │    ■■■■■ a shot.png 1 KB  ×                                          │	33-34:4 36-37:5 40-41:5 41-46:3 46-58:5 58-66:3 107-108:5
+                                 │  │    a shot.png 1 KB  ×                                                │	33-34:4 36-37:5 40-52:5 52-60:3 107-108:5
+▌  First                         │	0-33:9 33-34:4
+▌  shop · main                3h │	0-3:9 3-14:10 14-30:9 30-32:10 32-33:9 33-34:4
+                                 │  ╭──────────────────────────────────────────────────────────────────────╮	33-34:4 36-108:4
+                                 │  │ › Reply, @ for files, / for commands                                 │	33-34:4 36-37:4 38-39:4 40-74:3 107-108:4
+                                 │  ╰──────────────────────────────────────────────────────────────────────╯	33-34:4 36-108:4
+                                 │  │ › Read this:                                                         │	33-34:4 36-37:5 38-39:5 107-108:5
+                                 │  │ › Read this: /tmp/t3tu                                               │	33-34:4 36-37:5 38-39:5 107-108:5
+                                 │  │ › Read this: /tmp/t3tui-paste-folder/plain.csv                       │	33-34:4 36-37:5 38-39:5 107-108:5
+                                 │  │ › Read this: /tmp/t3tui-paste-folder/plain.cs                        │	33-34:4 36-37:5 38-39:5 107-108:5
+                                 │  │    plain.csv 1 KB  ×   plain-2.csv 1 KB  ×  98 more                  │	33-34:4 36-37:5 40-51:5 51-59:3 60-73:5 73-81:3 82-89:3 107-108:5
+ Usage                     alt+s │  T3 Code takes 100 files with one message.	27-32:3 33-34:4 36-77:6
+                                 │  │ › rename the old handler                                             │	33-34:4 36-37:5 38-39:5 107-108:5
+                                 │  │ › rename the old handler                                             │	33-34:4 36-37:5 38-39:5 51-53:10 107-108:5
+                                 │  │ › rename the old handler                                             │	33-34:4 36-37:5 38-39:5 51-54:10 107-108:5
+ Usage                     alt+s │  Copied	27-32:3 33-34:4
+                                 │  │ › rename the new handler                                             │	33-34:4 36-37:5 38-39:5 107-108:5
+                                 │  │ › rename the new handler                                             │	33-34:4 36-37:5 38-39:5 51-62:10 107-108:5
+                                 │  │ › rename the                                                         │	33-34:4 36-37:5 38-39:5 107-108:5
+                                 │  │ › first line                                                         │	33-34:4 36-37:5 38-39:5 107-108:5
+                                 │  │   second line                                                        │	33-34:4 36-37:5 107-108:5
+                                 │  │   second line                                                        │	33-34:4 36-37:5 40-46:10 107-108:5
+                                 │  │   second line                                                        │	33-34:4 36-37:5 40-51:10 107-108:5
+                                 │  │ › one two                                                            │	33-34:4 36-37:5 38-39:5 107-108:5
+                                 │  │   three                                                              │	33-34:4 36-37:5 107-108:5
+                                 │  │   three                                                              │	33-34:4 36-37:5 44-45:10 107-108:5
+                                 │  │   three                                                              │	33-34:4 36-37:5 43-45:10 107-108:5
+                                 │  │ › one two                                                            │	33-34:4 36-37:5 38-39:5 43-48:10 107-108:5
+                                 │  │   three                                                              │	33-34:4 36-37:5 40-45:10 107-108:5
+                                 │  │ › one two                                                            │	33-34:4 36-37:5 38-39:5 40-48:10 107-108:5
+   Third                         │	33-34:4
+ ▸ Working 1                   ⠋ │	1-12:3 31-32:5 33-34:4
+ ▸ Settled 1                     │  │ › Reply, @ for files, / for commands                                 │	1-12:3 33-34:4 36-37:5 38-39:5 40-74:3 107-108:5
+ ▾ Working 1                   ⠋ │	1-12:3 31-32:5 33-34:4
+ ⠋ Busy one                zz  ✓ │	1-2:7 3-7:11 7-8:1 8-11:11 26-27:3 27-29:8 29-31:3 31-32:8 32-33:3 33-34:4
+   shop · main                1m │	3-7:8 7-8:3 8-9:8 9-10:3 10-14:8 30-32:8 33-34:4
+ devbox                     ●  « │  Busy one                                     VS Code ↗   shop · main   «	1-7:1 28-29:2 31-32:3 33-34:4 36-44:1 81-88:3 89-90:3 93-104:3 107-108:3
+ ▸ Working 1                   ⠋ │	1-2:8 2-3:3 3-10:8 10-11:3 11-12:8 31-32:7 33-34:4
+▌⠋ Busy one                      │	0-2:5 3-11:1 33-34:4
+▌  shop · main                1m │	0-1:5 3-14:3 30-32:3 33-34:4
+ devbox                     ●  « │  Read the port from the environment           VS Code ↗   shop · main   «	1-7:1 28-29:2 31-32:3 33-34:4 36-70:1 81-88:3 89-90:3 93-104:3 107-108:3
+▌  Busy one                      │	0-1:5 33-34:4
+                                 │  │    image.png 1 KB  ×                                                 │	33-34:4 36-37:5 40-51:5 51-57:3 57-58:8 58-59:3 107-108:5
+shapes 63
+["columns","rows","config","truecolor","now","told","files"]
+["servers","last","model","sidebar","sidebarColumns","aside","asideColumns","fold","popup","tips","mouseNotice","autoUpdate","editor","open","usage"]
+["id","name","base","token","expiresAt","ssh","route"]
+["type","config"]
+["providers","settings"]
+["instanceId","displayName","enabled","installed","slashCommands","skills","models"]
+["name","description"]
+["name","description","enabled"]
+["slug","name","isDefault","capabilities"]
+["optionDescriptors"]
+["id","label","type","options"]
+["id","label"]
+["id","label","isDefault"]
+["slug","name","capabilities"]
+[]
+["defaultRuntimeMode"]
+["kind","snapshot"]
+["projects","threads"]
+["id","title","workspaceRoot","archivedAt"]
+["id","projectId","title","status","branch","worktreePath","modelSelection","runtimeMode","interactionMode","lineage","pendingRuntimeRequest","createdAt","latestUserMessageAt","latestRunCompletedAt","lastVisitedAt","archivedAt","deletedAt","settledOverride","snoozedUntil","pinnedAt"]
+["instanceId","model"]
+["relationshipToParent"]
+["/tmp/t3tui-paste-folder/my folder","/tmp/t3tui-paste-folder/my folder/a shot.png","/tmp/t3tui-paste-folder/my folder/it's (new) notes.txt","/tmp/t3tui-paste-folder/plain.csv"]
+["op","said","input","drew","rows","calls","out","cursor"]
+["type","commandId","threadId","visitedAt"]
+["op","said","input","drew","rows","cursor"]
+["op","said","input","drew","rows"]
+["op","said","input","drew","rows","replies"]
+["at","value"]
+["kind","clip"]
+["files","text","problem"]
+["name","mime","image","bytes"]
+["kind","numbers"]
+["kind"]
+["op","said","input","drew","rows","calls","cursor"]
+["type","name","mimeType","sizeBytes"]
+["op","said","input","drew","calls","replies"]
+["type","commandId","threadId","createdBy","creationSource","messageId","text","attachments","titleSeed","dispatchMode","deliveryIntent"]
+["type","name","mimeType","sizeBytes","id"]
+["type"]
+["attachmentId","relativeUrl"]
+["kind","path","name"]
+["op","said","input","replies"]
+["op","said","input"]
+["op","said","input","drew","rows","calls"]
+["at","error"]
+["op","said","input","drew"]
+["op","said","input","drew","rows","calls","out"]
+["op","said","input","drew","rows","out"]
+["op","said","input","drew","out"]
+["op","said","input","result"]
+["op","said","input","drew","cursor"]
+["op","said","input","drew","rows","replies","cursor"]
+["op","said","input","unseen"]
+["op","said","input","gets","result"]
+["op","said","input","drew","rows","out","cursor"]
+["op","said","input","drew","rows","out","saved","config"]
+["kind","thread"]
+["kind","snapshotSequence","historyCursor","hasMoreHistory","projection"]
+["thread","runs","runtimeRequests","messages","visibleTurnItems","checkpoints","providerThreads"]
+["id","status","startedAt","completedAt"]
+["x","y","columns","rows","group","shows","text","link","within","tip","keys"]
+["name","mime","image","bytes","swatches"]
+values 41
+[0,[3,"env-1","devbox","http://127.0.0.1:3773","secret",1797126400000,"",""]]
+[2,[-1,0],"env-1",null,true,34,true,38,true,true,true,true,true,"",[0],""]
+[4,"snapshot",[5,[0,[6,"claude","Claude",true,true,[0,[7,"review","Review the changes"]],[0,[8,"tidy","Tidy up",true]],[0,[9,"opus","Claude Opus 5.6",true,[10,[0,[11,"effort","Reasoning","select",[0,[12,"low","Low"],[13,"high","High",true]]]]]],[14,"haiku","Claude Haiku 5.5",[15]]]]],[16,"full-access"]]]
+[0,[19,"p1","shop","/home/dev/shop",null]]
+[21,"claude","opus"]
+[22,null]
+"2026-12-01T07:00:00.000Z"
+"2026-12-01T08:40:00.000Z"
+"2026-12-01T08:50:00.000Z"
+"2026-12-01T11:59:00.000Z"
+"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+[23,"",[-1,10],"aGk=","YSxi"]
+[1,110,32,[-1,1],false,1796126400000,[0,[-1,2],[17,"snapshot",[18,[-1,3],[0,[20,"t1","p1","Read the port","completed","main",null,[-1,4],"full-access","default",[-1,5],null,[-1,6],[-1,7],[-1,8],[-1,9],null,null,null,null,null]]]]],[-1,11]]
+[0,0,5,0,5,1,1,6,1,1,7,1,1,8,1,1,9,1,1,10,1,1,11,1,1,12,1,1,13,1,5,14,1,1,15,1,1,16,1,1,17,1,1,18,1,1,19,1,1,20,1,1,21,1,1,22,1,1,23,1,1,24,1,1,25,1,1,26,1,1,27,1,1,28,4,6]
+"orchestration.dispatchCommand"
+"2026-12-01T12:00:00.000Z"
+[0,"terminal","\u001b]0;t3tui\u0007"]
+[0,[-1,16],[0,"terminal","\u001b]0;Read the port · t3tui\u0007"]]
+[30,"clip",[31,[0,[32,"image.png","image/png",true,[-1,10]]],"",""]]
+[33,"swatches",[0]]
+"attachments.createUploadUrl"
+[0,[0,[-1,20],[36,"image","image.png","image/png",70]]]
+"/api/attachments/upload/x.y"
+[41,"pending-1",[-1,22]]
+[20,"a","p1","First","completed","main",null,[-1,4],"full-access","default",[-1,5],null,[-1,6],[-1,7],[-1,8],[-1,9],null,null,null,null,null]
+[1,110,32,[-1,1],false,1796126400000,[0,[-1,2],[17,"snapshot",[18,[-1,3],[0,[-1,24],[20,"b","p1","Second","completed","main",null,[-1,4],"full-access","default",[-1,5],null,[-1,6],[-1,7],[-1,8],[-1,9],null,null,null,null,null]]]]],[-1,11]]
+[0,[0,[-1,14],[25,"thread.visit","<<u1>>","a",[-1,15]]]]
+[0,"terminal","\u001b]0;First · t3tui\u0007"]
+[0,[-1,16],[-1,27]]
+[0,[0,[-1,14],[25,"thread.visit","<<u2>>","b",[-1,15]]]]
+[0,[0,"mouse","press","left",41,28,0],[0,"mouse","release","left",41,28,0]]
+[0,"terminal","\u001b]22;pointer\u001b\\"]
+[0,"opened","/tmp/t3tui-shelf0/6b7fa434-image.png"]
+[0,[-1,32]]
+[0,[0,"terminal","\u001b]22;default\u001b\\"]]
+"application/octet-stream"
+[32,"plain.csv",[-1,35],false,"YSxi"]
+[0,[-1,36]]
+[0,[0,"mouse","press","left",42,29,0],[0,"mouse","release","left",42,29,0]]
+[0,[-1,31]]
+[62,56,28,3,1,"",true,false,"","","Take it off the message",""]
+trace 13 paste-01 an empty paste, as Windows Terminal sends for an image, attaches the clipboard's image
+12 [-1,12]
+[24,"start","start",null,true,[-1,13],[0,[0,[-1,14],[25,"thread.visit","<<u1>>","t1",[-1,15]]]],[-1,17],[0,40,29]]
+[26,"keys","type \"Look at this\"",[0,[0,"char","L",0,1],[0,"char","o",0,1],[0,"char","o",0,1],[0,"char","k",0,1],[0,"char"," ",0,1],[0,"char","a",0,1],[0,"char","t",0,1],[0,"char"," ",0,1],[0,"char","t",0,1],[0,"char","h",0,1],[0,"char","i",0,1],[0,"char","s",0,1]],true,[0,29,1,10],[0,52,29]]
+[27,"keys","input \"\\u001b[200~\\u001b[201~\"",[0,[0,"paste","",0,0]],true,[0,27,1,6,28,1,11]]
+[28,"tick","tick 0",0,true,[0,28,1,12],[0,[29,0,[15]],[-1,18],[-1,19],[34,"time"]]]
+[27,"keys","press ctrl+v",[0,[0,"char","v",4,1]],true,[0,28,1,13]]
+[28,"tick","tick 0",0,true,[0,28,1,14],[0,[-1,18],[34,"time"],[-1,19]]]
+[35,"keys","press enter",[0,[0,"enter","",0,1]],true,[0,27,1,1,28,2,6],[-1,21],[0,40,29]]
+[37,"tick","tick 0",0,true,[0,[0,[-1,20],[36,"image","image-2.png","image/png",70]],[0,[-1,14],[38,"message.dispatch","<<u2>>","t1","user","web","<<u3>>","Look at this",[0,[39,"image","image.png","image/png",70,"pending-1"],[39,"image","image-2.png","image/png",70,"pending-1"]],"Look at this",[40,"start_immediately"],"auto"]]],[0,[29,1,[-1,23]],[42,"store",[-1,22],"image.png"],[29,2,[-1,23]],[42,"store",[-1,22],"image-2.png"],[29,3,[15]],[34,"time"]]]
+[43,"tick","tick 0",0,[0,[34,"time"]]]
+[44,"nothing","session.sent(\"message.dispatch\")",null]
+[44,"flush","flush",null]
+[44,"end","end",null]
+trace 11 paste-02 an image alone can be sent, and comes back with the text when sending fails
+10 [-1,12]
+[24,"start","start",null,true,[-1,13],[0,[0,[-1,14],[25,"thread.visit","<<u1>>","t1",[-1,15]]]],[-1,17],[0,40,29]]
+[27,"keys","press alt+v",[0,[0,"char","v",2,1]],true,[0,27,1,6,28,1,11]]
+[28,"tick","tick 0",0,true,[0,28,1,12],[0,[29,0,[15]],[-1,18],[-1,19],[34,"time"]]]
+[44,"nothing","session.refuse = \"No room\"",null]
+[45,"keys","press enter",[0,[0,"enter","",0,1]],true,[0,27,1,1,28,1,6],[-1,21]]
+[28,"tick","tick 0",0,true,[0,27,1,6,28,1,12,31,1,15],[0,[46,1,"No room"],[34,"time"]]]
+[43,"tick","tick 0",0,[0,[34,"time"]]]
+[27,"keys","press backspace",[0,[0,"backspace","",0,1]],true,[0,27,1,1,28,1,6]]
+[44,"flush","flush",null]
+[44,"end","end",null]
+trace 13 paste-03 a click takes a file out, and each thread keeps its own
+12 [-1,25]
+[24,"start","start",null,true,[0,0,1,16,1,2,1,3,1,17,4,1,4,5,1,1,6,2,18,8,1,1,9,1,1,10,1,1,11,1,1,12,1,1,13,1,5,14,1,1,15,1,1,16,1,1,17,1,1,18,1,1,19,1,1,20,1,1,21,1,1,22,1,1,23,1,1,24,1,1,25,1,1,26,1,1,27,1,1,28,4,6],[-1,26],[-1,28],[0,40,29]]
+[47,"app","openThread(\"a\")",[0,"openThread","a"],true]
+[27,"keys","press ctrl+v",[0,[0,"char","v",4,1]],true,[0,27,1,6,28,1,11]]
+[48,"app","openThread(\"b\")",[0,"openThread","b"],true,[0,0,1,20,3,1,21,4,1,19,6,1,22,7,1,4],[-1,29],[0,[0,"terminal","\u001b]0;Second · t3tui\u0007"]]]
+[28,"tick","tick 0",0,true,[0,27,1,1,28,1,6],[0,[29,0,[15]],[-1,18],[29,1,[15]],[-1,19],[34,"time"]]]
+[48,"app","openThread(\"a\")",[0,"openThread","a"],true,[0,0,1,16,3,1,17,4,1,4,6,2,18,27,1,6,28,1,12],[0,[0,[-1,14],[25,"thread.visit","<<u3>>","a",[-1,15]]]],[0,[-1,27]]]
+[49,"keys","click 41 28",[-1,30],true,[0,28,1,23],[0,[-1,31],[-1,32]]]
+[43,"tick","tick 0",0,[0,[29,2,[15]],[34,"time"]]]
+[50,"keys","click 41 28",[-1,30],true,[-1,33]]
+[49,"keys","click 57 28",[0,[0,"mouse","press","left",57,28,0],[0,"mouse","release","left",57,28,0]],true,[0,27,1,1,28,1,6],[-1,34]]
+[44,"flush","flush",null]
+[44,"end","end",null]
+trace 11 paste-04 pasted text still lands as text, and the clipboard's says why it holds nothing
+10 [-1,12]
+[24,"start","start",null,true,[-1,13],[0,[0,[-1,14],[25,"thread.visit","<<u1>>","t1",[-1,15]]]],[-1,17],[0,40,29]]
+[26,"keys","input \"\\u001b[200~two\\nlines\\u001b[201~\"",[0,[0,"paste","two\nlines",0,0]],true,[0,27,1,6,28,2,24],[0,45,29]]
+[51,"app","text()",[0,"text"],"two\nlines"]
+[52,"keys","press home",[0,[0,"home","",0,1]],true,[0,40,29]]
+[27,"keys","press ctrl+v",[0,[0,"char","v",4,1]],true,[0,12,1,5,13,1,1,26,1,6,27,1,11]]
+[53,"tick","tick 0",0,true,[0,12,1,1,13,1,5,26,1,1,27,1,6,29,1,26],[0,[29,0,[15]],[30,"clip",[31,[0],"and ",""]],[34,"time"]],[0,44,29]]
+[51,"app","text()",[0,"text"],"two\nand lines"]
+[27,"keys","press ctrl+v",[0,[0,"char","v",4,1]],true,[0,12,1,5,13,1,1,26,1,6,27,1,11]]
+[28,"tick","tick 0",0,true,[0,12,1,1,13,1,5,26,1,1,27,1,6,31,1,27],[0,[30,"clip",[31,[0],"","Install xclip to paste images."]],[34,"time"]]]
+[44,"end","end",null]
+trace 13 paste-07 a drop goes on the message, and ctrl+z writes the path instead
+12 [-1,12]
+[24,"start","start",null,true,[-1,13],[0,[0,[-1,14],[25,"thread.visit","<<u1>>","t1",[-1,15]]]],[-1,17],[0,40,29]]
+[26,"keys","type \"Read \"",[0,[0,"char","R",0,1],[0,"char","e",0,1],[0,"char","a",0,1],[0,"char","d",0,1],[0,"char"," ",0,1]],true,[0,29,1,28],[0,45,29]]
+[27,"keys","input \"\\u001b[200~/tmp/t3tui-paste-folder/plain.csv \\u001b[201~\"",[0,[0,"paste","/tmp/t3tui-paste-folder/plain.csv ",0,0]],true,[0,27,1,6,28,1,29,31,1,30]]
+[51,"app","text()",[0,"text"],"Read "]
+[26,"keys","press ctrl+z",[0,[0,"char","z",4,1]],true,[0,27,1,1,28,1,6,29,1,31,31,1,9],[0,78,29]]
+[51,"app","files()",[0,"files"],[0]]
+[51,"app","text()",[0,"text"],"Read /tmp/t3tui-paste-folder/plain.csv"]
+[44,"keys","press ctrl+z",[0,[0,"char","z",4,1]]]
+[51,"app","text()",[0,"text"],"Read /tmp/t3tui-paste-folder/plain.csv"]
+[27,"keys","input \"\\u001b[200~\\\"/tmp/t3tui-paste-folder/my folder/a shot.pn...",[0,[0,"paste","\"/tmp/t3tui-paste-folder/my folder/a shot.png\"",0,0]],true,[0,27,1,6,28,1,32]]
+[28,"flush","flush",null,true,[0,28,1,33],[0,[29,0,[15]],[-1,19]]]
+[44,"end","end",null]
+trace 8 paste-08 a drop reaches the message from the sidebar
+7 [-1,25]
+[24,"start","start",null,true,[0,0,1,16,1,2,1,3,1,17,4,1,4,5,1,1,6,2,18,8,1,1,9,1,1,10,1,1,11,1,1,12,1,1,13,1,5,14,1,1,15,1,1,16,1,1,17,1,1,18,1,1,19,1,1,20,1,1,21,1,1,22,1,1,23,1,1,24,1,1,25,1,1,26,1,1,27,1,1,28,4,6],[-1,26],[-1,28],[0,40,29]]
+[54,"app","openThread(\"a\")",[0,"openThread","a"],true]
+[26,"set","sidebarFocus = true",[0,"sidebarFocus",true],true,[0,3,2,34,28,3,36],[0]]
+[26,"keys","input \"\\u001b[200~/tmp/t3tui-paste-folder/plain.csv\\u001b[201~\"",[0,[0,"paste","/tmp/t3tui-paste-folder/plain.csv",0,0]],true,[0,3,1,17,4,1,4,27,1,6,28,1,29,29,2,7,31,1,30],[0,40,29]]
+[55,"app","files()",[0,"files"],[0,[0,"sidebarFocus",false]],[-1,37]]
+[43,"flush","flush",null,[0,[29,0,[15]]]]
+[44,"end","end",null]
+trace 17 paste-09 a path that the terminal types is a drop too, and one typed by hand is not
+16 [-1,12]
+[24,"start","start",null,true,[-1,13],[0,[0,[-1,14],[25,"thread.visit","<<u1>>","t1",[-1,15]]]],[-1,17],[0,40,29]]
+[26,"keys","type \"Read this: \"",[0,[0,"char","R",0,1],[0,"char","e",0,1],[0,"char","a",0,1],[0,"char","d",0,1],[0,"char"," ",0,1],[0,"char","t",0,1],[0,"char","h",0,1],[0,"char","i",0,1],[0,"char","s",0,1],[0,"char",":",0,1],[0,"char"," ",0,1]],true,[0,29,1,39],[0,51,29]]
+[43,"tick","tick 90",90,[0,[29,0,[15]],[34,"time"]]]
+[26,"keys","input \"/tmp/t3tu\"",[0,[0,"char","/",0,0],[0,"char","t",0,0],[0,"char","m",0,0],[0,"char","p",0,0],[0,"char","/",0,0],[0,"char","t",0,0],[0,"char","3",0,0],[0,"char","t",0,0],[0,"char","u",0,0]],true,[0,29,1,40],[0,60,29]]
+[26,"keys","input \"i-paste-folder/plain.csv\"",[0,[0,"char","i",0,0],[0,"char","-",0,0],[0,"char","p",0,0],[0,"char","a",0,0],[0,"char","s",0,0],[0,"char","t",0,0],[0,"char","e",0,0],[0,"char","-",0,0],[0,"char","f",0,0],[0,"char","o",0,0],[0,"char","l",0,0],[0,"char","d",0,0],[0,"char","e",0,0],[0,"char","r",0,0],[0,"char","/",0,0],[0,"char","p",0,0],[0,"char","l",0,0],[0,"char","a",0,0],[0,"char","i",0,0],[0,"char","n",0,0],[0,"char",".",0,0],[0,"char","c",0,0],[0,"char","s",0,0],[0,"char","v",0,0]],true,[0,29,1,41],[0,84,29]]
+[53,"tick","tick 90",90,true,[0,27,1,6,28,1,29,29,1,39,31,1,30],[0,[34,"time"]],[0,51,29]]
+[51,"app","text()",[0,"text"],"Read this: "]
+[51,"app","files()",[0,"files"],[-1,37]]
+[26,"keys","input \"/tmp/t3tui-paste-folder/plain.cs\"",[0,[0,"char","/",0,0],[0,"char","t",0,0],[0,"char","m",0,0],[0,"char","p",0,0],[0,"char","/",0,0],[0,"char","t",0,0],[0,"char","3",0,0],[0,"char","t",0,0],[0,"char","u",0,0],[0,"char","i",0,0],[0,"char","-",0,0],[0,"char","p",0,0],[0,"char","a",0,0],[0,"char","s",0,0],[0,"char","t",0,0],[0,"char","e",0,0],[0,"char","-",0,0],[0,"char","f",0,0],[0,"char","o",0,0],[0,"char","l",0,0],[0,"char","d",0,0],[0,"char","e",0,0],[0,"char","r",0,0],[0,"char","/",0,0],[0,"char","p",0,0],[0,"char","l",0,0],[0,"char","a",0,0],[0,"char","i",0,0],[0,"char","n",0,0],[0,"char",".",0,0],[0,"char","c",0,0],[0,"char","s",0,0]],true,[0,29,1,42],[0,83,29]]
+[43,"tick","tick 90",90,[0,[34,"time"]]]
+[26,"keys","input \"v\"",[0,[0,"char","v",0,1]],true,[0,29,1,41],[0,84,29]]
+[43,"tick","tick 90",90,[0,[34,"time"]]]
+[51,"app","text()",[0,"text"],"Read this: /tmp/t3tui-paste-folder/plain.csv"]
+[51,"app","files()",[0,"files"],[-1,37]]
+[44,"flush","flush",null]
+[44,"end","end",null]
+trace 6 paste-10 a message takes a hundred files
+5 [-1,12]
+[24,"start","start",null,true,[-1,13],[0,[0,[-1,14],[25,"thread.visit","<<u1>>","t1",[-1,15]]]],[-1,17],[0,40,29]]
+[27,"keys","input \"\\u001b[200~\\\"/tmp/t3tui-paste-folder/plain.csv\\\" \\\"/tmp/...",[0,[0,"paste","\"/tmp/t3tui-paste-folder/plain.csv\" \"/tmp/t3tui-paste-folder/plain.csv\" \"/tmp/t3tui-paste-folder/plain.csv\" \"/tmp/t3tui-paste-folder/plain.csv\" \"/tmp/t3tui-paste-folder/plain.csv\" \"/tmp/t3tui-paste-folder/plain.csv\" \"/tmp/t3tui-paste-folder/plain.csv\" \"/tmp/t3tui-paste-folder/plain.csv\" \"/tmp/t3tui-paste-folder/plain.csv\" \"/tmp/t3tui-paste-folder/plain.csv\" \"/tmp/t3tui-paste-folder/plain.csv\" \"/tmp/t3tui-paste-folder/plain.csv\" \"/tmp/t3tui-paste-folder/plain.csv\" \"/tmp/t3tui-paste-folder/plain.csv\" \"/tmp/t3tui-paste-folder/plain.csv\" \"/tmp/t3tui-paste-folder/plain.csv\" \"/tmp/t3tui-paste-folder/plain.csv\" \"/tmp/t3tui-paste-folder/plain.csv\" \"/tmp/t3tui-paste-folder/plain.csv\" \"/tmp/t3tui-paste-folder/plain.csv\" \"/tmp/t3tui-paste-folder/plain.csv\" \"/tmp/t3tui-paste-folder/plain.csv\" \"/tmp/t3tui-paste-folder/plain.csv\" \"/tmp/t3tui-paste-folder/plain.csv\" \"/tmp/t3tui-paste-folder/plain.csv\" \"/tmp/t3tui-paste-folder/plain.csv\" \"/tmp/t3tui-paste-folder/plain.csv\" \"/tmp/t3tui-paste-folder/plain.csv\" \"/tmp/t3tui-paste-folder/plain.csv\" \"/tmp/t3tui-paste-folder/plain.csv\" \"/tmp/t3tui-paste-folder/plain.csv\" \"/tmp/t3tui-paste-folder/plain.csv\" \"/tmp/t3tui-paste-folder/plain.csv\" \"/tmp/t3tui-paste-folder/plain.csv\" \"/tmp/t3tui-paste-folder/plain.csv\" \"/tmp/t3tui-paste-folder/plain.csv\" \"/tmp/t3tui-paste-folder/plain.csv\" \"/tmp/t3tui-paste-folder/plain.csv\" \"/tmp/t3tui-paste-folder/plain.csv\" \"/tmp/t3tui-paste-folder/plain.csv\" \"/tmp/t3tui-paste-folder/plain.csv\" \"/tmp/t3tui-paste-folder/plain.csv\" \"/tmp/t3tui-paste-folder/plain.csv\" \"/tmp/t3tui-paste-folder/plain.csv\" \"/tmp/t3tui-paste-folder/plain.csv\" \"/tmp/t3tui-paste-folder/plain.csv\" \"/tmp/t3tui-paste-folder/plain.csv\" \"/tmp/t3tui-paste-folder/plain.csv\" \"/tmp/t3tui-paste-folder/plain.csv\" \"/tmp/t3tui-paste-folder/plain.csv\" \"/tmp/t3tui-paste-folder/plain.csv\" \"/tmp/t3tui-paste-folder/plain.csv\" \"/tmp/t3tui-paste-folder/plain.csv\" \"/tmp/t3tui-paste-folder/plain.csv\" \"/tmp/t3tui-paste-folder/plain.csv\" \"/tmp/t3tui-paste-folder/plain.csv\" \"/tmp/t3tui-paste-folder/plain.csv\" \"/tmp/t3tui-paste-folder/plain.csv\" \"/tmp/t3tui-paste-folder/plain.csv\" \"/tmp/t3tui-paste-folder/plain.csv\" \"/tmp/t3tui-paste-folder/plain.csv\" \"/tmp/t3tui-paste-folder/plain.csv\" \"/tmp/t3tui-paste-folder/plain.csv\" \"/tmp/t3tui-paste-folder/plain.csv\" \"/tmp/t3tui-paste-folder/plain.csv\" \"/tmp/t3tui-paste-folder/plain.csv\" \"/tmp/t3tui-paste-folder/plain.csv\" \"/tmp/t3tui-paste-folder/plain.csv\" \"/tmp/t3tui-paste-folder/plain.csv\" \"/tmp/t3tui-paste-folder/plain.csv\" \"/tmp/t3tui-paste-folder/plain.csv\" \"/tmp/t3tui-paste-folder/plain.csv\" \"/tmp/t3tui-paste-folder/plain.csv\" \"/tmp/t3tui-paste-folder/plain.csv\" \"/tmp/t3tui-paste-folder/plain.csv\" \"/tmp/t3tui-paste-folder/plain.csv\" \"/tmp/t3tui-paste-folder/plain.csv\" \"/tmp/t3tui-paste-folder/plain.csv\" \"/tmp/t3tui-paste-folder/plain.csv\" \"/tmp/t3tui-paste-folder/plain.csv\" \"/tmp/t3tui-paste-folder/plain.csv\" \"/tmp/t3tui-paste-folder/plain.csv\" \"/tmp/t3tui-paste-folder/plain.csv\" \"/tmp/t3tui-paste-folder/plain.csv\" \"/tmp/t3tui-paste-folder/plain.csv\" \"/tmp/t3tui-paste-folder/plain.csv\" \"/tmp/t3tui-paste-folder/plain.csv\" \"/tmp/t3tui-paste-folder/plain.csv\" \"/tmp/t3tui-paste-folder/plain.csv\" \"/tmp/t3tui-paste-folder/plain.csv\" \"/tmp/t3tui-paste-folder/plain.csv\" \"/tmp/t3tui-paste-folder/plain.csv\" \"/tmp/t3tui-paste-folder/plain.csv\" \"/tmp/t3tui-paste-folder/plain.csv\" \"/tmp/t3tui-paste-folder/plain.csv\" \"/tmp/t3tui-paste-folder/plain.csv\" \"/tmp/t3tui-paste-folder/plain.csv\" \"/tmp/t3tui-paste-folder/plain.csv\" \"/tmp/t3tui-paste-folder/plain.csv\" \"/tmp/t3tui-paste-folder/plain.csv\" \"/tmp/t3tui-paste-folder/plain.csv\"",0,0]],true,[0,27,1,6,28,1,43,31,1,44]]
+[51,"app","files()",[0,"files"],[0,[-1,36],[32,"plain-2.csv",[-1,35],false,"YSxi"],[32,"plain-3.csv",[-1,35],false,"YSxi"],[32,"plain-4.csv",[-1,35],false,"YSxi"],[32,"plain-5.csv",[-1,35],false,"YSxi"],[32,"plain-6.csv",[-1,35],false,"YSxi"],[32,"plain-7.csv",[-1,35],false,"YSxi"],[32,"plain-8.csv",[-1,35],false,"YSxi"],[32,"plain-9.csv",[-1,35],false,"YSxi"],[32,"plain-10.csv",[-1,35],false,"YSxi"],[32,"plain-11.csv",[-1,35],false,"YSxi"],[32,"plain-12.csv",[-1,35],false,"YSxi"],[32,"plain-13.csv",[-1,35],false,"YSxi"],[32,"plain-14.csv",[-1,35],false,"YSxi"],[32,"plain-15.csv",[-1,35],false,"YSxi"],[32,"plain-16.csv",[-1,35],false,"YSxi"],[32,"plain-17.csv",[-1,35],false,"YSxi"],[32,"plain-18.csv",[-1,35],false,"YSxi"],[32,"plain-19.csv",[-1,35],false,"YSxi"],[32,"plain-20.csv",[-1,35],false,"YSxi"],[32,"plain-21.csv",[-1,35],false,"YSxi"],[32,"plain-22.csv",[-1,35],false,"YSxi"],[32,"plain-23.csv",[-1,35],false,"YSxi"],[32,"plain-24.csv",[-1,35],false,"YSxi"],[32,"plain-25.csv",[-1,35],false,"YSxi"],[32,"plain-26.csv",[-1,35],false,"YSxi"],[32,"plain-27.csv",[-1,35],false,"YSxi"],[32,"plain-28.csv",[-1,35],false,"YSxi"],[32,"plain-29.csv",[-1,35],false,"YSxi"],[32,"plain-30.csv",[-1,35],false,"YSxi"],[32,"plain-31.csv",[-1,35],false,"YSxi"],[32,"plain-32.csv",[-1,35],false,"YSxi"],[32,"plain-33.csv",[-1,35],false,"YSxi"],[32,"plain-34.csv",[-1,35],false,"YSxi"],[32,"plain-35.csv",[-1,35],false,"YSxi"],[32,"plain-36.csv",[-1,35],false,"YSxi"],[32,"plain-37.csv",[-1,35],false,"YSxi"],[32,"plain-38.csv",[-1,35],false,"YSxi"],[32,"plain-39.csv",[-1,35],false,"YSxi"],[32,"plain-40.csv",[-1,35],false,"YSxi"],[32,"plain-41.csv",[-1,35],false,"YSxi"],[32,"plain-42.csv",[-1,35],false,"YSxi"],[32,"plain-43.csv",[-1,35],false,"YSxi"],[32,"plain-44.csv",[-1,35],false,"YSxi"],[32,"plain-45.csv",[-1,35],false,"YSxi"],[32,"plain-46.csv",[-1,35],false,"YSxi"],[32,"plain-47.csv",[-1,35],false,"YSxi"],[32,"plain-48.csv",[-1,35],false,"YSxi"],[32,"plain-49.csv",[-1,35],false,"YSxi"],[32,"plain-50.csv",[-1,35],false,"YSxi"],[32,"plain-51.csv",[-1,35],false,"YSxi"],[32,"plain-52.csv",[-1,35],false,"YSxi"],[32,"plain-53.csv",[-1,35],false,"YSxi"],[32,"plain-54.csv",[-1,35],false,"YSxi"],[32,"plain-55.csv",[-1,35],false,"YSxi"],[32,"plain-56.csv",[-1,35],false,"YSxi"],[32,"plain-57.csv",[-1,35],false,"YSxi"],[32,"plain-58.csv",[-1,35],false,"YSxi"],[32,"plain-59.csv",[-1,35],false,"YSxi"],[32,"plain-60.csv",[-1,35],false,"YSxi"],[32,"plain-61.csv",[-1,35],false,"YSxi"],[32,"plain-62.csv",[-1,35],false,"YSxi"],[32,"plain-63.csv",[-1,35],false,"YSxi"],[32,"plain-64.csv",[-1,35],false,"YSxi"],[32,"plain-65.csv",[-1,35],false,"YSxi"],[32,"plain-66.csv",[-1,35],false,"YSxi"],[32,"plain-67.csv",[-1,35],false,"YSxi"],[32,"plain-68.csv",[-1,35],false,"YSxi"],[32,"plain-69.csv",[-1,35],false,"YSxi"],[32,"plain-70.csv",[-1,35],false,"YSxi"],[32,"plain-71.csv",[-1,35],false,"YSxi"],[32,"plain-72.csv",[-1,35],false,"YSxi"],[32,"plain-73.csv",[-1,35],false,"YSxi"],[32,"plain-74.csv",[-1,35],false,"YSxi"],[32,"plain-75.csv",[-1,35],false,"YSxi"],[32,"plain-76.csv",[-1,35],false,"YSxi"],[32,"plain-77.csv",[-1,35],false,"YSxi"],[32,"plain-78.csv",[-1,35],false,"YSxi"],[32,"plain-79.csv",[-1,35],false,"YSxi"],[32,"plain-80.csv",[-1,35],false,"YSxi"],[32,"plain-81.csv",[-1,35],false,"YSxi"],[32,"plain-82.csv",[-1,35],false,"YSxi"],[32,"plain-83.csv",[-1,35],false,"YSxi"],[32,"plain-84.csv",[-1,35],false,"YSxi"],[32,"plain-85.csv",[-1,35],false,"YSxi"],[32,"plain-86.csv",[-1,35],false,"YSxi"],[32,"plain-87.csv",[-1,35],false,"YSxi"],[32,"plain-88.csv",[-1,35],false,"YSxi"],[32,"plain-89.csv",[-1,35],false,"YSxi"],[32,"plain-90.csv",[-1,35],false,"YSxi"],[32,"plain-91.csv",[-1,35],false,"YSxi"],[32,"plain-92.csv",[-1,35],false,"YSxi"],[32,"plain-93.csv",[-1,35],false,"YSxi"],[32,"plain-94.csv",[-1,35],false,"YSxi"],[32,"plain-95.csv",[-1,35],false,"YSxi"],[32,"plain-96.csv",[-1,35],false,"YSxi"],[32,"plain-97.csv",[-1,35],false,"YSxi"],[32,"plain-98.csv",[-1,35],false,"YSxi"],[32,"plain-99.csv",[-1,35],false,"YSxi"],[32,"plain-100.csv",[-1,35],false,"YSxi"]]]
+[43,"flush","flush",null,[0,[29,0,[15]]]]
+[44,"end","end",null]
+trace 20 paste-12 a drag selects in the composer, and ctrl+c copies it without clearing
+19 [-1,12]
+[24,"start","start",null,true,[-1,13],[0,[0,[-1,14],[25,"thread.visit","<<u1>>","t1",[-1,15]]]],[-1,17],[0,40,29]]
+[26,"keys","type \"rename the old handler\"",[0,[0,"char","r",0,1],[0,"char","e",0,1],[0,"char","n",0,1],[0,"char","a",0,1],[0,"char","m",0,1],[0,"char","e",0,1],[0,"char"," ",0,1],[0,"char","t",0,1],[0,"char","h",0,1],[0,"char","e",0,1],[0,"char"," ",0,1],[0,"char","o",0,1],[0,"char","l",0,1],[0,"char","d",0,1],[0,"char"," ",0,1],[0,"char","h",0,1],[0,"char","a",0,1],[0,"char","n",0,1],[0,"char","d",0,1],[0,"char","l",0,1],[0,"char","e",0,1],[0,"char","r",0,1]],true,[0,29,1,45],[0,62,29]]
+[52,"keys","input \"\\u001b[<0;52;30M\"",[0,[0,"mouse","press","left",51,29,0]],true,[0,51,29]]
+[26,"keys","input \"\\u001b[<32;54;30M\"",[0,[0,"mouse","drag","left",53,29,0]],true,[0,29,1,46],[0,53,29]]
+[26,"keys","input \"\\u001b[<32;55;30M\"",[0,[0,"mouse","drag","left",54,29,0]],true,[0,29,1,47],[0,54,29]]
+[47,"keys","input \"\\u001b[<0;55;30m\"",[0,[0,"mouse","release","left",54,29,0]],true]
+[51,"app","editor.selected()",[0,"editor.selected"],"old"]
+[49,"keys","press ctrl+c",[0,[0,"char","c",4,1]],true,[0,31,1,48],[0,[0,"copied","old"]]]
+[51,"app","text()",[0,"text"],"rename the old handler"]
+[27,"keys","type \"new\"",[0,[0,"char","n",0,1],[0,"char","e",0,1],[0,"char","w",0,1]],true,[0,29,1,49]]
+[51,"app","text()",[0,"text"],"rename the new handler"]
+[52,"keys","input \"\\u001b[<0;52;30M\"",[0,[0,"mouse","press","left",51,29,0]],true,[0,51,29]]
+[26,"keys","input \"\\u001b[<32;112;33M\"",[0,[0,"mouse","drag","left",111,32,0]],true,[0,29,1,50],[0,62,29]]
+[47,"keys","input \"\\u001b[<0;112;33m\"",[0,[0,"mouse","release","left",111,32,0]],true]
+[51,"app","editor.selected()",[0,"editor.selected"],"new handler"]
+[56,"keys","press ctrl+x",[0,[0,"char","x",4,1]],true,[0,29,1,51],[0,[0,"copied","new handler"]],[0,51,29]]
+[51,"app","text()",[0,"text"],"rename the "]
+[43,"flush","flush",null,[0,[29,0,[15]]]]
+[44,"end","end",null]
+trace 12 paste-13 two clicks choose a word, and three a line
+11 [-1,12]
+[24,"start","start",null,true,[-1,13],[0,[0,[-1,14],[25,"thread.visit","<<u1>>","t1",[-1,15]]]],[-1,17],[0,40,29]]
+[26,"keys","input \"\\u001b[200~first line\\nsecond line\\u001b[201~\"",[0,[0,"paste","first line\nsecond line",0,0]],true,[0,27,1,6,28,2,52],[0,51,29]]
+[52,"keys","click 42 29",[-1,38],true,[0,42,29]]
+[26,"keys","click 42 29",[-1,38],true,[0,29,1,54],[0,46,29]]
+[51,"app","editor.selected()",[0,"editor.selected"],"second"]
+[26,"keys","click 42 29",[-1,38],true,[0,29,1,55],[0,51,29]]
+[51,"app","editor.selected()",[0,"editor.selected"],"second line"]
+[27,"keys","press escape",[0,[0,"escape","",0,1]],true,[0,29,1,53]]
+[51,"app","editor.selected()",[0,"editor.selected"],""]
+[43,"flush","flush",null,[0,[29,0,[15]]]]
+[44,"end","end",null]
+trace 15 paste-14 shift and the arrows select, and scroll when nothing is written
+14 [-1,12]
+[24,"start","start",null,true,[-1,13],[0,[0,[-1,14],[25,"thread.visit","<<u1>>","t1",[-1,15]]]],[-1,17],[0,40,29]]
+[26,"keys","input \"\\u001b[200~one two\\nthree\\u001b[201~\"",[0,[0,"paste","one two\nthree",0,0]],true,[0,27,1,6,28,2,56],[0,45,29]]
+[26,"keys","press shift+left",[0,[0,"left","",1,1]],true,[0,29,1,58],[0,44,29]]
+[26,"keys","press shift+left",[0,[0,"left","",1,1]],true,[0,29,1,59],[0,43,29]]
+[51,"app","editor.selected()",[0,"editor.selected"],"ee"]
+[26,"keys","press shift+up",[0,[0,"up","",1,1]],true,[0,28,2,60],[0,43,28]]
+[51,"app","editor.selected()",[0,"editor.selected"]," two\nthree"]
+[27,"keys","press left",[0,[0,"left","",0,1]],true,[0,28,2,56]]
+[55,"app","editor.selected()",[0,"editor.selected"],[0,[0,"editor.cursor",3]],""]
+[26,"keys","press alt+a",[0,[0,"char","a",2,1]],true,[0,28,1,62,29,1,61],[0,45,29]]
+[26,"keys","press backspace",[0,[0,"backspace","",0,1]],true,[0,27,1,1,28,2,6],[0,40,29]]
+[51,"app","text()",[0,"text"],""]
+[43,"flush","flush",null,[0,[29,0,[15]]]]
+[44,"end","end",null]
+trace 10 paste-15 working threads fold away at the bottom, and come back when they are done
+9 [1,110,32,[-1,1],false,1796126400000,[0,[-1,2],[17,"snapshot",[18,[-1,3],[0,[-1,24],[20,"c","p1","Third","completed","main",null,[-1,4],"full-access","default",[-1,5],null,[-1,6],[-1,7],[-1,8],[-1,9],null,null,null,null,null],[20,"b","p1","Busy one","running","main",null,[-1,4],"full-access","default",[-1,5],null,[-1,6],[-1,9],[-1,8],[-1,9],null,null,null,null,null],[20,"d","p1","Old","completed","main",null,[-1,4],"full-access","default",[-1,5],null,[-1,6],[-1,7],[-1,8],[-1,9],null,null,"settled",null,null]]]]],[-1,11]]
+[24,"start","start",null,true,[0,0,1,16,1,2,1,3,1,17,4,1,4,5,1,1,6,1,63,7,1,19,8,1,1,9,1,1,10,1,1,11,1,1,12,1,1,13,1,5,14,1,1,15,1,1,16,1,1,17,1,1,18,1,1,19,1,1,20,1,1,21,1,1,22,1,1,23,1,1,24,1,1,25,1,1,26,1,1,27,1,64,28,1,6,29,1,65,30,2,8],[-1,26],[-1,28],[0,40,29]]
+[47,"app","openThread(\"a\")",[0,"openThread","a"],true]
+[57,"keys","click 3 27",[0,[0,"mouse","press","left",3,27,0],[0,"mouse","release","left",3,27,0]],true,[0,25,3,66],[-1,39],1,[2,[-1,0],"env-1",null,true,34,true,38,true,true,true,true,true,"",[0,"working"],""]]
+[57,"keys","click 3 25",[0,[0,"mouse","press","left",3,25,0],[0,"mouse","release","left",3,25,0]],true,[0,25,1,1,26,1,1,27,1,64],[-1,34],1,[-1,1]]
+[48,"app","openThread(\"b\")",[0,"openThread","b"],true,[0,0,1,69,3,1,21,4,1,19,25,3,70],[-1,29],[0,[-1,31],[0,"terminal","\u001b]0;Busy one · t3tui\u0007"]]]
+[51,"app","session.shell.apply({\"kind\":\"thread.updated\",\"thread\":{\"id\":\"b\",\"projectId\":..)",[0,"session.shell.apply",[58,"thread.updated",[20,"b","p1","Busy one","completed","main",null,[-1,4],"full-access","default",[-1,5],null,[-1,6],[-1,9],[-1,8],[-1,9],null,null,null,null,null]]],[0,"b"]]
+[49,"stream","stream",[0,[59,"snapshot",1,null,false,[60,[20,"b","p1","Read the port from the environment","completed","main",null,[-1,4],"full-access","default",[-1,5],null,[-1,6],[-1,7],[-1,8],[-1,9],null,null,null,null,null],[0,[61,"r1","completed","2026-12-01T11:54:00.000Z","2026-12-01T11:55:00.000Z"]],[0],[0],[0],[0],[0]]]],true,[0,0,1,73,13,1,1,26,1,74],[0,[0,"terminal","\u001b]0;Read the port from the environment · t3tui\u0007"]]]
+[43,"flush","flush",null,[0,[29,0,[15]],[29,1,[15]]]]
+[44,"end","end",null]
+trace 56 paste-16 the button that removes an image takes in the space on both its sides, and nothing of the image
+12 [-1,12]
+[24,"start","start",null,true,[-1,13],[0,[0,[-1,14],[25,"thread.visit","<<u1>>","t1",[-1,15]]]],[-1,17],[0,40,29]]
+[27,"keys","press ctrl+v",[0,[0,"char","v",4,1]],true,[0,27,1,6,28,1,11]]
+[28,"tick","tick 0",0,true,[0,28,1,12],[0,[29,0,[15]],[-1,18],[-1,19],[34,"time"]]]
+[49,"keys","input \"\\u001b[<35;56;29M\"",[0,[0,"mouse","move","none",55,28,0]],true,[0,28,1,23],[-1,39]]
+[51,"app","hitAt(55,28)",[0,"hitAt",55,28],[62,40,28,16,1,"",true,false,"","","Open the image",""]]
+[50,"keys","click 55 28",[0,[0,"mouse","press","left",55,28,0],[0,"mouse","release","left",55,28,0]],true,[-1,33]]
+[51,"app","files()",[0,"files"],[0,[63,"image.png","image/png",true,[-1,10],[0]]]]
+[43,"tick","tick 0",0,[0,[34,"time"]]]
+[43,"tick","tick 0",0,[0,[34,"time"]]]
+[43,"tick","tick 0",0,[0,[34,"time"]]]
+[43,"tick","tick 0",0,[0,[34,"time"]]]
+[44,"end","end",null]
+11 [-1,12]
+[24,"start","start",null,true,[-1,13],[0,[0,[-1,14],[25,"thread.visit","<<u2>>","t1",[-1,15]]]],[-1,17],[0,40,29]]
+[27,"keys","press ctrl+v",[0,[0,"char","v",4,1]],true,[0,27,1,6,28,1,11]]
+[28,"tick","tick 0",0,true,[0,28,1,12],[0,[29,0,[15]],[-1,18],[-1,19],[34,"time"]]]
+[49,"keys","input \"\\u001b[<35;57;29M\"",[0,[0,"mouse","move","none",56,28,0]],true,[0,28,1,75],[-1,39]]
+[51,"app","hitAt(56,28)",[0,"hitAt",56,28],[-1,40]]
+[49,"keys","click 56 28",[0,[0,"mouse","press","left",56,28,0],[0,"mouse","release","left",56,28,0]],true,[0,27,1,1,28,1,6],[-1,34]]
+[51,"app","files()",[0,"files"],[0]]
+[43,"tick","tick 0",0,[0,[34,"time"]]]
+[43,"tick","tick 0",0,[0,[34,"time"]]]
+[43,"tick","tick 0",0,[0,[34,"time"]]]
+[44,"end","end",null]
+10 [-1,12]
+[24,"start","start",null,true,[-1,13],[0,[0,[-1,14],[25,"thread.visit","<<u3>>","t1",[-1,15]]]],[-1,17],[0,40,29]]
+[27,"keys","press ctrl+v",[0,[0,"char","v",4,1]],true,[0,27,1,6,28,1,11]]
+[28,"tick","tick 0",0,true,[0,28,1,12],[0,[29,0,[15]],[-1,18],[34,"time"],[-1,19]]]
+[49,"keys","input \"\\u001b[<35;58;29M\"",[0,[0,"mouse","move","none",57,28,0]],true,[0,28,1,75],[-1,39]]
+[51,"app","hitAt(57,28)",[0,"hitAt",57,28],[-1,40]]
+[49,"keys","click 57 28",[0,[0,"mouse","press","left",57,28,0],[0,"mouse","release","left",57,28,0]],true,[0,27,1,1,28,1,6],[-1,34]]
+[51,"app","files()",[0,"files"],[0]]
+[43,"tick","tick 0",0,[0,[34,"time"]]]
+[43,"tick","tick 0",0,[0,[34,"time"]]]
+[44,"end","end",null]
+9 [-1,12]
+[24,"start","start",null,true,[-1,13],[0,[0,[-1,14],[25,"thread.visit","<<u4>>","t1",[-1,15]]]],[-1,17],[0,40,29]]
+[27,"keys","press ctrl+v",[0,[0,"char","v",4,1]],true,[0,27,1,6,28,1,11]]
+[28,"tick","tick 0",0,true,[0,28,1,12],[0,[29,0,[15]],[-1,18],[-1,19],[34,"time"]]]
+[49,"keys","input \"\\u001b[<35;59;29M\"",[0,[0,"mouse","move","none",58,28,0]],true,[0,28,1,75],[-1,39]]
+[51,"app","hitAt(58,28)",[0,"hitAt",58,28],[-1,40]]
+[49,"keys","click 58 28",[0,[0,"mouse","press","left",58,28,0],[0,"mouse","release","left",58,28,0]],true,[0,27,1,1,28,1,6],[-1,34]]
+[51,"app","files()",[0,"files"],[0]]
+[43,"tick","tick 0",0,[0,[34,"time"]]]
+[44,"end","end",null]
+9 [-1,12]
+[24,"start","start",null,true,[-1,13],[0,[0,[-1,14],[25,"thread.visit","<<u5>>","t1",[-1,15]]]],[-1,17],[0,40,29]]
+[27,"keys","press ctrl+v",[0,[0,"char","v",4,1]],true,[0,27,1,6,28,1,11]]
+[28,"tick","tick 0",0,true,[0,28,1,12],[0,[29,0,[15]],[-1,18],[-1,19],[34,"time"]]]
+[44,"keys","input \"\\u001b[<35;60;29M\"",[0,[0,"mouse","move","none",59,28,0]]]
+[44,"app","hitAt(59,28)",[0,"hitAt",59,28]]
+[44,"keys","click 59 28",[0,[0,"mouse","press","left",59,28,0],[0,"mouse","release","left",59,28,0]]]
+[51,"app","files()",[0,"files"],[0,[63,"image.png","image/png",true,[-1,10],[0]]]]
+[44,"flush","flush",null]
+[44,"end","end",null]

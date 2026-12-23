@@ -1,0 +1,291 @@
+/// This computer as t3tui needs it: which system it is, where its folders are, and the file that
+/// the settings are kept in.
+namespace disk
+
+@derive(Copy, Eq, Show)
+pub enum Os { Linux, Mac, Windows }
+
+pub fn os() -> Os {
+    if std.os.target() is .Windows {
+        .Windows
+    } else if std.os.target() is .MacOs {
+        .Mac
+    } else {
+        .Linux
+    }
+}
+
+/// Why something could not be done, in words for a person.
+@derive(Eq, Show)
+pub struct Failed { pub why: str }
+
+/// What the system said about a file or a program.
+pub fn failed(e: std.sys.IoError) -> Failed { Failed { why: std.text.show(e) } }
+
+/// A variable of the environment, or "".
+pub fn env(name: str) -> str needs { std.sys.Env } { std.sys.Env.var(name) ?? "" }
+
+pub fn join(parts: Vec<str>) -> str { join_on(os(), parts) }
+
+/// The parts of a path put together as that system writes them.
+pub fn join_on(on: Os, parts: Vec<str>) -> str {
+    let out = ""
+    for each in parts { out = if out == "" { each.clone() } else { std.path.join_in(flavor(on), out, each) } }
+    out
+}
+
+pub fn flavor(on: Os) -> std.path.PathFlavor { if on == .Windows { .Windows } else { .Posix } }
+
+/// The folder a path is in.
+pub fn dirname(path: str) -> str { std.path.parent_in(flavor(os()), path) ?? "." }
+
+/// The last part of a path.
+pub fn basename(path: str) -> str { std.path.file_name_in(flavor(os()), path) ?? "" }
+
+pub fn home() -> str needs { std.sys.Env } { std.sys.home_dir() ?? "/" }
+
+/// Whether something is at a path, and not only a link that leads nowhere.
+pub fn exists(path: str) -> bool needs { std.sys.Fs } { about(path).is_some() }
+
+/// What a path leads to, or none.
+pub fn about(path: str) -> Option<std.sys.Stat> needs { std.sys.Fs } {
+    if path == "" { return .None }
+    let found = std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(path)) catch { _ => return .None }
+    .Some(found)
+}
+
+/// Whether a folder is on this machine. It does the job `Exists`.
+pub fn is_folder(path: str) -> bool needs { std.sys.Fs } {
+    if about(path) is .Some(found) { found.kind is .Dir } else { false }
+}
+
+/// Where t3tui keeps its settings.
+pub fn config_dir() -> str needs { std.sys.Env } {
+    let own = env("T3TUI_HOME")
+    if own != "" { return own }
+    if os() == .Windows {
+        let roaming = env("APPDATA")
+        return join([if roaming != "" { roaming } else { join([home(), "AppData", "Roaming"]) }, "t3tui"])
+    }
+    let xdg = env("XDG_CONFIG_HOME")
+    join([if xdg != "" { xdg } else { join([home(), ".config"]) }, "t3tui"])
+}
+
+/// The settings that are kept, or those of a new t3tui where there are none yet.
+pub fn load() -> config.Config needs { std.sys.Env, std.sys.Fs } fails { Failed } {
+    let file = join([config_dir(), "config.json"])
+    if !exists(file) { return config.read("") }
+    config.read(text_of(file)?)
+}
+
+/// Writes the settings so only their owner can read them: they hold access tokens.
+pub fn save(c: config.Config) needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { Failed } {
+    let dir = config_dir()
+    make_private(dir)?
+    let file = join([dir, "config.json"])
+    let next = "$file.${std.sys.Process.pid()}.tmp"
+    put(next, std.bytes.of_str(config.write(c)), 0o600)?
+    rename(next, file)?
+}
+
+/// Makes a folder that only its owner can look in, with those above it that are missing.
+pub fn make_private(dir: str) needs { std.sys.Fs } fails { Failed } {
+    if dir == "" || is_folder(dir) { return }
+    let above = dirname(dir)
+    if above != dir && above != "." { make_private(above)? }
+    std.sys.Fs.create_dir_mode(dir, 0o700) catch {
+        // Another t3tui can have made it since.
+        e => if !is_folder(dir) { fail failed(e) }
+    }
+}
+
+/// The text of a file, whatever bytes are in it.
+pub fn text_of(path: str) -> str needs { std.sys.Fs } fails { Failed } {
+    std.text.from_utf8_lossy(bytes_of(path)?)
+}
+
+pub fn bytes_of(path: str) -> Vec<u8> needs { std.sys.Fs } fails { Failed } {
+    std.sys.Fs.read(path) catch { e => fail failed(e) }
+}
+
+/// Writes a whole file, which gets this mode even where one with another mode is there already.
+pub fn put(path: str, bytes: [u8], mode: u32) needs { std.sys.Fs } fails { Failed } {
+    try {
+        let fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(path), .Truncate, mode)?
+        defer std.sys.Fs.close_quiet(move fd)
+        if os() != .Windows { std.sys.set_file_mode(fd, mode)? }
+        std.sys.Fs.write_all(fd, bytes)?
+    } catch {
+        e => fail failed(e)
+    }
+}
+
+pub fn make_folder(path: str) needs { std.sys.Fs } fails { Failed } {
+    std.sys.Fs.make_dir_all(path) catch { e => fail failed(e) }
+}
+
+pub fn rename(from: str, to: str) needs { std.sys.Fs } fails { Failed } {
+    std.sys.Fs.rename(from, to) catch { e => fail failed(e) }
+}
+
+/// Takes away a file, or a folder with all that is in it. Nothing there is as good.
+pub fn remove(path: str) needs { std.sys.Fs } fails { Failed } {
+    std.sys.Fs.remove_tree(path) catch { e => fail failed(e) }
+}
+
+/// Takes away a file or a link, and never a folder. Nothing there is as good.
+pub fn remove_file(path: str) needs { std.sys.Fs } fails { Failed } {
+    let found = std.sys.Fs.stat(path) catch { _ => return }
+    if found.kind is .Dir { fail Failed { why: "$path is a folder" } }
+    std.sys.Fs.remove(path) catch { e => if e.kind != .NotFound { fail failed(e) } }
+}
+
+/// Takes away a folder with nothing in it.
+pub fn drop_empty(dir: str) needs { std.sys.Fs } fails { Failed } {
+    if is_folder(dir) && names_in(dir).is_empty() { std.sys.Fs.remove(dir) catch { e => fail failed(e) } }
+}
+
+/// Writes other text into a file, which stays the same file, with its mode and where links lead to it.
+pub fn rewrite(path: str, text: str) needs { std.sys.Fs } fails { Failed } {
+    try {
+        let fd = std.sys.Fs.open(path, .Truncate)?
+        defer std.sys.Fs.close_quiet(move fd)
+        std.sys.Fs.write_all(fd, std.bytes.of_str(text))?
+    } catch {
+        e => fail failed(e)
+    }
+}
+
+/// The names in a folder, or none where there is no such folder.
+pub fn names_in(dir: str) -> Vec<str> needs { std.sys.Fs } {
+    let out: Vec<str> = []
+    let found = std.sys.Fs.list(dir) catch { _ => return out }
+    for each in found { out.push(each.name.clone()) }
+    out
+}
+
+/// A new folder with a name of its own among the temporary ones, that only this person can look in.
+pub fn temp_folder(prefix: str) -> str needs { std.sys.Env, std.sys.Fs, std.sys.Random } fails { Failed } {
+    let end = std.sys.Random.bytes(8) catch { std.os.Errno { code } => fail Failed { why: (std.os.Errno { code }).message() } }
+    let path = join([std.sys.temp_dir(), "$prefix${std.enc.hex_str(end)}"])
+    std.sys.Fs.create_dir_mode(path, 0o700) catch { e => fail failed(e) }
+    path
+}
+
+/// Where this program is.
+pub fn program() -> str needs { std.sys.Process } { std.sys.Process.self_path() ?? "" }
+
+/// Whether `program` is t3tui as the installer puts it there, and not what runs its source or its tests.
+pub fn is_installed(program: str) -> bool {
+    let name = basename(program).lower()
+    name == "t3tui" || name == "t3tui.exe"
+}
+
+// Other programs.
+
+/// How a program ended, and what it wrote.
+pub struct Ran {
+    /// Whether there is such a program.
+    pub found: bool = false
+    pub ok: bool = false
+    pub out: Vec<u8> = []
+    /// The first line of what it complained of.
+    pub said: str = ""
+}
+
+/// What another program is run with.
+pub struct Run {
+    pub program: str
+    pub args: Vec<str> = []
+    /// Variables it gets besides those of this program.
+    pub env: Vec<(str, str)> = []
+    pub cwd: str = ""
+    /// How many milliseconds it may take, or 0 for as long as it likes.
+    pub patience: i64 = 0
+}
+
+/// The most that a program is listened to: some files of the largest size, as base64.
+const MOST: u64 = 1_073_741_824
+
+/// Runs a program to its end, without a terminal.
+pub fn run(what: Run) -> Ran needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let .Some(program) = find(what.program) else { return Ran {} }
+    let c = command(what, program)
+    c.timeout_ns = what.patience.to_u64() * 1_000_000
+    let done = std.sys.run_bytes(c, MOST) catch {
+        std.sys.IoError { kind, .. } => return Ran { found: kind != .NotFound && kind != .Denied }
+    }
+    let said = std.text.from_utf8_lossy(done.stderr)
+    let first = said.find("\n") ?? said.len()
+    Ran {
+        found: done.spawn.is_none()
+        ok: done.status == .Code(0) && !done.timed_out && !done.truncated
+        out: move done.stdout
+        said: said[0..first].trim()
+    }
+}
+
+/// Where a program is, by its name or its path.
+pub fn find(program: str) -> Option<str> needs { std.sys.Env, std.sys.Fs } { std.sys.which(program, .BinaryOnly) }
+
+/// What starts a program with the environment as this one sees it.
+pub fn command(what: Run, program: str) -> std.sys.Command needs { std.sys.Env } {
+    let c = std.sys.command(program)
+    for each in what.args { c.args.push(each.clone()) }
+    c.cwd = what.cwd.clone()
+    let all: Vec<str> = []
+    for each in std.sys.Env.vars_bytes() {
+        let name = each.key.to_str() ?? ""
+        let value = each.value.to_str() catch { _ => continue }
+        if name == "" || given(what.env, name) { continue }
+        all.push("$name=$value")
+    }
+    for each in what.env { all.push("${each.0}=${each.1}") }
+    c.env = .Some(all)
+    c
+}
+
+priv fn given(env: Vec<(str, str)>, name: str) -> bool {
+    for each in env {
+        if each.0 == name || os() == .Windows && each.0.lower() == name.lower() { return true }
+    }
+    false
+}
+
+/// Starts a program that goes on by itself, also when this one ends. False when it does not start.
+pub fn launch(what: Run) -> bool needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let .Some(program) = find(what.program) else { return false }
+    let child = std.sys.spawn_io(command(what, program), alone()) catch { _ => return false }
+    leave(move child)
+    true
+}
+
+/// How a program is started that outlives this one. Windows gives one that is detached no console at
+/// all, and what it starts would each open a window for one. This way it has one that is not seen.
+pub fn alone() -> std.sys.SpawnOptions {
+    if os() == .Windows {
+        return std.sys.SpawnOptions { stdin: .Null, stdout: .Null, stderr: .Null, own_group: false, reset_sigpipe: true }
+    }
+    std.sys.SpawnOptions { stdin: .Null, stdout: .Null, stderr: .Null, own_group: true, reset_sigpipe: true, detached: true }
+}
+
+/// Lets go of a program that goes on by itself.
+pub fn leave(move child: std.sys.IoChild) needs { std.sys.Process } {
+    match move std.sys.IoChild.detach(move child) {
+        .Ok(_) => {}
+        .Err(e) => {
+            let std.sys.IoDetachError { child: kept, error: _ } = move e
+            std.sys.IoChild.abort(move kept)
+        }
+    }
+}
+
+/// A PowerShell script as its `-EncodedCommand` takes it.
+pub fn encoded(script: str) -> str {
+    let bytes: Vec<u8> = []
+    for each in std.utf16.utf8_to_utf16(script) {
+        bytes.push((each & 255).to_u8())
+        bytes.push((each >> 8).to_u8())
+    }
+    std.enc.base64_str(bytes, .Standard)
+}

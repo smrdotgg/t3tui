@@ -1,0 +1,223 @@
+/// Draws the app. Drawing changes nothing but what the next key or click has to know: which places
+/// can be pressed, where the fields are, and how far each list was scrolled.
+namespace view
+
+const WIDE: i64 = 100
+const WIDEST: i64 = 116
+/// The least a thread is squeezed to by the panel over it.
+const NARROW: i64 = 40
+/// What a dragged sidebar leaves of the window.
+const MAIN: i64 = 60
+/// What the thread keeps when the panel sits beside it.
+const THREAD: i64 = 64
+
+/// A part of one row.
+priv fn strip(x: i64, y: i64, columns: i64) -> cells.Rect { cells.Rect { x, y, columns, rows: 1 } }
+
+/// Half of a number, rounded down also below zero.
+priv fn half(value: i64) -> i64 { std.i64.div_floor(value, 2) }
+
+/// What a button says where the mouse rests on it.
+priv fn says(tip: str, keys: str) -> draw.On { draw.On { tip: tip.clone(), keys: keys.clone() } }
+
+/// Notes where a field is, for the mouse.
+priv fn note_field(mut a: app.App, what: str, rect: cells.Rect) { a.fields.push(app.FieldArea { what: what.clone(), rect }) }
+
+pub fn draw(mut a: app.App, mut f: frame.Frame) {
+    let l = look.of(mut f)
+    let rect = f.rect
+    a.columns = rect.columns
+    a.rows = rect.rows
+    a.hits = []
+    a.fields = []
+    a.transcript_shown = false
+    if a.toast.on && a.toast.until < a.now { a.toast = app.Toast {} }
+    if a.connect.on { draw_connect(mut a, mut f, l, rect) } else { draw_main(mut a, mut f, l, rect) }
+    if a.picker.on || a.browser.on || a.menu.on {
+        // What is under this one is out of reach: its places, and its field with the cursor.
+        a.hits = []
+        a.fields = []
+        f.cursor = .None
+        draw_picker(mut a, mut f, l, rect)
+        browse_view.draw_browser(mut a, mut f, l, rect)
+        draw_menu(mut a, mut f, l, rect)
+    }
+    draw_no_mouse(a, mut f)
+    draw_over(mut a, mut f)
+    if a.tip.on && a.over == a.tip.over { draw.tip(mut f, l, a.hits, frame.Point { x: a.tip.x, y: a.tip.y }) }
+    a.spins = f.animating
+    a.update_title()
+}
+
+/// Lights up what the mouse is over, so it shows that it can be pressed.
+priv fn draw_over(mut a: app.App, mut f: frame.Frame) {
+    a.over = if a.focused { a.over_at(f.pointer.x, f.pointer.y) } else { "" }
+    let shape = draw.shape_of(a.over, a.resizing != "", a.carried.on)
+    a.point(shape)
+    draw.light(mut f, a.hits, a.over)
+}
+
+/// Says that the mouse does not get here, and where it would. In colors that nobody misses: it
+/// looks broken otherwise.
+priv fn draw_no_mouse(a: app.App, mut f: frame.Frame) {
+    if !a.warns() { return }
+    let end = if a.has_window { ", and in T3TUI's window." } else { "." }
+    let lines: Vec<(str, str)> = if a.no_mouse is .Tmux {
+        [
+            ("", "tmux keeps clicks, the wheel and drags to itself."),
+            ("", "To let them through, run:"),
+            ("tmux set -g mouse on", ""),
+            ("", "The same line in ~/.tmux.conf, without the first"),
+            ("", "word, keeps it on."),
+        ]
+    } else {
+        [
+            ("", "This terminal keeps clicks, the wheel and drags to"),
+            ("", "itself. They work in Windows Terminal, which is free"),
+            ("", "in the Microsoft Store$end"),
+        ]
+    }
+    lines.push(("", ""))
+    if (a.no_mouse is .Terminal) && a.has_window { lines.push(("alt+m", "Open T3TUI in its own window")) }
+    lines.push(("f1", "Every action has a key"))
+    lines.push(("esc", "Hide this"))
+    let plain = f.styles.id(ink.Style { fg: 0, bg: 11 })
+    let bold = f.styles.id(ink.Style { fg: 0, bg: 11, traits: ink.BOLD })
+    let width: i64 = std.num.min(56, f.rect.columns)
+    let height: i64 = lines.len().to_i64() + 4
+    let keys: i64 = 0
+    for each in lines {
+        if each.1 != "" { keys = std.num.max(keys, glyph.width(each.0)) }
+    }
+    let area = cells.Rect {
+        x: std.num.max(0, f.rect.columns - width - 1)
+        y: std.num.max(0, f.rect.rows - height - 6)
+        columns: width
+        rows: height
+    }
+    f.cells.fill(area, plain)
+    let _ = f.cells.outline(area, plain)
+    let _ = f.text(area.x + 2, area.y + 1, transcript.cut("The mouse does not work in this terminal", width - 4), bold)
+    let y: i64 = area.y + 3
+    for each in lines {
+        let _ = f.text(area.x + 2, y, each.0, bold)
+        let from: i64 = area.x + 2 + (if each.0 == "" { 0 } else { keys + 2 })
+        let _ = f.text(from, y, transcript.cut(each.1, area.x + width - 2 - from), plain)
+        y += 1
+    }
+}
+
+// Connecting
+
+/// Writes text over as many rows as it takes, and gives the row after it.
+priv fn say(mut f: frame.Frame, x: i64, y: i64, width: i64, value: str, style: i64) -> i64 {
+    let at: i64 = y
+    for line in glyph.wrap(value, width) {
+        let _ = f.text(x, at, line, style)
+        at += 1
+    }
+    at
+}
+
+priv fn draw_connect(mut a: app.App, mut f: frame.Frame, l: look.Look, rect: cells.Rect) {
+    let width: i64 = std.num.min(72, rect.columns - 4)
+    let x: i64 = std.num.max(2, half(rect.columns - width))
+    let y: i64 = std.num.max(1, half(rect.rows) - 6)
+    let tunnel = a.connect.link != ""
+    if tunnel {
+        y = say(mut f, x, y, width, "Where is that server?", l.accent_bold)
+        y = say(mut f, x, y + 1, width, "The link names an address only the server's own machine can reach. Enter the SSH host you use for that machine.", l.plain)
+    } else {
+        y = say(mut f, x, y, width, "Connect to a T3 Code server", l.accent_bold)
+        y = say(mut f, x, y + 1, width, "Enter an SSH host such as you@server, and t3tui pairs through it.", l.plain)
+        y = say(mut f, x, y + 1, width, "Or run `t3 pair` on the server and paste the link it prints.", l.plain)
+    }
+    y += 1
+    let box = f.cells.outline(cells.Rect { x, y, columns: width, rows: 3 }, if a.connect.busy { l.dim } else { l.accent })
+    let area = strip(box.x + 1, box.y, box.columns - 2)
+    let _ = a.connect.text.draw(mut f, area, if tunnel { "you@server" } else { "you@server or http://…/pair#token=…" }, l.plain, l.dim, true)
+    note_field(mut a, "connect", area)
+    y += 3
+    if a.connect.busy {
+        let mark = look.spinner(mut f)
+        let _ = f.text(x, y, "$mark Connecting", l.dim)
+    } else if a.connect.error != "" {
+        let _ = say(mut f, x, y, width, a.connect.error, l.bad)
+    } else {
+        let back = if tunnel || a.session.on { "   esc back" } else { "" }
+        let _ = f.text(x, y, "enter connect$back", l.dim)
+    }
+}
+
+// The main screen
+
+priv fn sidebar_off(mut a: app.App, move _with: act.Args) { a.focus_sidebar(false) }
+
+priv fn aside_off(mut a: app.App, move _with: act.Args) { a.aside.focus = false }
+
+priv fn draw_main(mut a: app.App, mut f: frame.Frame, l: look.Look, rect: cells.Rect) {
+    if a.usage.open {
+        usage_view.draw_usage(mut a, mut f, l, rect)
+        return
+    }
+    a.wide = rect.columns >= WIDE
+    let beside = a.wide && a.config.sidebar
+    let over = !a.wide && a.sidebar_focus
+    a.sidebar_shown = beside || over
+    if !a.sidebar_shown { a.renaming = app.Renaming {} }
+    a.sidebar_most = rect.columns - MAIN
+    let wanted: i64 = std.num.max(app.NARROWEST, a.config.sidebar_columns)
+    let side: i64 = if beside { std.num.min(wanted, a.sidebar_most) } else { 0 }
+    a.aside.fits = rect.columns - side >= THREAD + config.ASIDE
+    a.aside.beside = a.aside.fits && a.config.aside
+    a.aside.shown = a.aside.beside || a.aside.focus
+    // As wide as it was dragged, as long as that leaves the thread its room.
+    a.aside.most = if a.aside.fits { rect.columns - side - THREAD } else { std.num.max(config.ASIDE, rect.columns - side - NARROW) }
+    let panel: i64 = std.num.min(std.num.min(std.num.max(app.LEAST_ASIDE, a.config.aside_columns), a.aside.most), rect.columns)
+    // Over a thread it still pushes the text aside where there is room. A terminal keeps its size.
+    let pushes = a.aside.shown && !a.terminal.on && rect.columns - side - panel >= NARROW
+    let edge: i64 = if a.aside.beside || pushes { panel } else { 0 }
+    let main = cells.Rect { x: side, y: 0, columns: rect.columns - side - edge, rows: rect.rows }
+    aside.follow(mut a)
+    if a.viewer.on {
+        draw_viewer(mut a, mut f, l, main)
+    } else if a.help {
+        draw_help(mut a, mut f, l, main)
+    } else if a.terminal.on {
+        aside_view.draw_terminal(mut a, mut f, l, main)
+    } else {
+        draw_thread(mut a, mut f, l, main)
+    }
+    if a.sidebar_shown {
+        let columns: i64 = if beside { side } else { std.num.min(wanted + 4, rect.columns - 4) }
+        a.sidebar_columns = columns
+        if over {
+            f.cells.fill(cells.Rect { x: 0, y: 0, columns, rows: rect.rows }, l.plain)
+            draw.cover(mut a.hits, cells.Rect { x: 0, y: 0, columns: rect.columns, rows: rect.rows }, act.of(sidebar_off))
+            f.cursor = .None
+        }
+        draw_divider(mut f, columns - 1, rect.rows, if a.resizing == "divider" { l.accent } else { l.faint })
+        draw_sidebar(mut a, mut f, l, cells.Rect { x: 0, y: 0, columns: columns - 1, rows: rect.rows })
+        if beside {
+            draw.hit(mut a.hits, cells.Rect { x: columns - 1, y: 0, columns: 1, rows: rect.rows }, act.none(), "divider", draw.On {})
+        }
+    }
+    if a.aside.shown {
+        let x: i64 = rect.columns - panel
+        let area = cells.Rect { x, y: 0, columns: panel, rows: rect.rows }
+        a.aside.x = x
+        if !a.aside.beside {
+            f.cells.fill(area, l.plain)
+            draw.cover(mut a.hits, cells.Rect { x: 0, y: 0, columns: x, rows: rect.rows }, act.of(aside_off))
+        }
+        draw.cover(mut a.hits, area, act.none())
+        if a.aside.focus { f.cursor = .None }
+        draw_divider(mut f, x, rect.rows, if a.resizing == "aside-divider" { l.accent } else { l.faint })
+        aside_view.draw_aside(mut a, mut f, l, cells.Rect { x: x + 1, y: 0, columns: panel - 1, rows: rect.rows })
+        draw.hit(mut a.hits, cells.Rect { x, y: 0, columns: 1, rows: rect.rows }, act.none(), "aside-divider", draw.On {})
+    }
+}
+
+priv fn draw_divider(mut f: frame.Frame, x: i64, rows: i64, style: i64) {
+    for y in 0..rows { let _ = f.text(x, y, "│", style) }
+}

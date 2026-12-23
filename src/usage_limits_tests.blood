@@ -1,0 +1,63 @@
+namespace usage_limits_tests
+
+priv fn limit(kind: str, minutes: i64) -> store.Limit { store.Limit { kind: kind.clone(), label: "", used: 40.0, resets_at: 0, minutes } }
+
+priv fn provider(name: str, account: str, limits_at: i64) -> store.Provider {
+    store.Provider {
+        id: name.clone()
+        name: name.clone()
+        enabled: true
+        usable: true
+        problem: ""
+        models: []
+        commands: []
+        modes: []
+        has_plan: false
+        limits: [limit("session", 300), limit("weekly", 10_080), limit("weekly", 10_080)]
+        limits_at
+        limits_note: ""
+        resets: 0
+        account: account.clone()
+        plan: ""
+        driver: ""
+    }
+}
+
+test "agents signed in to one account share its limits" {
+    let all: Vec<store.Provider> = [provider("Claude", "a", 1), provider("Claude 2", "a", 2), provider("Codex", "b", 1), provider("Pi", "", 1), provider("Muse", "", 1)]
+    let off = provider("Off", "c", 1)
+    off.usable = false
+    all.push(off)
+    let empty = provider("Empty", "d", 1)
+    empty.limits = []
+    all.push(empty)
+    let note = provider("Note", "e", 1)
+    note.limits = []
+    note.limits_note = "Not known."
+    all.push(note)
+    // The one that was read last tells them.
+    assert usage_limits.limit_accounts(all) == [
+        usage_limits.Account { names: "Claude, Claude 2", at: 1 }
+        usage_limits.Account { names: "Codex", at: 2 }
+        usage_limits.Account { names: "Pi", at: 3 }
+        usage_limits.Account { names: "Muse", at: 4 }
+        usage_limits.Account { names: "Note", at: 7 }
+    ]
+}
+
+test "the short limit and the week's matter at a glance, or else the first" {
+    let all = provider("Claude", "", 0)
+    assert usage_limits.glanced(all) == [0, 1]
+    all.limits = [limit("monthly", 0), limit("other", 0)]
+    assert usage_limits.glanced(all) == [0]
+    all.limits = []
+    assert usage_limits.glanced(all).is_empty()
+}
+
+test "names a limit in a few letters" {
+    assert usage_limits.short_limit(limit("session", 300)) == "5h"
+    assert usage_limits.short_limit(limit("session", 90)) == "session"
+    assert usage_limits.short_limit(limit("weekly", 0)) == "week"
+    assert usage_limits.short_limit(limit("monthly", 0)) == "month"
+    assert usage_limits.short_limit(limit("other", 0)) == ""
+}

@@ -1,0 +1,32 @@
+namespace api_tests
+
+test "says what a server that said no said" {
+    assert api.refusal(js.parse("{\"message\":\"No.\"}"), 404) == api.Problem { text: "No. (HTTP 404)", status: 404 }
+    assert api.refusal(js.parse("{\"reason\":\"gone\",\"code\":\"x\"}"), 401) == api.Problem { text: "gone (HTTP 401)", auth: true, status: 401 }
+    assert api.refusal(js.parse("{\"code\":\"x\"}"), 403).text == "x (HTTP 403)"
+    assert api.refusal(.Null, 500) == api.Problem { text: "HTTP 500", status: 500 }
+}
+
+test "reads what a server says about itself" {
+    let d = api.descriptor(js.parse("{\"environmentId\":\"e\",\"label\":\"Box\",\"serverVersion\":\"1.2\",\"orchestrationProtocolVersion\":2}"), "http://box")?
+    assert d == api.Descriptor { id: "e", label: "Box", version: "1.2", protocol: 2 }
+    let old = api.descriptor(js.parse("{\"environmentId\":\"e\"}"), "http://box")?
+    assert old == api.Descriptor { id: "e", label: "http://box", version: "", protocol: 1 }
+    assert (try api.descriptor(.Null, "http://box")) == .Err(api.problem("That address answered, but it is not a T3 Code server."))
+}
+
+test "says which of the two is too old" {
+    assert api.protocol_problem(api.Descriptor { label: "Box", version: "9", protocol: 3 }) == "Box runs T3 Code 9, which is newer than this t3tui supports. Run: t3tui update"
+    assert api.protocol_problem(api.Descriptor { label: "Box", version: "0", protocol: 1 }) == "Box runs T3 Code 0, which is older than this t3tui supports. Update T3 Code on it."
+}
+
+test "writes text into addresses as JavaScript does" {
+    assert api.encoded("a b/ü+&=?") == "a%20b%2F%C3%BC%2B%26%3D%3F"
+    assert api.encoded("-_.!~*'()aZ09") == "-_.!~*'()aZ09"
+    let url = api.ticket_url("https://box:1", "t/1")
+    assert url.starts_with("wss://box:1/ws?orchestrationProtocol=2&clientSurface=cli&clientOs=") && url.ends_with("&wsTicket=t%2F1")
+    assert api.ticket_url("http://box", "x").starts_with("ws://box/ws?")
+    let form = api.pair_form("A B", "my box")
+    assert form.starts_with("grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Atoken-exchange&subject_token=A%20B&")
+    assert form.contains("&client_label=t3tui%20on%20my%20box&client_device_type=desktop&client_os=")
+}

@@ -1,0 +1,200 @@
+namespace update_tests
+
+test "the newest version is told from an older one" {
+    assert update.version_in("https://github.com/smrdotgg/t3tui/releases/tag/v0.7.10") == "0.7.10"
+    assert update.version_in("https://github.com/smrdotgg/t3tui/releases/tag/v0.7.10-rc") == ""
+    assert update.version_in("https://github.com/smrdotgg/t3tui/releases") == ""
+    assert update.is_newer("0.7.10", "0.7.9")
+    assert !update.is_newer("0.7.9", "0.7.9")
+    assert !update.is_newer("0.7.9", "0.8.0")
+    assert update.first_version("t3tui 1.2, or 0.7.21\n") == "0.7.21"
+    assert update.first_version("none") == ""
+}
+
+/// Sends whoever asks for the newest release on to that one's page.
+priv fn release(version: str) needs { http.ClientStubCtrl } fails { http.InvalidHeader } {
+    http.ClientStubCtrl.clear_routes()
+    let to = http.ClientHeaders.new()
+    to.set("Location", "https://x.test/releases/tag/v$version")?
+    http.ClientStubCtrl.add_route(http.StubRoute.ok(.Get, .Exact { path: "/latest" }, 302, move to, []))
+    http.ClientStubCtrl.on_get("/releases/tag/v$version", 200, "its page")
+}
+
+test "it updates to a newer version only, and leaves a GitHub that does not answer to the installer" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty()), std.sys.Env.Test } {
+        std.sys.Env.Test.set("T3TUI_BASE_URL", "https://x.test")
+        release(version.VERSION)?
+        assert !update.has_update()
+        release("99.0.0")?
+        assert update.newest() == "99.0.0"
+        assert update.has_update()
+        http.ClientStubCtrl.clear_routes()
+        http.ClientStubCtrl.on_get("/latest", 200, "no release")
+        assert update.has_update()
+        http.ClientStubCtrl.clear_routes()
+        assert update.newest() == "" && update.has_update()
+    }
+}
+
+test "the installer is fetched, and says why when it is not" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty()), std.sys.Env.Test } {
+        http.ClientStubCtrl.on_get("/download/install.sh", 200, "#!/bin/sh")
+        http.ClientStubCtrl.on_get("/download/other", 404, "")
+        assert update.installer("install.sh", "https://x.test/download")? == "#!/bin/sh"
+        let why = ""
+        let _ = update.installer("other", "https://x.test/download") catch {
+            e => {
+                why = e.why.clone()
+                ""
+            }
+        }
+        assert why == "GitHub answered 404"
+        assert update.files() == "https://github.com/smrdotgg/t3tui/releases/latest/download"
+        std.sys.Env.Test.set("T3TUI_BASE_URL", "http://127.0.0.1:1")
+        assert update.files() == "http://127.0.0.1:1"
+        assert update.network(update.tried()).allow_http && !update.network("").allow_http
+    }
+}
+
+/// Puts a program in the place of another at once, as the installer does.
+priv fn put_program(program: str, script: str) needs { std.sys.Fs } fails { disk.Failed } {
+    disk.put("$program.new", std.bytes.of_str("#!/bin/sh\n$script\n"), 0o755)?
+    disk.rename("$program.new", program)?
+}
+
+test "it notices a newer release, and that another terminal has installed it already" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty()), std.sys.SystemFs, std.sys.SystemProcess, std.sys.Random.Live, std.sys.Env.Test } {
+        let t = std.r#test.TempDir.new_in("/tmp", "t3tui-copy-")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        std.sys.Env.Test.set("T3TUI_BASE_URL", "https://x.test")
+        std.sys.Env.Test.set("PATH", "/usr/bin:/bin")
+        let program = "${t.path()}/t3tui"
+        put_program(program, "echo ${version.VERSION}")?
+        let u = update.Updates.new(program)
+        release(version.VERSION)?
+        u.ask(false)
+        assert !u.look()
+        assert u.left(false) == .Nothing
+        release("98.0.0")?
+        u.ask(false)
+        assert u.left(false) == .Update
+        // Nothing for a person to do where it installs by itself.
+        assert u.left(true) == .Nothing
+        // Half copied, and then whole.
+        put_program(program, "exit 1")?
+        assert !u.look()
+        assert u.left(false) == .Update
+        put_program(program, "echo 98.0.0")?
+        assert u.look()
+        assert u.left(false) == .Restart && u.installed == "98.0.0"
+        // One that came out since is worth getting before a restart.
+        release("99.0.0")?
+        u.ask(false)
+        assert u.left(false) == .Update
+        // GitHub does not answer, or the program is gone: nothing changes.
+        http.ClientStubCtrl.clear_routes()
+        u.ask(false)
+        disk.remove_file(program)?
+        assert !u.look()
+        assert u.left(false) == .Update
+        let told = update.Updates.read(u.json())
+        assert told.released == "99.0.0" && told.installed == "98.0.0" && told.left(false) == .Update
+        assert update.Updates.read(js.empty()).left(false) == .Nothing
+    }
+}
+
+test "it installs a newer release by itself, and gives up on one that fails" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty()), std.sys.SystemFs, std.sys.SystemProcess, std.sys.Random.Live, std.sys.Env.Test } {
+        let t = std.r#test.TempDir.new_in("/tmp", "t3tui-it's ")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        std.sys.Env.Test.set("T3TUI_BASE_URL", "https://x.test")
+        std.sys.Env.Test.set("PATH", "/usr/bin:/bin")
+        let folder = t.path()
+        let program = "$folder/t3tui"
+        put_program(program, "echo ${version.VERSION}")?
+        let u = update.Updates.new(program)
+        release("98.0.0")?
+        http.ClientStubCtrl.on_get("/install.sh", 200, "#!/bin/sh\necho x >>\"$$T3TUI_INSTALL/tries\"\nexit 1\n")
+        for _ in 0..5 { u.ask(true) }
+        assert disk.text_of("$folder/tries")? == "x\nx\nx\n"
+        assert u.left(true) == .Update && u.times == 3
+        // The next one is tried again.
+        release("99.0.0")?
+        http.ClientStubCtrl.on_get("/install.sh", 200, r##"#!/bin/sh
+[ "$T3TUI_AUTO" = 1 ] || exit 1
+printf '#!/bin/sh\necho 99.0.0\n' >"$T3TUI_INSTALL/new"
+chmod 755 "$T3TUI_INSTALL/new"
+mv "$T3TUI_INSTALL/new" "$T3TUI_INSTALL/t3tui"
+"##)
+        u.ask(true)
+        assert u.installed == "99.0.0" && u.failed == "" && u.left(true) == .Restart
+        // A page that is no script is never run.
+        release("99.0.1")?
+        http.ClientStubCtrl.on_get("/install.sh", 200, "<html>")
+        u.ask(true)
+        assert u.failed == "99.0.1" && u.left(true) == .Update
+        // One that was uninstalled stays so.
+        disk.remove_file(program)?
+        u.times = 0
+        u.failed = ""
+        u.ask(true)
+        assert !disk.exists(program) && u.times == 0
+    }
+}
+
+test "something moves while it waits, and nothing once it has what it waits for" {
+    provide { std.tasks.PoolTasks, std.sys.Stdio.Capture, std.sys.Env.Test } {
+        let done = std.sync.WaitFlag.new()
+        defer std.sync.WaitFlag.close(move done)
+        scope {
+            let mark = fork { update.turn("Looking", done) }
+            let _ = done.wait_timeout(300_000_000)
+            done.notify_all()
+            std.tasks.Task.join_ok(move mark)
+        }
+        let out = std.sys.Stdio.Capture.stdout_text()?
+        let parts: Vec<str> = out.split("\r")
+        assert parts.len() >= 5
+        assert parts[1].contains("\x1b[35m⠋\x1b[0m Looking")
+        // The last of it wipes the line.
+        assert parts[parts.len() - 2].trim() == "" && parts[parts.len() - 1] == ""
+    }
+}
+
+test "an installer that a person asked for has its status passed on" {
+    provide { std.sys.SystemFs, std.sys.SystemProcess, std.sys.Random.Live, std.sys.Env.Test } {
+        std.sys.Env.Test.set("PATH", "/usr/bin:/bin")
+        assert update.install_now("/nowhere/bin/t3tui", "#!/bin/sh\n[ \"$$T3TUI_INSTALL\" = /nowhere/bin ] && exit 7\n")? == 7
+    }
+}
+
+priv fn ask_once(program: str) needs { http.Client, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Random } {
+    let u = update.Updates.new(program)
+    u.ask(true)
+}
+
+test "an installer goes on when nobody waits for it any more" {
+    provide { std.tasks.PoolTasks, http.Client.Stub(http.ClientStubConfig.empty()), std.sys.SystemFs, std.sys.SystemProcess, std.sys.Random.Live, std.sys.Env.Test } {
+        let t = std.r#test.TempDir.new_in("/tmp", "t3tui-left-")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        std.sys.Env.Test.set("T3TUI_BASE_URL", "https://x.test")
+        std.sys.Env.Test.set("PATH", "/usr/bin:/bin")
+        let folder = t.path()
+        let program = "$folder/t3tui"
+        put_program(program, "echo ${version.VERSION}")?
+        release("98.0.0")?
+        http.ClientStubCtrl.on_get("/install.sh", 200, "#!/bin/sh\necho x >\"$$T3TUI_INSTALL/began\"\nsleep 2\necho x >\"$$T3TUI_INSTALL/ended\"\n")
+        let late = false
+        try {
+            with_timeout(std.time.seconds(1)) { ask_once(program) }
+        } catch {
+            std.tasks.Timeout { .. } => late = true
+        }
+        assert late && disk.exists("$folder/began") && !disk.exists("$folder/ended")
+        for _ in 0..100 {
+            if disk.exists("$folder/ended") { break }
+            std.tasks.sleep(std.time.millis(100)) catch { _ => {} }
+        }
+        assert disk.exists("$folder/ended")
+    }
+}

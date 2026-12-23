@@ -1,0 +1,42 @@
+namespace snooze_tests
+
+/// Berlin in winter.
+const HERE: zone.Local = zone.Local { minutes: 60 }
+
+/// The time when the clock there says this.
+priv fn at(clock: str) -> i64 { when.parse("${clock}:00Z") - 3_600_000 }
+
+priv fn said(list: Vec<snooze.Snooze>) -> str {
+    let out: Vec<str> = []
+    for each in list { out.push("${each.label} ${each.detail}") }
+    std.text.join(out, "|")
+}
+
+test "the times to put a thread off to go by the clock and by T3 Code's settings" {
+    let wednesday = at("2026-12-23T14:30")
+    assert said(snooze.snoozes(js.empty(), wednesday, HERE)) == "In 1 hour 15:30|In 3 hours 17:30|Today 18:00|Tomorrow 09:00|Monday 09:00|Until I wake it "
+    let evening = said(snooze.snoozes(.Null, at("2026-12-23T23:00"), HERE))
+    assert evening.starts_with("In 1 hour Thu 00:00|In 3 hours Thu 02:00|Tomorrow 09:00|")
+    let settings = js.parse("{\"snoozePresets\":[{\"kind\":\"after\",\"minutes\":2880},{\"kind\":\"at\",\"day\":\"wednesday\",\"time\":\"08:15\"},{\"kind\":\"later\"},{\"kind\":\"at\",\"day\":\"someday\",\"time\":\"08:15\"},{\"kind\":\"at\",\"day\":\"friday\",\"time\":\"x\"},{\"kind\":\"after\",\"minutes\":45}]}")
+    let own = snooze.snoozes(settings, wednesday, HERE)
+    assert said(own) == "In 45 minutes 15:15|In 2 days Fri 14:30|Wednesday 08:15|Until I wake it "
+    assert own[2].until == at("2026-12-30T08:15")
+    let waits: Vec<str> = []
+    let times: Vec<i64> = [90_000, 3_600_000, 90_000_000, snooze.NEVER]
+    for each in times { waits.push(snooze.wakes_in(each, 0)) }
+    assert std.text.join(waits, " ") == "2m 1h 2d ∞"
+}
+
+test "two that are the same minute are one" {
+    let settings = js.parse("{\"snoozePresets\":[{\"kind\":\"after\",\"minutes\":60},{\"kind\":\"at\",\"day\":\"today\",\"time\":\"15:30\"}]}")
+    assert snooze.snoozes(settings, at("2026-12-23T14:30"), HERE).len() == 2
+}
+
+test "a thread that is put off for good is still so when the server says it" {
+    assert snooze.iso(snooze.NEVER) == "9999-12-31T23:59:59.000Z"
+    assert snooze.parse(snooze.iso(snooze.NEVER)) == snooze.NEVER
+    let soon = at("2026-12-23T14:30")
+    assert snooze.parse(snooze.iso(soon)) == soon
+    assert snooze.parse("") == 0
+    assert snooze.parse("not a time at all") == 0
+}

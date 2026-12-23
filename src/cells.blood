@@ -1,0 +1,180 @@
+/// The screen as the app draws it: a character, a style and a width for each cell.
+namespace cells
+
+@derive(Copy, Eq, Show)
+pub struct Rect {
+    pub x: i64
+    pub y: i64
+    pub columns: i64
+    pub rows: i64
+}
+
+/// A cell at or above this holds an index into `clusters` instead of a code point.
+const CLUSTER: u32 = 0x80000000
+
+pub struct Cells {
+    pub columns: i64
+    pub rows: i64
+    pub chars: Vec<u32>
+    pub styles: Vec<i64>
+    /// 0 for the right half of a wide character.
+    pub widths: Vec<u8>
+    pub clusters: Vec<str>
+}
+
+pub fn Cells.new(columns: i64, rows: i64) -> Cells {
+    let c = Cells { columns: std.num.max(0, columns), rows: std.num.max(0, rows), chars: [], styles: [], widths: [], clusters: [] }
+    let size = c.columns * c.rows
+    c.chars = Vec.filled(size.to_u64(), 0x20)
+    c.styles = Vec.filled(size.to_u64(), 0)
+    c.widths = Vec.filled(size.to_u64(), 1)
+    c
+}
+
+pub fn Cells.clear(mut c: Cells) {
+    for i in 0..c.chars.len() {
+        c.chars[i] = 0x20
+        c.styles[i] = 0
+        c.widths[i] = 1
+    }
+    c.clusters.clear()
+}
+
+/// What a control character is drawn as, so that it never reaches the terminal.
+priv fn picture(c: u32) -> u32 {
+    if c == 9 { 0x20 } else if c < 0x20 { 0x2400 + c } else if c == 0x7f { 0x2421 } else { 0xfffd }
+}
+
+priv fn blank(mut c: Cells, at: u64, style: i64) {
+    c.chars[at] = 0x20
+    c.widths[at] = 1
+    c.styles[at] = style
+}
+
+/// Clears what a write at `at` breaks: half of a wide character on either side.
+priv fn mend(mut c: Cells, at: u64, start: u64, end: u64) {
+    if c.widths[at] == 0 && at > start {
+        let style = c.styles[at - 1]
+        blank(mut c, at - 1, style)
+    }
+    if c.widths[at] == 2 && at + 1 < end {
+        let style = c.styles[at + 1]
+        blank(mut c, at + 1, style)
+    }
+}
+
+/// Writes one line of text from column `x`, clipped to `left` and `right` and the screen. Returns
+/// the column after the last cell written.
+pub fn Cells.write(mut c: Cells, x: i64, y: i64, s: str, style: i64, right: i64, left: i64) -> i64 {
+    let column: i64 = x
+    let edge: i64 = std.num.min(right, c.columns)
+    let origin: i64 = std.num.max(left, 0)
+    if y < 0 || y >= c.rows || column >= edge { return column }
+    let row_start: u64 = (y * c.columns).to_u64()
+    let row_end: u64 = row_start + c.columns.to_u64()
+    let at: u64 = 0
+    while at < s.len() && column < edge {
+        let start: u64 = at
+        let next = glyph.step(s, at)
+        at = next.end
+        if next.width == 0 || column < origin {
+            column += next.width
+            continue
+        }
+        let cell: u64 = row_start + column.to_u64()
+        if column + next.width > edge {
+            mend(mut c, cell, row_start, row_end)
+            blank(mut c, cell, style)
+            column = edge
+            continue
+        }
+        if c.widths[cell] != 1 { mend(mut c, cell, row_start, row_end) }
+        let (point, after): (u32, u64) = glyph.point_at(s, start)
+        if after == at {
+            c.chars[cell] = if glyph.is_control(point) { picture(point) } else { point }
+        } else {
+            c.chars[cell] = CLUSTER | c.clusters.len().to_u32()
+            c.clusters.push(s[start..at].clone())
+        }
+        c.widths[cell] = next.width.to_u8()
+        c.styles[cell] = style
+        if next.width == 2 {
+            if c.widths[cell + 1] != 1 { mend(mut c, cell + 1, row_start, row_end) }
+            c.chars[cell + 1] = 0
+            c.widths[cell + 1] = 0
+            c.styles[cell + 1] = style
+        }
+        column += next.width
+    }
+    column
+}
+
+/// Sets one cell to a character of one column. Outside the screen it does nothing.
+pub fn Cells.set(mut c: Cells, x: i64, y: i64, point: u32, style: i64) {
+    if x < 0 || y < 0 || x >= c.columns || y >= c.rows { return }
+    let start: u64 = (y * c.columns).to_u64()
+    let at: u64 = start + x.to_u64()
+    if c.widths[at] != 1 { mend(mut c, at, start, start + c.columns.to_u64()) }
+    c.chars[at] = if glyph.is_control(point) { picture(point) } else { point }
+    c.widths[at] = 1
+    c.styles[at] = style
+}
+
+/// Fills a rectangle with spaces, mending the wide characters it cuts in two.
+pub fn Cells.fill(mut c: Cells, r: Rect, style: i64) {
+    let left: i64 = std.num.max(0, r.x)
+    let top: i64 = std.num.max(0, r.y)
+    let right: i64 = std.num.min(c.columns, r.x + r.columns)
+    let bottom: i64 = std.num.min(c.rows, r.y + r.rows)
+    if left >= right { return }
+    for y in top..bottom {
+        let start: u64 = (y * c.columns).to_u64()
+        let end: u64 = start + c.columns.to_u64()
+        mend(mut c, start + left.to_u64(), start, end)
+        mend(mut c, start + right.to_u64() - 1, start, end)
+        for at in (start + left.to_u64())..(start + right.to_u64()) { blank(mut c, at, style) }
+    }
+}
+
+/// The text of a cell, or "" for the right half of a wide character.
+pub fn Cells.text_at(c: Cells, at: u64) -> str {
+    if c.widths[at] == 0 { return "" }
+    let v = c.chars[at]
+    if v >= CLUSTER { return c.clusters[(v - CLUSTER).to_u64()].clone() }
+    let out = ""
+    out.push_char(std.text.Char(v))
+    out
+}
+
+/// A row as a person reads it.
+pub fn Cells.row_text(c: Cells, y: i64) -> str {
+    let out = ""
+    if y < 0 || y >= c.rows { return out }
+    let start: u64 = (y * c.columns).to_u64()
+    for at in start..(start + c.columns.to_u64()) { out.push(c.text_at(at)) }
+    out
+}
+
+/// Draws a rounded border around `r`, and returns the rectangle inside it.
+pub fn Cells.outline(mut c: Cells, r: Rect, style: i64) -> Rect {
+    if r.columns < 2 || r.rows < 2 { return Rect { x: r.x, y: r.y, columns: 0, rows: 0 } }
+    let right: i64 = r.x + r.columns
+    let bottom: i64 = r.y + r.rows - 1
+    let line = "─".repeat((r.columns - 2).to_u64())
+    let _ = c.write(r.x, r.y, "╭$line╮", style, right, 0)
+    let _ = c.write(r.x, bottom, "╰$line╯", style, right, 0)
+    for y in (r.y + 1)..bottom {
+        let _ = c.write(r.x, y, "│", style, right, 0)
+        let _ = c.write(right - 1, y, "│", style, right, 0)
+    }
+    Rect { x: r.x + 1, y: r.y + 1, columns: r.columns - 2, rows: r.rows - 2 }
+}
+
+/// The same, with a title in the top edge.
+pub fn Cells.titled(mut c: Cells, r: Rect, style: i64, title: str, title_style: i64) -> Rect {
+    let inside = c.outline(r, style)
+    if title.len() > 0 && r.columns > 4 {
+        let _ = c.write(r.x + 1, r.y, " ${glyph.truncate(title, r.columns - 4)} ", title_style, r.x + r.columns - 1, 0)
+    }
+    inside
+}

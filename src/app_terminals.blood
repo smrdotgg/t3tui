@@ -1,0 +1,329 @@
+/// The terminals of the thread on screen: opening them, what they say, and what is typed in them.
+namespace app
+
+/// Something typed in a terminal, or what it answered its program, on its way to the server.
+pub struct Write {
+    pub thread_id: str
+    pub id: str
+    pub data: str
+    /// Whether the terminal says it, and no person.
+    pub reply: bool
+}
+
+/// Shows a terminal of this thread: the server's own, by its id, or a new one that starts with a
+/// command. With `again` one that ended starts over.
+pub fn App.open_terminal(mut a: App, id: str, first: str, again: bool) {
+    if !a.session.on || a.thread == "" {
+        a.say("Start the thread first. Its terminals open in its folder.", false)
+        return
+    }
+    if a.shows_terminal(id, a.thread) && first == "" {
+        a.aside.focus = false
+        return
+    }
+    a.hide_terminal()
+    let over = false
+    for row in aside.own_terminals(a) {
+        if row.id == id && row.ended { over = true }
+    }
+    a.terminal = pane.Terminal.open(a.thread, id, a.room_columns, a.room_rows, first)
+    a.terminals.insert(a.thread.clone(), id.clone())
+    a.viewer = Viewer {}
+    a.help = false
+    a.sidebar_focus = false
+    a.aside.focus = false
+    let worktree = js.str(a.thread_raw(), "worktreePath")
+    let env = js.object([("T3CODE_PROJECT_ROOT", js.s(a.project_root()))])
+    if worktree != "" { js.set(mut env, "T3CODE_WORKTREE_PATH", js.s(worktree)) }
+    let payload = js.object([
+        ("threadId", js.s(a.thread)),
+        ("terminalId", js.s(id)),
+        // Where its shell starts, when it has none yet.
+        ("cwd", js.s(a.folder())),
+        ("worktreePath", if worktree == "" { .Null } else { js.s(worktree) }),
+        ("cols", js.n(a.terminal.asked.cols.to_i64())),
+        ("rows", js.n(a.terminal.asked.rows.to_i64())),
+        ("env", env),
+        ("restartIfNotRunning", js.b(true)),
+        ("maxHistoryBytes", js.n(pane.PAST)),
+        ("resume", js.b(over && !again)),
+    ])
+    session.watch(mut a, "terminal", "terminal.attach", payload, act.Take { run: terminal_said, with: act.Args {} })
+    a.redraw()
+}
+
+/// Whether this terminal is the one on screen.
+priv fn App.shows_terminal(a: App, id: str, thread: str) -> bool { a.terminal.on && a.terminal.id == id && a.terminal.thread_id == thread }
+
+/// Takes what the server says of the terminal on screen.
+priv fn terminal_said(mut a: App, move _with: act.Args, move item: std.json.Value) {
+    if !a.terminal.on { return }
+    let heard = a.terminal.take(item)
+    if heard.ready { a.amend_terminal() }
+    if heard.settle { a.settling = a.after(pane.SETTLE, act.of(terminal_sized)) }
+    a.send_terminal(heard.reply, true)
+    a.send_terminal(heard.send, false)
+    // Left with `exit` or ctrl+d. One that failed stays, with what it said.
+    if heard.ended && a.terminal.exit_code == 0 { a.end_terminal(a.terminal.id.clone(), a.terminal.thread_id.clone()) }
+}
+
+/// After a lost connection it goes on as it was: an ended shell stays ended, with what it said.
+priv fn App.amend_terminal(mut a: App) {
+    let payload: std.json.Value = .Null
+    for each in a.session.watches {
+        if each.name == "terminal" { payload = each.payload.clone() }
+    }
+    if !payload.is_object() { return }
+    js.set(mut payload, "resume", js.b(true))
+    js.set(mut payload, "cols", js.n(a.terminal.asked.cols.to_i64()))
+    js.set(mut payload, "rows", js.n(a.terminal.asked.rows.to_i64()))
+    session.amend(mut a, "terminal", payload)
+}
+
+/// Asks for the size the terminal is drawn at now. It is to run `pane.SETTLE` ms after `Terminal.fit`
+/// said so, as the timer in `settling`.
+pub fn terminal_sized(mut a: App, move _with: act.Args) {
+    a.settling = 0
+    if !a.terminal.on { return }
+    let size = a.terminal.settle()
+    a.amend_terminal()
+    let payload = js.object([
+        ("threadId", js.s(a.terminal.thread_id)),
+        ("terminalId", js.s(a.terminal.id)),
+        ("cols", js.n(size.cols.to_i64())),
+        ("rows", js.n(size.rows.to_i64())),
+    ])
+    session.call(mut a, "terminal.resize", payload, act.ignore())
+}
+
+/// Gives the program in the terminal on screen what was typed, or what the terminal answers it.
+pub fn App.send_terminal(mut a: App, data: str, reply: bool) {
+    let (thread, id): (str, str) = (a.terminal.thread_id.clone(), a.terminal.id.clone())
+    let waits = false
+    for each in a.writes {
+        if each.id == id && each.thread_id == thread { waits = true }
+    }
+    for part in pane.parts(data) {
+        a.writes.push(Write { thread_id: thread.clone(), id: id.clone(), data: part.clone(), reply })
+    }
+    if !waits { a.write_next(thread, id) }
+}
+
+/// Sends what is first for a terminal. One after another, so what is typed fast arrives in order.
+priv fn App.write_next(mut a: App, thread: str, id: str) {
+    let payload: std.json.Value = .Null
+    for each in a.writes {
+        if each.id == id && each.thread_id == thread {
+            payload = js.object([("threadId", js.s(thread)), ("terminalId", js.s(id)), ("data", js.s(each.data))])
+            if each.reply { js.set(mut payload, "reply", js.b(true)) }
+            break
+        }
+    }
+    if payload.is_object() {
+        session.call(mut a, "terminal.write", payload, act.Then { run: terminal_wrote, with: act.Args { a: thread.clone(), b: id.clone() } })
+    }
+}
+
+priv fn terminal_wrote(mut a: App, move with: act.Args, move reply: act.Reply) {
+    for i in 0..a.writes.len() {
+        if a.writes[i].id == with.b && a.writes[i].thread_id == with.a {
+            let _ = a.writes.try_remove(i)
+            break
+        }
+    }
+    if reply.failed && a.shows_terminal(with.b, with.a) {
+        a.terminal.problem = if reply.problem == "" { "The terminal took no input." } else { reply.problem.clone() }
+        a.redraw()
+    }
+    a.write_next(with.a, with.b)
+}
+
+pub fn App.new_terminal(mut a: App, first: str) {
+    let own = aside.own_terminals(a)
+    let number: i64 = 1
+    let id = "term-1"
+    while (a.terminal.on && a.terminal.id == id) || terminal_at(own, id) >= 0 {
+        number += 1
+        id = "term-$number"
+    }
+    a.open_terminal(id, first, false)
+}
+
+/// Where a terminal is among these, or -1.
+priv fn terminal_at(own: Vec<pane.TerminalRow>, id: str) -> i64 {
+    for i in 0..own.len() {
+        if own[i].id == id { return i.to_i64() }
+    }
+    -1
+}
+
+/// Runs one of the project's scripts, in a terminal where nothing else runs.
+pub fn App.run_script(mut a: App, command: str) {
+    // The space keeps it out of the shell's history, as T3 Code does.
+    a.run_in_terminal(" $command")
+}
+
+priv fn App.run_in_terminal(mut a: App, command: str) {
+    let typed = "${command.replace("\n", "\r")}\r"
+    for row in aside.own_terminals(a) {
+        if row.busy || row.ended { continue }
+        if a.terminal.on && a.terminal.id == row.id { a.send_terminal(typed, false) } else { a.open_terminal(row.id, typed, false) }
+        return
+    }
+    a.new_terminal(typed)
+}
+
+/// Whether what is written is a command for the shell, and not a message. An image in Markdown
+/// starts alike.
+pub fn App.shelling(a: App) -> bool {
+    let text = a.text()
+    text.starts_with("!") && !text.starts_with("![")
+}
+
+/// Runs the command that is written after a "!", in the thread's folder on the server.
+pub fn App.run_shell(mut a: App) {
+    let text = a.text()
+    if a.thread == "" {
+        a.say("Start the thread first. Its commands run in its folder.", false)
+        return
+    }
+    let command = if text == "" { "" } else { format.trimmed(text[1..]).to_owned() }
+    if command == "" { return }
+    a.set_text("")
+    a.run_in_terminal(command)
+}
+
+pub fn App.hide_terminal(mut a: App) {
+    if !a.terminal.on { return }
+    a.cancel(a.settling)
+    a.settling = 0
+    session.unwatch(mut a, "terminal")
+    a.terminal = pane.Terminal.none()
+}
+
+pub fn App.toggle_terminal(mut a: App) {
+    if a.terminal.on {
+        a.hide_terminal()
+        return
+    }
+    let own = aside.own_terminals(a)
+    if own.len() == 0 {
+        a.new_terminal("")
+        return
+    }
+    let last = terminal_at(own, a.terminals.get_cloned(a.thread) ?? "")
+    a.open_terminal(own[(if last < 0 { 0 } else { last }).to_u64()].id, "", false)
+}
+
+pub fn App.step_terminal(mut a: App, by: i64) {
+    let own = aside.own_terminals(a)
+    let count = own.len().to_i64()
+    if count == 0 { return }
+    let at: i64 = if a.terminal.on { terminal_at(own, a.terminal.id) } else { -1 }
+    let next: i64 = (at + by + count) % count
+    if next >= 0 { a.open_terminal(own[next.to_u64()].id, "", false) }
+}
+
+pub fn App.close_terminal(mut a: App, id: str) {
+    let own = aside.own_terminals(a)
+    let at = terminal_at(own, id)
+    if at < 0 || !own[at.to_u64()].busy {
+        a.end_terminal(id, a.thread.clone())
+        return
+    }
+    a.open_picker("${own[at.to_u64()].label} is still running", "Search", ending_choices, act.Args { a: id.clone(), b: a.thread.clone() })
+}
+
+priv fn ending_choices(mut a: App, move with: act.Args) { a.picker.found = ending_choices_of(a, with) }
+
+priv fn ending_choices_of(_a: App, with: act.Args) -> Vec<Choice> {
+    [
+        Choice { label: "Stop it and close the terminal", run: act.Act { run: end_picked, with: act.Args { a: with.a.clone(), b: with.b.clone() } } }
+        Choice { label: "Leave it running", run: act.none() }
+    ]
+}
+
+priv fn end_picked(mut a: App, move with: act.Args) { a.end_terminal(with.a, with.b) }
+
+/// Closes a terminal for good. The next one of the thread takes its place on screen.
+priv fn App.end_terminal(mut a: App, id: str, thread: str) {
+    if !a.session.on || thread == "" { return }
+    if a.shows_terminal(id, thread) {
+        a.hide_terminal()
+        for row in aside.own_terminals(a) {
+            if row.id == id { continue }
+            a.open_terminal(row.id, "", false)
+            break
+        }
+    }
+    let payload = js.object([("threadId", js.s(thread)), ("terminalId", js.s(id)), ("deleteHistory", js.b(true))])
+    session.call(mut a, "terminal.close", payload, reported())
+}
+
+/// A key while a terminal is on screen: all but a few are for its program.
+pub fn App.terminal_key(mut a: App, key: keys.Key) -> bool {
+    let page: i64 = std.num.max(1, a.room_rows - 2)
+    if key.is("ctrl+t") {
+        a.hide_terminal()
+    } else if key.is("ctrl+pagedown") {
+        a.step_terminal(1)
+    } else if key.is("ctrl+pageup") {
+        a.step_terminal(-1)
+    } else if key.is("alt+n") {
+        a.new_terminal("")
+    } else if key.is("shift+pageup") {
+        a.terminal.scroll(page)
+    } else if key.is("shift+pagedown") {
+        a.terminal.scroll(-page)
+    } else if a.terminal.ended && (key.name is .Enter) {
+        let id = a.terminal.id.clone()
+        a.hide_terminal()
+        a.open_terminal(id, "", true)
+    } else if a.terminal.ended && (key.name is .Escape) {
+        a.end_terminal(a.terminal.id.clone(), a.terminal.thread_id.clone())
+    } else if !a.terminal.ended {
+        let data = a.terminal.key(key)
+        a.send_terminal(data, false)
+    }
+    true
+}
+
+/// Where the terminal is, as last drawn: below its tabs, with a column free at each side.
+priv fn App.terminal_area(a: App) -> cells.Rect {
+    let side: i64 = if a.wide && a.sidebar_shown { a.sidebar_columns } else { 0 }
+    cells.Rect { x: side + 1, y: 1, columns: a.room_columns, rows: a.room_rows }
+}
+
+/// The mouse over the terminal: for its program if that asked for it, and else to choose text, to
+/// look back, and to open links.
+pub fn App.terminal_mouse(mut a: App, mouse: keys.Mouse) -> bool {
+    let area = a.terminal_area()
+    let inside = mouse.x >= area.x && mouse.x < area.x + area.columns && mouse.y >= area.y && mouse.y < area.y + area.rows
+    if !a.terminal.on || !inside { return false }
+    let theirs = a.terminal.wants_mouse()
+    let took = a.point_terminal(mouse, theirs)
+    if took && (mouse.action is .Press) {
+        let with = act.Args { a: a.terminal.thread_id.clone(), b: a.terminal.id.clone(), on: theirs }
+        a.capture = [act.Hold { run: terminal_held, with }]
+    }
+    took
+}
+
+priv fn terminal_held(mut a: App, move with: act.Args, move mouse: keys.Mouse) {
+    if a.shows_terminal(with.b, with.a) { let _ = a.point_terminal(mouse, with.on) }
+}
+
+priv fn App.point_terminal(mut a: App, mouse: keys.Mouse, theirs: bool) -> bool {
+    let area = a.terminal_area()
+    let pointed = a.terminal.mouse(area, mouse, a.now)
+    a.send_terminal(pointed.send, false)
+    if pointed.done && !theirs {
+        if pointed.link != "" {
+            aside.visit(mut a, pointed.link)
+        } else {
+            a.save_name()
+            if pointed.chosen != "" { a.copy_text(pointed.chosen, "Copied") }
+        }
+    }
+    pointed.took
+}

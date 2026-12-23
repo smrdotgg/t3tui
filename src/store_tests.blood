@@ -1,0 +1,226 @@
+namespace store_tests
+
+const NOW: i64 = 1_798_000_000_000
+
+/// JSON with single quotes.
+priv fn j(source: str) -> std.json.Value { js.parse(source.replace("'", "\"")) }
+
+/// So many minutes ago.
+priv fn at(minutes: i64) -> str { when.iso(NOW - minutes * 60_000) }
+
+/// A thread as the server lists it, with some fields of its own.
+priv fn thread(id: str, more: str) -> std.json.Value {
+    let v = j("{'id':'$id','projectId':'p1','title':'$id','status':'completed','lineage':{'relationshipToParent':null},'pendingRuntimeRequest':null,'createdAt':'${at(300)}','latestUserMessageAt':'${at(200)}','latestRunCompletedAt':'${at(190)}','lastVisitedAt':'${at(1)}','archivedAt':null,'deletedAt':null,'settledOverride':null,'snoozedUntil':null,'pinnedAt':null}")
+    js.merge(mut v, j("{$more}"))
+    v
+}
+
+priv fn row(more: str) -> store.ThreadRow { store.ThreadRow.new(thread("x", more)) }
+
+priv fn listed(move threads: Vec<std.json.Value>) -> store.Shell {
+    let shell = store.Shell {}
+    let projects = js.items([j("{'id':'p1','title':'shop','workspaceRoot':'/home/dev/shop','archivedAt':null}")])
+    let _ = shell.apply(js.object([("kind", js.s("snapshot")), ("snapshot", js.object([("projects", projects), ("threads", js.items(threads))]))]))
+    shell
+}
+
+priv fn updated(mut shell: store.Shell, move raw: std.json.Value) -> str {
+    std.text.join(shell.apply(js.object([("kind", js.s("thread.updated")), ("thread", raw)])), " ")
+}
+
+priv fn patch(mut shell: store.Shell, id: str, more: str) -> str {
+    std.text.join(shell.apply(js.object([("kind", js.s("thread.patched")), ("threadId", js.s(id)), ("patch", j("{$more}"))])), " ")
+}
+
+priv fn attention(shell: store.Shell, id: str) -> store.Attention {
+    if shell.row(id) is .Some(found) { found.attention() } else { store.Attention.Idle }
+}
+
+priv fn ids(shell: store.Shell, section: store.Section, now: i64) -> str {
+    let out: Vec<str> = []
+    for i in shell.section(section, now) { out.push(js.str(shell.threads[i.to_u64()].raw, "id")) }
+    std.text.join(out, " ")
+}
+
+priv fn state(more: str) -> store.Attention {
+    row("'latestRunCompletedAt':'${at(1)}','lastVisitedAt':'${at(5)}',$more'z':0").attention()
+}
+
+test "tells waiting from done, as T3 Code does" {
+    assert state("") == store.Attention.Done
+    assert state("'pendingBackgroundTasks':[{'taskId':'x','kind':'subagent'}],") == store.Attention.Waiting
+    assert state("'pendingBackgroundTasks':[{'taskId':'x','kind':'background_task'}],") == store.Attention.Waiting
+    assert state("'pendingBackgroundTasks':[{'taskId':'x','kind':'command','awaited':true}],") == store.Attention.Waiting
+    // A dev server or a watcher that was left running.
+    assert state("'pendingBackgroundTasks':[{'taskId':'x','kind':'command'},{'taskId':'y','kind':'monitor'}],") == store.Attention.Done
+    assert state("'pendingBackgroundTasks':[{'taskId':'x','kind':'command','awaited':true,'needsUserAction':true}],") == store.Attention.Input
+    assert state("'status':'running','blockedOnThreadWait':true,") == store.Attention.Waiting
+    assert state("'status':'running',") == store.Attention.Working
+    assert state("'status':'failed','pendingBackgroundTasks':[{'taskId':'x','kind':'subagent'}],") == store.Attention.Failed
+    assert state("'lastVisitedAt':null,") == store.Attention.Idle
+    assert state("'status':'interrupted',") == store.Attention.Idle
+    assert state("'latestRunQuiet':true,") == store.Attention.Idle
+}
+
+test "reads the run that works now, and leaves out what goes on without a person" {
+    assert row("'status':'cancelled','activityRunStatus':'running'").attention() == store.Attention.Working
+    assert row("'status':'queued','activityRunStatus':'running','blockedOnThreadWait':true").attention() == store.Attention.Waiting
+    assert row("'status':'running','pendingRuntimeRequest':{'id':'a','kind':'auth_refresh'}").attention() == store.Attention.Working
+    assert row("'status':'running'").live()
+    assert !row("'status':'running','activityRunStatus':null").live()
+}
+
+test "says what a waiting thread waits for" {
+    assert row("'pendingBackgroundTasks':[{'taskId':'x','kind':'subagent'},{'taskId':'y','kind':'subagent'}]").waits_for() == "Waiting for 2 agents"
+    assert row("'pendingBackgroundTasks':[{'taskId':'x','kind':'subagent'},{'taskId':'y','kind':'command','awaited':true}]").waits_for() == "Waiting for background work"
+    assert row("'status':'running'").waits_for() == "Waiting for another thread"
+}
+
+test "a row's fields can be changed before the server says the same" {
+    let r = row("'title':''")
+    assert r.title() == "Untitled"
+    r.set("title", js.s("Named"))
+    r.set("pinnedAt", js.s(at(0)))
+    assert r.title() == "Named" && js.str(r.raw, "title") == "Named"
+    assert r.section(NOW) == store.Section.Pinned
+    assert r.can_move() && r.listed()
+    r.set("handoff", j("{'state':'sending'}"))
+    assert !r.can_move()
+}
+
+test "each thread is in one section, and one put off for good stays there" {
+    assert row("'snoozedUntil':'${at(-5)}','settledOverride':'settled'").section(NOW) == store.Section.Snoozed
+    assert row("'snoozedUntil':'${at(5)}'").section(NOW) == store.Section.Active
+    assert row("'snoozedUntil':'9999-12-31T23:59:59.000Z'").section(NOW) == store.Section.Snoozed
+    assert row("'settledOverride':'settled','pinnedAt':'${at(5)}'").section(NOW) == store.Section.Settled
+    assert row("'status':'running','pinnedAt':'${at(5)}'").section(NOW) == store.Section.Pinned
+    assert row("'status':'running'").section(NOW) == store.Section.Working
+    assert row("").section(NOW) == store.Section.Active
+}
+
+test "a thread that just stopped stays among the working for a moment" {
+    let shell = listed([thread("a", "'status':'running'"), thread("b", "")])
+    shell.note(NOW)
+    assert patch(mut shell, "a", "'status':'completed'") == "a"
+    assert ids(shell, .Working, NOW + 1_999) == "a"
+    assert ids(shell, .Active, NOW + 1_999) == "b"
+    assert ids(shell, .Working, NOW + 2_000) == ""
+    // A whole new row keeps what is known of it.
+    let _ = patch(mut shell, "a", "'status':'running'")
+    shell.note(NOW + 5_000)
+    let _ = updated(mut shell, thread("a", ""))
+    assert ids(shell, .Working, NOW + 6_000) == "a"
+    // One that asks something is not kept there.
+    let _ = patch(mut shell, "a", "'pendingRuntimeRequest':{'id':'q','kind':'command'}")
+    assert ids(shell, .Working, NOW + 6_000) == ""
+}
+
+test "sections are in the order of their time, or as a person arranged them" {
+    let shell = listed([
+        thread("a", "'latestUserMessageAt':'${at(30)}','latestRunCompletedAt':'${at(25)}'"),
+        thread("b", "'latestUserMessageAt':'${at(10)}','latestRunCompletedAt':'${at(5)}'"),
+        thread("c", "'latestUserMessageAt':'${at(20)}','latestRunCompletedAt':'${at(15)}'"),
+        thread("p", "'pinnedAt':'${at(5)}','createdAt':'${at(100)}'"),
+        thread("q", "'pinnedAt':'${at(5)}','createdAt':'${at(90)}'"),
+        thread("r", "'pinnedAt':'${at(5)}','pinOrderKey':'n'"),
+        thread("s", "'settledOverride':'settled','settledAt':'${at(9)}'"),
+        thread("t", "'settledOverride':'settled','settledAt':'${at(3)}'"),
+        thread("z", "'archivedAt':'${at(3)}'"),
+    ])
+    assert ids(shell, .Active, NOW) == "b c a"
+    assert ids(shell, .Pinned, NOW) == "r q p"
+    assert ids(shell, .Settled, NOW) == "t s"
+    let place = order.place_between(order.place_at(NOW - 5 * 60_000), order.place_at(NOW - 15 * 60_000))
+    let _ = patch(mut shell, "a", "'activeOrderKey':'$place','activeOrderAt':'${at(0)}'")
+    assert ids(shell, .Active, NOW) == "b a c"
+    // Something new in it, and it goes by its time again.
+    let _ = patch(mut shell, "a", "'latestRunCompletedAt':'${at(-2)}'")
+    assert ids(shell, .Active, NOW) == "a b c"
+}
+
+test "the empty snapshot that only refreshes repository names keeps the threads" {
+    let shell = listed([thread("a", "")])
+    let _ = shell.apply(j("{'kind':'snapshot','snapshot':{'projects':[],'threads':[]},'resolvedRepositoryIdentityRoots':[]}"))
+    assert shell.threads.len() == 1 && shell.ready
+}
+
+test "threads and projects come and go" {
+    let shell = listed([thread("a", ""), thread("b", ""), thread("c", "")])
+    let gone = shell.apply(j("{'kind':'thread.removed','threadId':'a'}"))
+    assert gone.len() == 0
+    assert shell.row_at("a") == -1 && shell.row_at("b") == 0 && shell.row_at("c") == 1
+    assert updated(mut shell, thread("a", "")) == "a"
+    assert shell.row_at("a") == 2
+    assert patch(mut shell, "none", "'title':'x'") == ""
+    let archived = shell.apply(js.object([("kind", js.s("thread.updated")), ("location", js.s("archive")), ("thread", thread("b", ""))]))
+    assert std.text.join(archived, " ") == "b"
+    assert shell.row_at("b") == -1 && shell.row_at("c") == 0 && shell.row_at("a") == 1
+    assert shell.projects.len() == 1
+    let _ = shell.apply(j("{'kind':'project.updated','project':{'id':'p2','workspaceRoot':'/w'}}"))
+    if shell.projects.get_view("p2") is .Some(project) { assert project.title == "/w" } else { assert false }
+    let _ = shell.apply(j("{'kind':'project.updated','project':{'id':'p1','archivedAt':'x'}}"))
+    let _ = shell.apply(j("{'kind':'project.removed','projectId':'p2'}"))
+    assert shell.projects.len() == 0
+}
+
+priv fn child(id: str, parent: str, more: str) -> std.json.Value {
+    let v = thread(id, "'status':'running','activityRunStatus':'running','lineage':{'relationshipToParent':'subagent','parentThreadId':'$parent'}")
+    js.merge(mut v, j("{$more}"))
+    v
+}
+
+test "what an agent asks shows on the thread that started it" {
+    let shell = listed([thread("a", ""), thread("b", "'status':'running'")])
+    assert updated(mut shell, child("k", "b", "")) == "k"
+    assert patch(mut shell, "k", "'pendingRuntimeRequest':{'id':'q1','kind':'command','createdAt':'${at(1)}'}") == "k b"
+    assert attention(shell, "b") == store.Attention.Approval
+    assert patch(mut shell, "k", "'pendingRuntimeRequest':{'id':'q2','kind':'command','createdAt':'${at(1)}'}") == "k b"
+    assert patch(mut shell, "k", "'pendingRuntimeRequest':null") == "k b"
+    assert attention(shell, "b") == store.Attention.Working
+    // One its provider runs already asks on the parent.
+    assert patch(mut shell, "k", "'creationSource':'provider','pendingRuntimeRequest':{'id':'q3','kind':'command'}") == "k"
+    assert patch(mut shell, "k", "'creationSource':'web'") == "k b"
+    // An agent's own agents ask further up.
+    let _ = updated(mut shell, child("l", "k", "'pendingRuntimeRequest':{'id':'q4','kind':'command'}"))
+    let _ = patch(mut shell, "k", "'pendingRuntimeRequest':null")
+    assert attention(shell, "b") == store.Attention.Approval
+    assert shell.ancestor("l") == shell.row_at("b")
+    assert shell.ancestor("none") == -1
+    // An archived one asks nothing.
+    let _ = patch(mut shell, "l", "'archivedAt':'${at(0)}'")
+    assert attention(shell, "b") == store.Attention.Working
+}
+
+test "an agent's question is its parent's to answer, until the parent has stopped" {
+    let shell = listed([thread("b", "'status':'running'")])
+    let _ = updated(mut shell, child("k", "b", "'pendingRuntimeRequest':{'id':'q','kind':'user_input','createdAt':'${at(1)}'}"))
+    assert attention(shell, "b") == store.Attention.Working
+    // Between its runs it is about to be woken for it.
+    let _ = patch(mut shell, "b", "'status':'completed','activityRunStatus':null,'latestRunRequestedAt':'${at(5)}'")
+    assert attention(shell, "b") == store.Attention.Idle
+    let _ = patch(mut shell, "b", "'latestRunRequestedAt':'${at(0)}'")
+    assert attention(shell, "b") == store.Attention.Input
+}
+
+test "a side chat's questions show on its thread" {
+    let shell = listed([thread("b", "'status':'running'")])
+    let _ = updated(mut shell, child("s", "b", "'lineage':{'relationshipToParent':'fork','sideChat':true,'parentThreadId':'b'},'pendingRuntimeRequest':{'id':'q','kind':'user_input'}"))
+    assert attention(shell, "b") == store.Attention.Input
+    if shell.row("b") is .Some(found) && found.asks() is .Some(asked) { assert asked.key == "q" } else { assert false }
+}
+
+test "reads the agents a server has" {
+    let raw = j("{'providers':[{'instanceId':'claude','displayName':'Claude','driver':'claudeAgent','enabled':true,'installed':true,'auth':{'label':'Max','email':' Dev@Example.com '},'models':[{'slug':'opus','name':'Opus','isDefault':true,'capabilities':{'optionDescriptors':[{'id':'effort'}]}},{'slug':'x','subProvider':'Go'}],'slashCommands':[{'name':'init','description':'Start'}],'skills':[{'name':'tdd'},{'name':'off','enabled':false}],'supportedRuntimeModes':['full-access',3],'usageLimits':{'checkedAt':'${at(2)}','windows':[{'kind':'session','label':'5 hours','usedPercent':64.5,'resetsAt':'${at(-9)}','windowDurationMins':300}],'resetCredits':{'availableCount':1}}},{'instanceId':'b','enabled':true,'showInteractionModeToggle':false,'usageLimits':{'unavailable':{'reason':'probeFailed'}}}]}")
+    let all = store.read_providers(js.list(raw, "providers"))
+    assert all.len() == 2
+    let one: view store.Provider = all[0]
+    assert one.usable && one.has_plan && one.account == "claudeAgent:dev@example.com" && one.plan == "Max"
+    assert one.models.len() == 2 && one.models[0].is_default && one.models[0].options.len() == 1
+    assert one.models[1].name == "x" && one.models[1].from == "Go"
+    assert one.commands.len() == 2 && one.commands[0].name == "/init" && one.commands[1].name == "$$tdd"
+    assert one.modes.len() == 1
+    assert one.limits[0].used == 64.5 && one.limits[0].minutes == 300 && one.limits[0].resets_at == NOW + 540_000
+    assert one.resets == 1 && one.limits_note == ""
+    assert all[1].name == "b" && !all[1].usable && !all[1].has_plan && all[1].account == ""
+    assert all[1].limits_note == "Could not read the limits."
+}

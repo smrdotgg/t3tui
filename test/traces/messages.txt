@@ -1,0 +1,749 @@
+styles 15
+-1,-1,0,
+-1,-1,2,
+-1,-1,1,
+5,-1,0,
+8,-1,0,
+5,-1,1,
+4,-1,8,https://example.com/docs
+6,-1,0,
+-1,-1,16,
+-1,-1,17,
+-1,-1,8,
+-1,-1,24,
+4,-1,24,https://example.com/docs
+8,-1,8,
+-1,-1,25,
+rows 309
+  » Read the port                                            VS Code ↗   shop · main   «	2-3:1 4-17:2 61-68:1 69-70:1 73-84:1 87-88:1
+	
+                                        ⠋ Loading	40-49:1
+  ╭────────────────────────────────────────────────────────────────────────────────────╮	2-88:3
+  │ › Reply, @ for files, / for commands                                               │	2-3:3 4-5:3 6-40:1 87-88:3
+  ╰────────────────────────────────────────────────────────────────────────────────────╯	2-88:3
+  Claude Opus 5.6 · High · Full access · ? help	2-17:1 18-19:4 20-24:1 25-26:4 27-38:1 39-40:4 41-47:4
+  » Read the port from the environment                       VS Code ↗   shop · main   «	2-3:1 4-38:2 61-68:1 69-70:1 73-84:1 87-88:1
+  ┃ The server always listens on 3000. Read the port from the environment, and keep	2-4:5
+  ┃ 3000 as the default for everyone who has not set one.	2-4:5
+    copy  quote  reuse  fork	4-8:4 10-15:4 17-22:4 24-28:4
+  ✓ $ npm test	2-14:1
+  It reads PORT now, see https://example.com/docs for 漢字 more:	11-15:2 25-49:6
+    const port = 1	4-18:7
+      listen(port)	4-18:7
+  • one thing	2-4:1
+  ┃ The server always listens on 3000. Read the port from the environment, and keep	2-4:5 15-29:8
+                quote  copy	15-28:9
+  ctrl+c copies what is selected. The right button has more.	
+  Copied.	
+  » Read the port              VS Code ↗   shop · main   «	2-3:1 4-17:2 31-38:1 39-40:1 43-54:1 57-58:1
+                         ⠋ Loading	25-34:1
+  ╭──────────────────────────────────────────────────────╮	2-58:3
+  │ › Reply, @ for files, / for commands                 │	2-3:3 4-5:3 6-40:1 57-58:3
+  ╰──────────────────────────────────────────────────────╯	2-58:3
+  » Read the port from the e…  VS Code ↗   shop · main   «	2-3:1 4-29:2 31-38:1 39-40:1 43-54:1 57-58:1
+  ┃ The server always listens on 3000. Read the port	2-4:5
+  ┃ from the environment, and keep 3000 as the default	2-4:5
+  ┃ for everyone who has not set one.	2-4:5
+  It reads PORT now, see https://example.com/docs for 漢	11-15:2 25-49:6
+  字 more:	
+  ┃ The server always listens on 3000. Read the port	2-4:5 4-52:8
+  ┃ from the environment, and keep 3000 as the default	2-4:5 4-54:8
+  ┃ for everyone who has not set one.	2-4:5 4-37:8
+     quote  copy	4-17:9
+  ctrl+c copies what is selected. The right button has mo…	
+    const port = 1	4-18:8
+      listen(port)	4-18:8
+	2-3:8
+  • one thing	2-13:8
+  It reads PORT now, see https://example.com/docs for 漢字 more:	11-15:2 25-49:6 54-58:8
+                                                       quote  copy	54-67:9
+  ┃ 3000 as the default for everyone who has not set one.	2-4:5 45-57:8
+  It reads PORT now, see https://example.com/docs for 漢字 more:	2-10:8 11-15:2 25-49:6
+  ┃ The server always listens on 3000. Read t quote  copy the environment, and keep	2-4:5 45-58:9
+  And one more.	
+  With a line.	
+  ┃ The server always listens on 3000. Read the port	2-4:5 15-21:8
+  ✓ $ npm test	2-6:1 6-14:8
+       quote  copy	6-19:9
+  ✓ $ npm test	2-3:10 3-4:1 4-5:10 5-6:1 6-9:11 9-10:8 10-14:11
+  ✓ $ npm test	2-3:10 3-4:1 4-5:10 5-6:1 6-9:10 9-10:1 10-14:10
+    │ 12 passed	2-4:4 4-5:5 5-6:4 6-8:10 8-9:1 9-15:10
+    │ 12 passed	2-6:4 6-15:1
+  It reads PORT now, see https://example.com/docs for 漢字 more:	11-15:2 25-49:12
+  Opening it in your browser.	
+    copy  quote  reuse  fork	4-8:13 10-15:4 17-22:4 24-28:4
+  Copied the message.	
+  │ › Wait.                                                                            │	2-3:3 4-5:3 87-88:3
+  │                                                                                    │	2-3:3 87-88:3
+  │   > The server always listens on 3000. Read the port from the environment, and     │	2-3:3 87-88:3
+  │   keep 3000 as the default for everyone who has not set one.                       │	2-3:3 87-88:3
+  Quoted in your message.	
+  │ › The server always listens on 3000. Read the port from the environment, and keep  │	2-3:3 4-5:3 87-88:3
+  │   3000 as the default for everyone who has not set one.                            │	2-3:3 87-88:3
+  It is in your message, to change and send again.	
+  The mouse selects text. Page Up and Page Down scroll.	
+  ┃ 3000 as the d╭───────────────────────────────────────────╮	2-4:5 17-62:3
+    copy  quote  │  Copy message                             │	4-8:4 10-15:4 17-18:3 61-62:3
+                 │  Quote in your message                    │	17-18:3 61-62:3
+  ✓ $ npm test   │  Use again in your message                │	2-14:1 17-18:3 61-62:3
+                 │  Fork from here, with this as your draft  │	17-18:3 61-62:3
+  It reads PORT n╰───────────────────────────────────────────╯e:	11-15:2 17-62:3
+    copy  quote  reuse  fork	4-8:4 10-15:4 17-22:13 24-28:4
+        ╭────────────────╮	8-26:3
+  It rea│  Copy command  │ttps://example.com/docs for 漢字 more:	8-9:3 25-26:3 26-49:6
+        │  Copy output   │	8-9:3 25-26:3
+    cons│  Show details  │	4-8:7 8-9:3 25-26:3
+      li╰────────────────╯	4-8:7 8-26:3
+  Copied the output.	
+                                   ╭─────────────────────────────╮	35-66:3
+    const port = 1                 │  Open link                  │	4-18:7 35-36:3 65-66:3
+      listen(port)                 │  Copy link                  │	4-18:7 35-36:3 65-66:3
+                                   │  Copy message               │	35-36:3 65-66:3
+  • one thing                      │  Quote in your message      │	2-4:1 35-36:3 65-66:3
+                                   │  Fork the thread from here  │	35-36:3 65-66:3
+  ╭────────────────────────────────╰─────────────────────────────╯─────────────────────╮	2-88:3
+    const port = 1                 │  Open link                  │	4-18:7 35-36:3 36-65:9 65-66:3
+      listen(port)                 │  Copy link                  │	4-18:7 35-36:3 36-65:9 65-66:3
+  Copied the link.	
+  ┃ The server always listens on 3000. Read the port from the environment, and keep	2-4:5 53-73:8
+                                                      quote  copy	53-66:9
+  ┃ 3000 as the default for everyone who has ╭───────────────────────────────────────────╮	2-4:5 45-90:3
+    copy  quote  reuse  fork                 │  Copy selection                   ctrl+c  │	4-8:4 10-15:4 17-22:4 24-28:4 45-46:3 81-87:1 89-90:3
+                                             │  Quote selection                          │	45-46:3 89-90:3
+  ✓ $ npm test                               │  Copy message                             │	2-14:1 45-46:3 89-90:3
+                                             │  Quote in your message                    │	45-46:3 89-90:3
+  It reads PORT now, see https://example.com/│  Use again in your message                │	11-15:2 25-45:6 45-46:3 89-90:3
+                                             │  Fork from here, with this as your draft  │	45-46:3 89-90:3
+    const port = 1                           ╰───────────────────────────────────────────╯	4-18:7 45-90:3
+  │ › > from the environment                                                           │	2-3:3 4-5:3 87-88:3
+       ╭─────────────────────────────╮	7-38:3
+    con│  Copy message               │	4-7:7 7-8:3 37-38:3
+      l│  Quote in your message      │	4-7:7 7-8:3 37-38:3
+       │  Fork the thread from here  │	7-8:3 37-38:3
+  • one╰─────────────────────────────╯	2-4:1 7-38:3
+  Forking the thread.	
+  » Untitled                                                                           «	2-3:1 4-12:2 87-88:1
+  No model · ? help	2-10:1 11-12:4 13-19:4
+      ╭─────────────────────────────╮	6-37:3
+  ╭───│  Copy message               │──────────────────────────────────────────────────╮	2-7:3 36-88:3
+  │ › │  Quote in your message      │nds                                               │	2-3:3 4-5:3 6-7:3 36-37:3 37-40:1 87-88:3
+  ╰───│  Fork the thread from here  │──────────────────────────────────────────────────╯	2-7:3 36-88:3
+  Clau╰─────────────────────────────╯s · ? help	2-6:1 6-37:3 37-38:1 39-40:4 41-47:4
+                                                           ╭─────────────────────────────╮	59-90:3
+  ╭────────────────────────────────────────────────────────│  Copy message               │	2-60:3 89-90:3
+  │ › Reply, @ for files, / for commands                   │  Quote in your message      │	2-3:3 4-5:3 6-40:1 59-60:3 89-90:3
+  ╰────────────────────────────────────────────────────────│  Fork the thread from here  │	2-60:3 89-90:3
+  Claude Opus 5.6 · High · Full access · ? help            ╰─────────────────────────────╯	2-17:1 18-19:4 20-24:1 25-26:4 27-38:1 39-40:4 41-47:4 59-90:3
+  First I look.	
+  Halfway there.	
+  ▸ Ran 2 commands	2-18:1
+  All done.	
+  First I look.	2-15:8
+  Halfway there.	2-16:8
+  All done.	2-11:8
+   quote  copy	2-15:9
+  ▾ Ran 2 commands	2-18:1
+    ✓ $ git status	4-18:1
+    ✓ $ git log	4-5:10 5-6:1 6-7:10 7-8:1 8-11:10 11-12:1 12-15:10
+    ✓ $ git log	4-15:1
+  First I look.	2-7:8
+    │ 12 passed	2-6:4 6-15:8
+  ✓ $  quote  copy	2-3:10 3-4:1 4-5:10 5-6:1 6-7:9 7-12:14 12-14:9 14-18:14 18-19:9
+    │ 12 passed	2-4:4 4-5:5 5-6:4 6-8:11 8-9:8 9-15:11
+  ✓ $  quote  copy	2-6:1 6-19:9
+    ✓ $ git status	4-8:1 8-18:8
+    ✓ $ git log	4-6:1 6-15:8
+  ▾ Ran  quote  copy	2-8:1 8-21:9
+    ✓ $ git log	4-5:10 5-6:1 6-7:11 7-8:8 8-11:11 11-12:8 12-15:11
+  ┃ line 49	2-4:5
+  ┃ line 50	2-4:5
+  ┃ line 51	2-4:5
+  ┃ line 52	2-4:5
+  ┃ line 53	2-4:5
+  ┃ line 54	2-4:5
+  ┃ line 55	2-4:5
+  ┃ line 56	2-4:5
+  ┃ line 57	2-4:5
+  ┃ line 58	2-4:5
+  ┃ line 59                                                                            ▕	2-4:5 87-88:4
+  ┃ line 60                                                                            ▕	2-4:5 87-88:4
+    copy  quote  reuse  fork                                                           ▕	4-8:4 10-15:4 17-22:4 24-28:4 87-88:4
+  ┃ line 49	2-4:5 4-11:8
+  ┃ line 50	2-4:5 4-11:8
+  ┃ line 51	2-4:5 4-11:8
+  ┃ line 52	2-4:5 4-11:8
+  ┃ line 53	2-4:5 4-11:8
+  ┃ line 54	2-4:5 4-11:8
+  ┃ line 55	2-4:5 4-11:8
+  ┃ line 56	2-4:5 4-11:8
+  ┃ line 57	2-4:5 4-11:8
+  ┃ line 58	2-4:5 4-11:8
+  ┃ line 59                                                                            ▕	2-4:5 4-11:8 87-88:4
+  ┃ line 60                                                                            ▕	2-4:5 4-11:8 87-88:4
+  ┃ line 47	2-4:5
+  ┃ line 48	2-4:5
+  ┃ line 57                                                                            ▕	2-4:5 4-11:8 87-88:4
+  ┃ line 58                                                                            ▕	2-4:5 4-11:8 87-88:4
+  ┃ line 59                                                                  ↓ Latest  ▕	2-4:5 4-11:8 76-86:9 87-88:4
+  ┃ line 45	2-4:5
+  ┃ line 46	2-4:5
+  ┃ line 47	2-4:5 4-11:8
+  ┃ line 48	2-4:5 4-11:8
+  ┃ line 54                                                                            ▕	2-4:5 4-11:8 87-88:4
+  ┃ line 55                                                                            ▕	2-4:5 4-11:8 87-88:4
+  ┃ line 56                                                                            ▕	2-4:5 4-11:8 87-88:4
+  ┃ line 57                                                                  ↓ Latest	2-4:5 4-11:8 76-86:9
+  ┃ line 43	2-4:5
+  ┃ line 44	2-4:5
+  ┃ line 45	2-4:5 4-11:8
+  ┃ line 46	2-4:5 4-11:8
+  ┃ line 52                                                                            ▕	2-4:5 4-11:8 87-88:4
+  ┃ line 53                                                                            ▕	2-4:5 4-11:8 87-88:4
+  ┃ line 55                                                                  ↓ Latest	2-4:5 4-11:8 76-86:9
+  ┃ line 41	2-4:5
+  ┃ line 42	2-4:5
+  ┃ line 43	2-4:5 4-11:8
+  ┃ line 44	2-4:5 4-11:8
+  ┃ line 49                                                                            ▕	2-4:5 4-11:8 87-88:4
+  ┃ line 50                                                                            ▕	2-4:5 4-11:8 87-88:4
+  ┃ line 51                                                                            ▕	2-4:5 4-11:8 87-88:4
+  ┃ line 53                                                                  ↓ Latest	2-4:5 4-11:8 76-86:9
+  ┃ line 39	2-4:5
+  ┃ line 40	2-4:5
+  ┃ line 41	2-4:5 4-11:8
+  ┃ line 42	2-4:5 4-11:8
+  ┃ line 47                                                                            ▕	2-4:5 4-11:8 87-88:4
+  ┃ line 48                                                                            ▕	2-4:5 4-11:8 87-88:4
+  ┃ line 51                                                                  ↓ Latest	2-4:5 4-11:8 76-86:9
+  ┃ line 37	2-4:5
+  ┃ line 38	2-4:5
+  ┃ line 39	2-4:5 4-11:8
+  ┃ line 40	2-4:5 4-11:8
+  ┃ line 45                                                                            ▕	2-4:5 4-11:8 87-88:4
+  ┃ line 46                                                                            ▕	2-4:5 4-11:8 87-88:4
+  ┃ line 49                                                                  ↓ Latest	2-4:5 4-11:8 76-86:9
+  ┃ line 35	2-4:5
+  ┃ line 36	2-4:5
+  ┃ line 37	2-4:5 4-11:8
+  ┃ line 38	2-4:5 4-11:8
+  ┃ line 42                                                                            ▕	2-4:5 4-11:8 87-88:4
+  ┃ line 43                                                                            ▕	2-4:5 4-11:8 87-88:4
+  ┃ line 44                                                                            ▕	2-4:5 4-11:8 87-88:4
+  ┃ line 47                                                                  ↓ Latest	2-4:5 4-11:8 76-86:9
+  ┃ line 33	2-4:5
+  ┃ line 34	2-4:5
+  ┃ line 35	2-4:5 4-11:8
+  ┃ line 36	2-4:5 4-11:8
+  ┃ line 40                                                                            ▕	2-4:5 4-11:8 87-88:4
+  ┃ line 41                                                                            ▕	2-4:5 4-11:8 87-88:4
+  ┃ line 45                                                                  ↓ Latest	2-4:5 4-11:8 76-86:9
+  ┃ line 31	2-4:5
+  ┃ line 32	2-4:5
+  ┃ line 33	2-4:5 4-11:8
+  ┃ line 34	2-4:5 4-11:8
+  ┃ line 37                                                                            ▕	2-4:5 4-11:8 87-88:4
+  ┃ line 38                                                                            ▕	2-4:5 4-11:8 87-88:4
+  ┃ line 39                                                                            ▕	2-4:5 4-11:8 87-88:4
+  ┃ line 43                                                                  ↓ Latest	2-4:5 4-11:8 76-86:9
+  ┃ line 29	2-4:5
+  ┃ line 30	2-4:5
+  ┃ line 31	2-4:5 4-11:8
+  ┃ line 32	2-4:5 4-11:8
+  ┃ line 35                                                                            ▕	2-4:5 4-11:8 87-88:4
+  ┃ line 36                                                                            ▕	2-4:5 4-11:8 87-88:4
+  ┃ line 41                                                                  ↓ Latest	2-4:5 4-11:8 76-86:9
+  ┃ line 27	2-4:5
+  ┃ line 28	2-4:5
+  ┃ line 29	2-4:5 4-11:8
+  ┃ line 30	2-4:5 4-11:8
+  ┃ line 32                                                                            ▕	2-4:5 4-11:8 87-88:4
+  ┃ line 33                                                                            ▕	2-4:5 4-11:8 87-88:4
+  ┃ line 34                                                                            ▕	2-4:5 4-11:8 87-88:4
+  ┃ line 39                                                                  ↓ Latest	2-4:5 4-11:8 76-86:9
+  ┃ line 25	2-4:5
+  ┃ line 26	2-4:5
+  ┃ line 27	2-4:5 4-11:8
+  ┃ line 28	2-4:5 4-11:8
+  ┃ line 30                                                                            ▕	2-4:5 4-11:8 87-88:4
+  ┃ line 31                                                                            ▕	2-4:5 4-11:8 87-88:4
+  ┃ line 37                                                                  ↓ Latest	2-4:5 4-11:8 76-86:9
+  ┃ line 23	2-4:5
+  ┃ line 24	2-4:5
+  ┃ line 25	2-4:5 4-11:8
+  ┃ line 26	2-4:5 4-11:8
+  ┃ line 28                                                                            ▕	2-4:5 4-11:8 87-88:4
+  ┃ line 29                                                                            ▕	2-4:5 4-11:8 87-88:4
+  ┃ line 35                                                                  ↓ Latest	2-4:5 4-11:8 76-86:9
+  ┃ line 21	2-4:5
+  ┃ line 22	2-4:5
+  ┃ line 23	2-4:5 4-11:8
+  ┃ line 24	2-4:5 4-11:8
+  ┃ line 25                                                                            ▕	2-4:5 4-11:8 87-88:4
+  ┃ line 26                                                                            ▕	2-4:5 4-11:8 87-88:4
+  ┃ line 27                                                                            ▕	2-4:5 4-11:8 87-88:4
+  ┃ line 33                                                                  ↓ Latest	2-4:5 4-11:8 76-86:9
+  ┃  quote  copy	2-4:5 4-17:9
+  ┃ line 40                                                                            ▕	2-4:5 87-88:4
+                                                                                       ▕	87-88:4
+  ⠋ Working 1m                                                                         ▕	2-3:3 3-14:1 87-88:4
+  │ › Steer the agent, or press tab to queue                                           │	2-3:3 4-5:3 6-44:1 87-88:3
+  ⠋ Working 1m                                                               ↓ Latest  ▕	2-3:3 3-14:1 76-86:9 87-88:4
+  ┃ line 39                                                                            ▕	2-4:5 87-88:4
+  a                                                                          ↓ Latest	76-86:9
+  a	
+  b	
+  c                                                                                    ▕	87-88:4
+  It reads PORT now:	11-15:2
+    if (port) {	4-15:7
+    }	4-5:7
+  PORT alone	2-6:7
+  It reads PORT now:	5-15:8
+      quote  copy	5-18:9
+    if (port) {	4-15:8
+    }	4-5:8
+  PORT alone	2-12:8
+  It reads PORT now, see https://example.com/docs for 漢字 more:	5-15:8 25-49:6
+  It reads PORT now, see https://example.com/docs for 漢字 more:	5-10:8 11-15:2 25-49:6
+  │ › > reads PORT                                                                     │	2-3:3 4-5:3 87-88:3
+       ╭ Settings ────────────────────────────────────────────────────────────────╮	7-8:3 8-18:2 18-83:3
+       │  Search settings                                                         │	7-8:3 10-25:1 82-83:3
+       │                                                                          │	7-8:3 82-83:3
+       │  Quote and copy buttons above selected text                          On  │	7-8:3 8-78:9 78-80:8 80-82:9 82-83:3
+       │  Descriptions of buttons the mouse rests on                          On  │	7-8:3 78-80:1 82-83:3
+       │  Install updates automatically                                       On  │	7-8:3 78-80:1 82-83:3
+       │  Notice when the mouse does not work                                 On  │	7-8:3 78-80:1 82-83:3
+       │  Fold tool calls into one line                                       On  │	7-8:3 78-80:1 82-83:3
+       │  Sidebar                                                            Off  │	7-8:3 77-80:1 82-83:3
+       │  Panel at the right                                                 Off  │	7-8:3 77-80:1 82-83:3
+       ╰──────────────────────────────────────────────────────────────────────────╯	7-83:3
+       │  Quote and copy buttons above selected text                         Off  │	7-8:3 8-77:9 77-80:8 80-82:9 82-83:3
+        ╭─────────────────────────────╮	8-39:3
+    cons│  Copy selection     ctrl+c  │	4-8:7 8-9:3 30-36:1 38-39:3
+      li│  Quote selection            │	4-8:7 8-9:3 38-39:3
+        │  Copy message               │	8-9:3 38-39:3
+  • one │  Quote in your message      │	2-4:1 8-9:3 38-39:3
+        │  Fork the thread from here  │	8-9:3 38-39:3
+  ╭─────╰─────────────────────────────╯────────────────────────────────────────────────╮	2-88:3
+shapes 51
+["columns","rows","config","truecolor","now","told"]
+["servers","last","model","sidebar","sidebarColumns","aside","asideColumns","fold","popup","tips","mouseNotice","autoUpdate","editor","open","usage"]
+["id","name","base","token","expiresAt","ssh","route"]
+["type","config"]
+["providers","settings"]
+["instanceId","displayName","enabled","installed","slashCommands","skills","models"]
+["name","description"]
+["name","description","enabled"]
+["slug","name","isDefault","capabilities"]
+["optionDescriptors"]
+["id","label","type","options"]
+["id","label"]
+["id","label","isDefault"]
+["slug","name","capabilities"]
+[]
+["defaultRuntimeMode"]
+["kind","snapshot"]
+["projects","threads"]
+["id","title","workspaceRoot","archivedAt"]
+["id","projectId","title","status","branch","worktreePath","modelSelection","runtimeMode","interactionMode","lineage","pendingRuntimeRequest","createdAt","latestUserMessageAt","latestRunCompletedAt","lastVisitedAt","archivedAt","deletedAt","settledOverride","snoozedUntil","pinnedAt"]
+["instanceId","model"]
+["relationshipToParent"]
+["op","said","input","drew","rows","calls","out","cursor"]
+["type","commandId","threadId","visitedAt"]
+["op","said","input","drew","rows","out"]
+["kind","snapshotSequence","historyCursor","hasMoreHistory","projection"]
+["thread","runs","runtimeRequests","messages","visibleTurnItems","checkpoints","providerThreads"]
+["id","status","startedAt","completedAt"]
+["position","visibility","item"]
+["id","type","ordinal","runId","status","title","startedAt","completedAt","text","createdBy"]
+["id","type","ordinal","runId","status","title","startedAt","completedAt","input","output","exitCode"]
+["id","type","ordinal","runId","status","title","startedAt","completedAt","text"]
+["op","said","input","drew"]
+["op","said","input","drew","rows"]
+["op","said","input","result"]
+["op","said","input","replies"]
+["at","value"]
+["op","said","input"]
+["op","said","input","drew","rows","replies"]
+["op","said","input","drew","rows","cursor"]
+["op","said","input","drew","rows","out","cursor"]
+["op","said","input","gets"]
+["op","said","input","drew","rows","calls","cursor"]
+["type","commandId","createdBy","creationSource","sourceThreadId","targetThreadId","sourcePoint","title"]
+["type","runId"]
+["op","said","input","drew","rows","calls","out","replies"]
+["kind"]
+["id","status","startedAt"]
+["op","said","input","drew","rows","out","gets"]
+["id","type","ordinal","runId","status","title","startedAt","completedAt","streaming","text"]
+["op","said","input","drew","rows","saved","config"]
+values 60
+[0,[3,"env-1","devbox","http://127.0.0.1:3773","secret",1797126400000,"",""]]
+[2,[-1,0],"env-1",null,false,34,false,38,true,true,true,true,true,"",[0],""]
+[21,"claude","opus"]
+[22,null]
+"2026-12-01T07:00:00.000Z"
+"2026-12-01T08:40:00.000Z"
+"2026-12-01T08:50:00.000Z"
+"2026-12-01T11:59:00.000Z"
+[0,[4,"snapshot",[5,[0,[6,"claude","Claude",true,true,[0,[7,"review","Review the changes"]],[0,[8,"tidy","Tidy up",true]],[0,[9,"opus","Claude Opus 5.6",true,[10,[0,[11,"effort","Reasoning","select",[0,[12,"low","Low"],[13,"high","High",true]]]]]],[14,"haiku","Claude Haiku 5.5",[15]]]]],[16,"full-access"]]],[17,"snapshot",[18,[0,[19,"p1","shop","/home/dev/shop",null]],[0,[20,"t1","p1","Read the port","completed","main",null,[-1,2],"full-access","default",[-1,3],null,[-1,4],[-1,5],[-1,6],[-1,7],null,null,null,null,null]]]]]
+[1,90,32,[-1,1],false,1796126400000,[-1,8]]
+[0,0,2,0,2,1,1,3,1,1,4,1,1,5,1,1,6,1,1,7,1,1,8,1,1,9,1,1,10,1,1,11,1,1,12,2,1,14,1,1,15,1,1,16,1,1,17,1,1,18,1,1,19,1,1,20,1,1,21,1,1,22,1,1,23,1,1,24,1,1,25,1,1,26,1,1,27,1,1,28,4,3]
+"orchestration.dispatchCommand"
+"2026-12-01T12:00:00.000Z"
+[0,[0,[-1,11],[24,"thread.visit","<<u1>>","t1",[-1,12]]]]
+[0,[0,"terminal","\u001b]0;t3tui\u0007"],[0,"terminal","\u001b]0;Read the port · t3tui\u0007"]]
+[20,"t1","p1","Read the port from the environment","completed","main",null,[-1,2],"full-access","default",[-1,3],null,[-1,4],[-1,5],[-1,6],[-1,7],null,null,null,null,null]
+"2026-12-01T11:55:00.000Z"
+[0,[28,"r1","completed","2026-12-01T11:54:00.000Z",[-1,16]]]
+"The server always listens on 3000. Read the port from the environment, and keep 3000 as the default for everyone who has not set one."
+"It reads **PORT** now, see https://example.com/docs for 漢字 more:\n\n```ts\nconst port = 1\n  listen(port)\n```\n\n- one thing"
+[0,0,1,7,13,1,1,15,3,8,19,1,11,21,1,12,23,2,13,26,1,15]
+[0,[0,"terminal","\u001b]0;Read the port from the environment · t3tui\u0007"]]
+[1,60,32,[-1,1],false,1796126400000,[-1,8]]
+[0,0,1,25,13,3,26,16,1,10,18,1,11,20,2,29,23,2,13,26,1,15]
+"input \"\\u001b[<0;3;24M\""
+[0,[0,"mouse","press","left",2,23,0]]
+"event turn-item.updated"
+"input \"\\u001b[<0;18;14M\""
+[0,[0,"mouse","press","left",17,13,0]]
+"input \"\\u001b[<0;18;14m\""
+[0,[0,"mouse","release","left",17,13,0]]
+[0,"terminal","\u001b]22;pointer\u001b\\"]
+[0,[-1,31]]
+[0,[0,"terminal","\u001b]22;default\u001b\\"]]
+"https://example.com/docs"
+[0,[-1,31],[0,"copied",[-1,18]]]
+[1,90,20,[-1,1],false,1796126400000,[-1,8]]
+[1,90,40,[-1,1],false,1796126400000,[-1,8]]
+[0,0,1,7,17,1,1,26,1,119,28,1,11,30,1,120,32,1,121,34,1,122]
+"input \"\\u001b[<32;11;35M\""
+[0,[0,"mouse","drag","left",10,34,0]]
+[0,26,1,123,30,1,124,34,1,125]
+"input \"\\u001b[<0;11;35m\""
+[0,[0,"mouse","release","left",10,34,0]]
+[0,25,1,1,26,1,119,30,1,120,34,1,122]
+"input \"\\u001b[<0;8;29M\""
+[0,[0,"mouse","press","left",7,28,0]]
+"input \"\\u001b[<0;6;33M\""
+[0,[0,"mouse","press","left",5,32,0]]
+"input \"\\u001b[<0;7;29M\""
+[0,[0,"mouse","press","left",6,28,0]]
+"It reads **PORT** now:\n\n```ts\nif (port) {\n  listen(port)\n}\n```\n\n`PORT` alone"
+[0,0,1,7,13,1,1,20,1,278,22,1,279,23,1,14,24,1,280,26,1,281]
+"input \"\\u001b[<0;15;21m\""
+[0,[0,"mouse","release","left",14,20,0]]
+"input \"\\u001b[<0;6;22M\""
+[0,[0,"mouse","press","left",5,21,0]]
+"input \"\\u001b[<0;15;22m\""
+[0,[0,"mouse","release","left",14,21,0]]
+[0,[0,"copied","reads PORT"]]
+trace 15 messages-02 a drag chooses part of a sent message, and ctrl+c copies it
+14 [-1,9]
+[23,"start","start",null,true,[-1,10],[-1,13],[-1,14],[0,6,29]]
+[25,"stream","stream",[0,[26,"snapshot",1,null,false,[27,[-1,15],[-1,17],[0],[0],[0,[29,0,"local",[30,"item-1","user_message",1,"r1","completed",null,[-1,16],[-1,16],[-1,18],"user"]],[29,1,"local",[31,"item-2","command_execution",2,"r1","completed",null,[-1,16],[-1,16],"npm test","12 passed",0]],[29,2,"local",[32,"item-3","assistant_message",3,"r1","completed",null,[-1,16],[-1,16],[-1,19]]]],[0],[0]]]],true,[-1,20],[-1,21]]
+[33,"keys","input \"\\u001b[<0;16;16M\"",[0,[0,"mouse","press","left",15,15,0]],true]
+[34,"keys","input \"\\u001b[<32;29;16M\"",[0,[0,"mouse","drag","left",28,15,0]],true,[0,15,1,16]]
+[34,"keys","input \"\\u001b[<0;29;16m\"",[0,[0,"mouse","release","left",28,15,0]],true,[0,14,1,17,31,1,18]]
+[25,"keys","press ctrl+c",[0,[0,"char","c",4,1]],true,[0,14,1,1,15,1,8,31,1,19],[0,[0,"copied","always listens"]]]
+[33,"keys","input \"\\u001b[<0;29;16M\"",[0,[0,"mouse","press","left",28,15,0]],true]
+[34,"keys","input \"\\u001b[<32;16;16M\"",[0,[0,"mouse","drag","left",15,15,0]],true,[0,15,1,16]]
+[34,"keys","input \"\\u001b[<0;16;16m\"",[0,[0,"mouse","release","left",15,15,0]],true,[0,14,1,17,31,1,18]]
+[35,"app","pickedText()",[0,"pickedText"],"always listens"]
+[34,"keys","press escape",[0,[0,"escape","",0,1]],true,[0,14,1,1,15,1,8]]
+[35,"app","pickedText()",[0,"pickedText"],""]
+[36,"flush","flush",null,[0,[37,0,[15]]]]
+[38,"end","end",null]
+trace 13 messages-03 lines the window broke are whole again, and what is drawn around them stays out
+12 [-1,22]
+[23,"start","start",null,true,[0,0,1,20,1,1,1,2,1,1,3,1,1,4,1,1,5,1,1,6,1,1,7,1,1,8,1,1,9,1,1,10,1,1,11,1,1,12,1,1,13,1,21,14,1,1,15,1,1,16,1,1,17,1,1,18,1,1,19,1,1,20,1,1,21,1,1,22,1,1,23,1,1,24,1,1,25,1,1,26,1,1,27,1,1,28,3,22,31,1,6],[-1,13],[-1,14],[0,6,29]]
+[25,"stream","stream",[0,[26,"snapshot",1,null,false,[27,[-1,15],[-1,17],[0],[0],[0,[29,0,"local",[30,"item-4","user_message",4,"r1","completed",null,[-1,16],[-1,16],[-1,18],"user"]],[29,1,"local",[31,"item-5","command_execution",5,"r1","completed",null,[-1,16],[-1,16],"npm test","12 passed",0]],[29,2,"local",[32,"item-6","assistant_message",6,"r1","completed",null,[-1,16],[-1,16],[-1,19]]]],[0],[0]]]],true,[-1,23],[-1,21]]
+[33,"keys","input \"\\u001b[<0;3;14M\"",[0,[0,"mouse","press","left",2,13,0]],true]
+[34,"keys","input \"\\u001b[<32;59;16M\"",[0,[0,"mouse","drag","left",58,15,0]],true,[0,13,3,31]]
+[34,"keys","input \"\\u001b[<0;59;16m\"",[0,[0,"mouse","release","left",58,15,0]],true,[0,12,1,34,31,1,35]]
+[35,"app","pickedText()",[0,"pickedText"],[-1,18]]
+[34,"keys",[-1,24],[-1,25],true,[0,12,1,1,13,3,26]]
+[34,"keys","input \"\\u001b[<32;13;27M\"",[0,[0,"mouse","drag","left",12,26,0]],true,[0,23,4,36]]
+[34,"keys","input \"\\u001b[<0;13;27m\"",[0,[0,"mouse","release","left",12,26,0]],true,[0,22,1,34]]
+[35,"app","pickedText()",[0,"pickedText"],"const port = 1\n  listen(port)\n\n• one thing"]
+[36,"flush","flush",null,[0,[37,0,[15]]]]
+[38,"end","end",null]
+trace 15 messages-04 a choice goes over messages, takes wide characters whole, and stays with its text
+14 [-1,9]
+[23,"start","start",null,true,[-1,10],[-1,13],[-1,14],[0,6,29]]
+[25,"stream","stream",[0,[26,"snapshot",1,null,false,[27,[-1,15],[-1,17],[0],[0],[0,[29,0,"local",[30,"item-7","user_message",7,"r1","completed",null,[-1,16],[-1,16],[-1,18],"user"]],[29,1,"local",[31,"item-8","command_execution",8,"r1","completed",null,[-1,16],[-1,16],"npm test","12 passed",0]],[29,2,"local",[32,"item-9","assistant_message",9,"r1","completed",null,[-1,16],[-1,16],[-1,19]]]],[0],[0]]]],true,[-1,20],[-1,21]]
+[33,"keys","input \"\\u001b[<0;55;22M\"",[0,[0,"mouse","press","left",54,21,0]],true]
+[34,"keys","input \"\\u001b[<32;57;22M\"",[0,[0,"mouse","drag","left",56,21,0]],true,[0,21,1,40]]
+[34,"keys","input \"\\u001b[<0;57;22m\"",[0,[0,"mouse","release","left",56,21,0]],true,[0,20,1,41,31,1,18]]
+[35,"app","pickedText()",[0,"pickedText"],"漢字"]
+[34,"keys","input \"\\u001b[<0;46;17M\"",[0,[0,"mouse","press","left",45,16,0]],true,[0,20,1,1,21,1,12]]
+[34,"keys","input \"\\u001b[<32;10;22M\"",[0,[0,"mouse","drag","left",9,21,0]],true,[0,16,1,42,21,1,43]]
+[34,"keys","input \"\\u001b[<0;10;22m\"",[0,[0,"mouse","release","left",9,21,0]],true,[0,15,1,44]]
+[35,"app","pickedText()",[0,"pickedText"],"not set one.\n\nIt reads"]
+[34,"event",[-1,26],[0,"turn-item.updated",[32,"item-10","assistant_message",10,"r1","completed",null,[-1,16],[-1,16],"And one more.\n\nWith a line."]],true,[0,11,1,44,12,1,42,13,1,10,15,1,11,16,1,1,17,1,43,19,2,13,21,1,1,22,1,15,23,1,1,24,1,45,26,1,46]]
+[35,"app","pickedText()",[0,"pickedText"],"not set one.\n\nIt reads"]
+[36,"flush","flush",null,[0,[37,0,[15]]]]
+[38,"end","end",null]
+trace 17 messages-05 two clicks choose a word, and three the whole line
+16 [-1,22]
+[23,"start","start",null,true,[0,0,1,20,1,1,1,2,1,1,3,1,1,4,1,1,5,1,1,6,1,1,7,1,1,8,1,1,9,1,1,10,1,1,11,1,1,12,1,1,13,1,21,14,1,1,15,1,1,16,1,1,17,1,1,18,1,1,19,1,1,20,1,1,21,1,1,22,1,1,23,1,1,24,1,1,25,1,1,26,1,1,27,1,1,28,3,22,31,1,6],[-1,13],[-1,14],[0,6,29]]
+[25,"stream","stream",[0,[26,"snapshot",1,null,false,[27,[-1,15],[-1,17],[0],[0],[0,[29,0,"local",[30,"item-11","user_message",11,"r1","completed",null,[-1,16],[-1,16],[-1,18],"user"]],[29,1,"local",[31,"item-12","command_execution",12,"r1","completed",null,[-1,16],[-1,16],"npm test","12 passed",0]],[29,2,"local",[32,"item-13","assistant_message",13,"r1","completed",null,[-1,16],[-1,16],[-1,19]]]],[0],[0]]]],true,[-1,23],[-1,21]]
+[33,"keys",[-1,27],[-1,28],true]
+[33,"keys",[-1,29],[-1,30],true]
+[35,"app","pickedText()",[0,"pickedText"],""]
+[34,"keys",[-1,27],[-1,28],true,[0,13,1,47]]
+[34,"keys",[-1,29],[-1,30],true,[0,12,1,17,31,1,35]]
+[35,"app","pickedText()",[0,"pickedText"],"always"]
+[34,"keys",[-1,27],[-1,28],true,[0,12,1,1,13,3,31]]
+[34,"keys",[-1,29],[-1,30],true,[0,12,1,34]]
+[35,"app","pickedText()",[0,"pickedText"],[-1,18]]
+[34,"keys","input \"\\u001b[<0;25;14M\"",[0,[0,"mouse","press","left",24,13,0]],true,[0,12,1,1,13,3,26]]
+[33,"keys","input \"\\u001b[<0;25;14m\"",[0,[0,"mouse","release","left",24,13,0]],true]
+[35,"app","pickedText()",[0,"pickedText"],""]
+[36,"flush","flush",null,[0,[37,0,[15]]]]
+[38,"end","end",null]
+trace 13 messages-06 a click still opens work and links, and a drag from them does not
+12 [-1,9]
+[23,"start","start",null,true,[-1,10],[-1,13],[-1,14],[0,6,29]]
+[25,"stream","stream",[0,[26,"snapshot",1,null,false,[27,[-1,15],[-1,17],[0],[0],[0,[29,0,"local",[30,"item-14","user_message",14,"r1","completed",null,[-1,16],[-1,16],[-1,18],"user"]],[29,1,"local",[31,"item-15","command_execution",15,"r1","completed",null,[-1,16],[-1,16],"npm test","12 passed",0]],[29,2,"local",[32,"item-16","assistant_message",16,"r1","completed",null,[-1,16],[-1,16],[-1,19]]]],[0],[0]]]],true,[-1,20],[-1,21]]
+[33,"keys","input \"\\u001b[<0;7;20M\"",[0,[0,"mouse","press","left",6,19,0]],true]
+[34,"keys","input \"\\u001b[<32;14;20M\"",[0,[0,"mouse","drag","left",13,19,0]],true,[0,19,1,48]]
+[25,"keys","input \"\\u001b[<0;14;20m\"",[0,[0,"mouse","release","left",13,19,0]],true,[0,18,2,49,31,1,18],[-1,32]]
+[35,"app","pickedText()",[0,"pickedText"],"npm test"]
+[25,"keys","input \"\\u001b[<0;8;20M\"",[0,[0,"mouse","press","left",7,19,0]],true,[0,18,1,1,19,1,11],[-1,33]]
+[25,"keys","input \"\\u001b[<0;8;20m\"",[0,[0,"mouse","release","left",7,19,0]],true,[0,14,3,8,17,1,1,18,2,51],[-1,32]]
+[25,"keys","input \"\\u001b[<0;35;22M\"",[0,[0,"mouse","press","left",34,21,0]],true,[0,18,1,11,19,1,53],[-1,33]]
+[25,"keys","input \"\\u001b[<0;35;22m\"",[0,[0,"mouse","release","left",34,21,0]],true,[0,21,1,54],[0,[-1,31],[0,"opened",[-1,34]]]]
+[39,"flush","flush",null,true,[0,31,1,55],[0,[37,0,[15]]]]
+[38,"end","end",null]
+trace 17 messages-07 each sent message has its actions below it
+16 [-1,9]
+[23,"start","start",null,true,[-1,10],[-1,13],[-1,14],[0,6,29]]
+[25,"stream","stream",[0,[26,"snapshot",1,null,false,[27,[-1,15],[-1,17],[0],[0],[0,[29,0,"local",[30,"item-17","user_message",17,"r1","completed",null,[-1,16],[-1,16],[-1,18],"user"]],[29,1,"local",[31,"item-18","command_execution",18,"r1","completed",null,[-1,16],[-1,16],"npm test","12 passed",0]],[29,2,"local",[32,"item-19","assistant_message",19,"r1","completed",null,[-1,16],[-1,16],[-1,19]]]],[0],[0]]]],true,[-1,20],[-1,21]]
+[25,"keys","input \"\\u001b[<0;6;18M\"",[0,[0,"mouse","press","left",5,17,0]],true,[0,17,1,56,31,1,57],[-1,35]]
+[38,"keys","input \"\\u001b[<0;6;18m\"",[0,[0,"mouse","release","left",5,17,0]]]
+[40,"keys","type \"Wait.\"",[0,[0,"char","W",0,1],[0,"char","a",0,1],[0,"char","i",0,1],[0,"char","t",0,1],[0,"char",".",0,1]],true,[0,29,1,58],[0,11,29]]
+[41,"keys","input \"\\u001b[<0;12;18M\"",[0,[0,"mouse","press","left",11,17,0]],true,[0,10,3,8,14,1,11,15,1,1,16,1,12,17,1,1,18,2,13,21,1,15,23,1,3,24,4,58,28,1,59,29,1,59,31,1,62],[-1,33],[0,6,29]]
+[38,"keys","input \"\\u001b[<0;12;18m\"",[0,[0,"mouse","release","left",11,17,0]]]
+[35,"app","text()",[0,"text"],"Wait.\n\n> The server always listens on 3000. Read the port from the environment, and keep 3000 as the default for everyone who has not set one.\n\n"]
+[38,"app","setText(\"\")",[0,"setText",""]]
+[40,"keys","input \"\\u001b[<0;19;13M\"",[0,[0,"mouse","press","left",18,12,0]],true,[0,10,1,1,11,1,1,12,1,1,14,3,8,18,1,11,19,1,1,20,1,12,21,1,1,22,2,13,24,1,1,25,1,15,26,1,1,27,1,3,28,2,63,31,1,65],[0,59,29]]
+[38,"keys","input \"\\u001b[<0;19;13m\"",[0,[0,"mouse","release","left",18,12,0]]]
+[35,"app","text()",[0,"text"],[-1,18]]
+[34,"app","toggleMouse()",[0,"toggleMouse"],true,[0,14,1,1,15,2,8,31,1,66]]
+[38,"app","setText(\"\")",[0,"setText",""]]
+[36,"flush","flush",null,[0,[37,0,[15]]]]
+[38,"end","end",null]
+trace 32 messages-08 the right button opens a menu of what fits the place
+31 [-1,9]
+[23,"start","start",null,true,[-1,10],[-1,13],[-1,14],[0,6,29]]
+[25,"stream","stream",[0,[26,"snapshot",1,null,false,[27,[-1,15],[-1,17],[0],[0],[0,[29,0,"local",[30,"item-20","user_message",20,"r1","completed",null,[-1,16],[-1,16],[-1,18],"user"]],[29,1,"local",[31,"item-21","command_execution",21,"r1","completed",null,[-1,16],[-1,16],"npm test","12 passed",0]],[29,2,"local",[32,"item-22","assistant_message",22,"r1","completed",null,[-1,16],[-1,16],[-1,19]]]],[0],[0]]]],true,[-1,20],[-1,21]]
+[40,"keys","input \"\\u001b[<2;17;16M\"",[0,[0,"mouse","press","right",16,15,0]],true,[0,16,6,67],[0]]
+[38,"keys","input \"\\u001b[<2;17;16m\"",[0,[0,"mouse","release","right",16,15,0]]]
+[41,"keys","input \"\\u001b[<0;22;18M\"",[0,[0,"mouse","press","left",21,17,0]],true,[0,16,1,9,17,1,73,18,1,1,19,1,11,20,1,1,21,1,12,31,1,57],[-1,35],[0,6,29]]
+[42,"keys","input \"\\u001b[<0;22;18m\"",[0,[0,"mouse","release","left",21,17,0]],[0,[0,"menu",null]]]
+[41,"keys","input \"\\u001b[<2;8;20M\"",[0,[0,"mouse","press","right",7,19,0]],true,[0,17,1,10,20,5,74],[-1,33],[0]]
+[38,"keys","input \"\\u001b[<2;8;20m\"",[0,[0,"mouse","release","right",7,19,0]]]
+[41,"keys","input \"\\u001b[<0;13;23M\"",[0,[0,"mouse","press","left",12,22,0]],true,[0,20,1,1,21,1,12,22,1,1,23,2,13,31,1,79],[0,[0,"copied","12 passed"]],[0,6,29]]
+[38,"keys","input \"\\u001b[<0;13;23m\"",[0,[0,"mouse","release","left",12,22,0]]]
+[40,"keys","input \"\\u001b[<2;35;22M\"",[0,[0,"mouse","press","right",34,21,0]],true,[0,22,7,80],[0]]
+[38,"keys","input \"\\u001b[<2;35;22m\"",[0,[0,"mouse","release","right",34,21,0]]]
+[34,"keys","press down",[0,[0,"down","",0,1]],true,[0,23,1,87]]
+[34,"keys","press down",[0,[0,"down","",0,1]],true,[0,23,1,81,24,1,88]]
+[41,"keys","press enter",[0,[0,"enter","",0,1]],true,[0,21,1,54,22,1,1,23,2,13,25,1,1,26,1,15,27,1,1,28,1,3,31,1,89],[0,[-1,31],[0,"copied",[-1,34]]],[0,6,29]]
+[25,"keys","input \"\\u001b[<0;54;16M\"",[0,[0,"mouse","press","left",53,15,0]],true,[0,21,1,12],[-1,33]]
+[34,"keys","input \"\\u001b[<32;73;16M\"",[0,[0,"mouse","drag","left",72,15,0]],true,[0,15,1,90]]
+[34,"keys","input \"\\u001b[<0;73;16m\"",[0,[0,"mouse","release","left",72,15,0]],true,[0,14,1,91,31,1,18]]
+[40,"keys","input \"\\u001b[<2;55;16M\"",[0,[0,"mouse","press","right",54,15,0]],true,[0,14,1,1,16,8,92],[0]]
+[38,"keys","input \"\\u001b[<2;55;16m\"",[0,[0,"mouse","release","right",54,15,0]]]
+[40,"keys","input \"\\u001b[<0;50;19M\"",[0,[0,"mouse","press","left",49,18,0]],true,[0,13,3,8,16,1,1,17,1,11,18,1,1,19,1,12,20,1,1,21,2,13,23,1,1,24,1,15,26,1,3,27,1,100,28,1,59,29,1,59,31,1,62],[0,6,29]]
+[38,"keys","input \"\\u001b[<0;50;19m\"",[0,[0,"mouse","release","left",49,18,0]]]
+[35,"app","text()",[0,"text"],"> from the environment\n\n"]
+[40,"keys","input \"\\u001b[<2;7;20M\"",[0,[0,"mouse","press","right",6,19,0]],true,[0,20,5,101],[0]]
+[38,"keys","input \"\\u001b[<2;7;20m\"",[0,[0,"mouse","release","right",6,19,0]]]
+[43,"keys","input \"\\u001b[<0;12;24M\"",[0,[0,"mouse","press","left",11,23,0]],true,[0,20,1,1,21,2,13,23,1,1,24,1,15,31,1,106],[0,[0,[-1,11],[44,"thread.fork","<<u2>>","user","web","t1","<<u3>>",[45,"run","r1"],"Read the port from the environment fork"]]],[0,6,29]]
+[38,"keys","input \"\\u001b[<0;12;24m\"",[0,[0,"mouse","release","left",11,23,0]]]
+[46,"tick","tick 0",0,true,[0,0,1,107,13,1,2,14,1,1,15,1,1,17,1,1,19,1,1,21,1,1,22,1,1,24,1,1,26,1,1,27,1,1,28,2,3,31,1,108],[0,[0,[-1,11],[24,"thread.visit","<<u4>>","<<u3>>",[-1,12]]]],[0,[0,"terminal","\u001b]0;Untitled · t3tui\u0007"]],[0,[37,0,[15]],[37,1,[15]],[37,2,[15]],[47,"time"]]]
+[42,"nothing","session.sent(\"thread.fork\")",null,[0,[0,"thread.id","<<u3>>"]]]
+[38,"flush","flush",null]
+[38,"end","end",null]
+trace 12 messages-09 the menu closes on a key, a click beside it, and stays inside the window
+11 [-1,36]
+[23,"start","start",null,true,[0,0,2,0,2,1,1,3,1,1,4,1,1,5,1,1,6,2,1,8,1,1,9,1,1,10,1,1,11,1,1,12,1,1,13,1,1,14,1,1,15,1,1,16,4,3],[-1,13],[-1,14],[0,6,17]]
+[25,"stream","stream",[0,[26,"snapshot",1,null,false,[27,[-1,15],[-1,17],[0],[0],[0,[29,0,"local",[30,"item-23","user_message",23,"r1","completed",null,[-1,16],[-1,16],[-1,18],"user"]],[29,1,"local",[31,"item-24","command_execution",24,"r1","completed",null,[-1,16],[-1,16],"npm test","12 passed",0]],[29,2,"local",[32,"item-25","assistant_message",25,"r1","completed",null,[-1,16],[-1,16],[-1,19]]]],[0],[0]]]],true,[0,0,1,7,3,3,8,7,1,11,9,1,12,11,2,13,14,1,15],[-1,21]]
+[40,"keys","input \"\\u001b[<2;6;15M\"",[0,[0,"mouse","press","right",5,14,0]],true,[0,15,5,109],[0]]
+[38,"keys","input \"\\u001b[<2;6;15m\"",[0,[0,"mouse","release","right",5,14,0]]]
+[40,"keys","press escape",[0,[0,"escape","",0,1]],true,[0,15,1,1,16,4,3],[0,6,17]]
+[40,"keys","input \"\\u001b[<2;87;15M\"",[0,[0,"mouse","press","right",86,14,0]],true,[0,15,5,114],[0]]
+[38,"keys","input \"\\u001b[<2;87;15m\"",[0,[0,"mouse","release","right",86,14,0]]]
+[40,"keys","input \"\\u001b[<0;3;2M\"",[0,[0,"mouse","press","left",2,1,0]],true,[0,15,1,1,16,4,3],[0,6,17]]
+[42,"keys","input \"\\u001b[<0;3;2m\"",[0,[0,"mouse","release","left",2,1,0]],[0,[0,"menu",null]]]
+[36,"flush","flush",null,[0,[37,0,[15]]]]
+[38,"end","end",null]
+trace 29 messages-10 a drag that begins in a message passes over the work, either way, and lights up what it takes
+28 [-1,37]
+[23,"start","start",null,true,[0,0,2,0,2,1,1,3,1,1,4,1,1,5,1,1,6,1,1,7,1,1,8,1,1,9,1,1,10,1,1,11,1,1,12,1,1,13,1,1,14,1,1,15,1,1,16,2,1,18,1,1,19,1,1,20,1,1,21,1,1,22,1,1,23,1,1,24,1,1,25,1,1,26,1,1,27,1,1,28,1,1,29,1,1,30,1,1,31,1,1,32,1,1,33,1,1,34,1,1,35,1,1,36,4,3],[-1,13],[-1,14],[0,6,37]]
+[25,"stream","stream",[0,[26,"snapshot",1,null,false,[27,[-1,15],[-1,17],[0],[0],[0,[29,0,"local",[32,"item-26","assistant_message",26,"r1","completed",null,[-1,16],[-1,16],"First I look."]],[29,1,"local",[31,"item-27","command_execution",27,"r1","completed",null,[-1,16],[-1,16],"npm test","12 passed",0]],[29,2,"local",[32,"item-28","sent_message",28,"r1","completed",null,[-1,16],[-1,16],"Halfway there."]],[29,3,"local",[31,"item-29","command_execution",29,"r1","completed",null,[-1,16],[-1,16],"git status","clean tree",0]],[29,4,"local",[31,"item-30","command_execution",30,"r1","completed",null,[-1,16],[-1,16],"git log","one commit",0]],[29,5,"local",[32,"item-31","assistant_message",31,"r1","completed",null,[-1,16],[-1,16],"All done."]]],[0],[0]]]],true,[-1,38],[-1,21]]
+[33,"keys","input \"\\u001b[<0;3;27M\"",[0,[0,"mouse","press","left",2,26,0]],true]
+[34,"keys",[-1,39],[-1,40],true,[-1,41]]
+[34,"keys",[-1,42],[-1,43],true,[0,25,1,126,39,1,18]]
+[35,"app","pickedText()",[0,"pickedText"],"First I look.\n\nHalfway there.\n\nAll done."]
+[34,"keys","input \"\\u001b[<0;11;35M\"",[0,[0,"mouse","press","left",10,34,0]],true,[-1,44]]
+[34,"keys","input \"\\u001b[<32;3;27M\"",[0,[0,"mouse","drag","left",2,26,0]],true,[-1,41]]
+[34,"keys","input \"\\u001b[<0;3;27m\"",[0,[0,"mouse","release","left",2,26,0]],true,[0,25,1,126]]
+[35,"app","pickedText()",[0,"pickedText"],"First I look.\n\nHalfway there.\n\nAll done."]
+[34,"keys",[-1,45],[-1,46],true,[-1,44]]
+[25,"keys","input \"\\u001b[<0;8;29m\"",[0,[0,"mouse","release","left",7,28,0]],true,[0,25,1,119,26,1,1,27,2,51],[-1,32]]
+[25,"keys",[-1,47],[-1,48],true,[0,27,1,11,28,1,53],[-1,33]]
+[25,"keys","input \"\\u001b[<0;6;33m\"",[0,[0,"mouse","release","left",5,32,0]],true,[0,23,1,119,25,1,11,26,1,53,27,1,1,28,1,120,30,3,127],[-1,32]]
+[25,"keys",[-1,24],[-1,25],true,[0,32,1,130],[-1,33]]
+[34,"keys",[-1,39],[-1,40],true,[0,23,1,123,28,1,124,34,1,125]]
+[34,"keys",[-1,42],[-1,43],true,[0,22,1,126]]
+[35,"app","pickedText()",[0,"pickedText"],"First I look.\n\nHalfway there.\n\nAll done."]
+[34,"keys",[-1,24],[-1,25],true,[0,22,1,1,23,1,131,28,1,120,34,1,122]]
+[34,"keys","input \"\\u001b[<32;15;27M\"",[0,[0,"mouse","drag","left",14,26,0]],true,[0,23,1,123]]
+[25,"keys","input \"\\u001b[<0;15;27m\"",[0,[0,"mouse","release","left",14,26,0]],true,[0,22,1,126,25,2,51],[-1,32]]
+[35,"app","pickedText()",[0,"pickedText"],"First I look."]
+[25,"keys","input \"\\u001b[<0;1;24M\"",[0,[0,"mouse","press","left",0,23,0]],true,[0,22,1,1,23,1,119,25,1,11,26,1,53],[-1,33]]
+[34,"keys",[-1,39],[-1,40],true,[0,23,1,123,28,1,124,34,1,125]]
+[34,"keys",[-1,42],[-1,43],true,[0,22,1,126]]
+[35,"app","pickedText()",[0,"pickedText"],"First I look.\n\nHalfway there.\n\nAll done."]
+[36,"flush","flush",null,[0,[37,0,[15]]]]
+[38,"end","end",null]
+trace 29 messages-11 a drag that begins in work takes it where that is open, and leaves it out where it is not
+28 [-1,37]
+[23,"start","start",null,true,[0,0,2,0,2,1,1,3,1,1,4,1,1,5,1,1,6,1,1,7,1,1,8,1,1,9,1,1,10,1,1,11,1,1,12,1,1,13,1,1,14,1,1,15,1,1,16,2,1,18,1,1,19,1,1,20,1,1,21,1,1,22,1,1,23,1,1,24,1,1,25,1,1,26,1,1,27,1,1,28,1,1,29,1,1,30,1,1,31,1,1,32,1,1,33,1,1,34,1,1,35,1,1,36,4,3],[-1,13],[-1,14],[0,6,37]]
+[25,"stream","stream",[0,[26,"snapshot",1,null,false,[27,[-1,15],[-1,17],[0],[0],[0,[29,0,"local",[32,"item-32","assistant_message",32,"r1","completed",null,[-1,16],[-1,16],"First I look."]],[29,1,"local",[31,"item-33","command_execution",33,"r1","completed",null,[-1,16],[-1,16],"npm test","12 passed",0]],[29,2,"local",[32,"item-34","sent_message",34,"r1","completed",null,[-1,16],[-1,16],"Halfway there."]],[29,3,"local",[31,"item-35","command_execution",35,"r1","completed",null,[-1,16],[-1,16],"git status","clean tree",0]],[29,4,"local",[31,"item-36","command_execution",36,"r1","completed",null,[-1,16],[-1,16],"git log","one commit",0]],[29,5,"local",[32,"item-37","assistant_message",37,"r1","completed",null,[-1,16],[-1,16],"All done."]]],[0],[0]]]],true,[-1,38],[-1,21]]
+[33,"keys",[-1,49],[-1,50],true]
+[34,"keys",[-1,39],[-1,40],true,[0,30,1,124,34,1,125]]
+[34,"keys",[-1,42],[-1,43],true,[0,29,1,126,39,1,18]]
+[35,"app","pickedText()",[0,"pickedText"],"Halfway there.\n\nAll done."]
+[34,"keys","input \"\\u001b[<0;5;33M\"",[0,[0,"mouse","press","left",4,32,0]],true,[0,29,1,1,30,1,120,34,1,122]]
+[34,"keys",[-1,39],[-1,40],true,[0,34,1,125]]
+[34,"keys",[-1,42],[-1,43],true,[0,33,1,126]]
+[35,"app","pickedText()",[0,"pickedText"],"All done."]
+[34,"keys",[-1,45],[-1,46],true,[0,33,1,1,34,1,122]]
+[25,"keys","input \"\\u001b[<0;8;29m\"",[0,[0,"mouse","release","left",7,28,0]],true,[0,25,1,119,26,1,1,27,2,51],[-1,32]]
+[25,"keys",[-1,49],[-1,50],true,[0,27,1,11,28,1,53],[-1,33]]
+[34,"keys","input \"\\u001b[<32;15;29M\"",[0,[0,"mouse","drag","left",14,28,0]],true,[0,28,1,132]]
+[25,"keys","input \"\\u001b[<0;15;29m\"",[0,[0,"mouse","release","left",14,28,0]],true,[0,27,2,133],[-1,32]]
+[35,"app","pickedText()",[0,"pickedText"],"12 passed"]
+[25,"keys",[-1,49],[-1,50],true,[0,27,1,11,28,1,53],[-1,33]]
+[34,"keys","input \"\\u001b[<32;16;31M\"",[0,[0,"mouse","drag","left",15,30,0]],true,[0,28,1,132,30,1,124]]
+[34,"keys","input \"\\u001b[<0;16;31m\"",[0,[0,"mouse","release","left",15,30,0]],true,[0,27,1,135]]
+[35,"app","pickedText()",[0,"pickedText"],"12 passed\n\nHalfway there."]
+[34,"keys",[-1,47],[-1,48],true,[0,27,1,11,28,1,53,30,1,120]]
+[25,"keys","input \"\\u001b[<0;6;33m\"",[0,[0,"mouse","release","left",5,32,0]],true,[0,23,1,119,25,1,11,26,1,53,27,1,1,28,1,120,30,3,127],[-1,32]]
+[25,"keys","input \"\\u001b[<0;9;32M\"",[0,[0,"mouse","press","left",8,31,0]],true,[0,32,1,130],[-1,33]]
+[34,"keys","input \"\\u001b[<32;15;33M\"",[0,[0,"mouse","drag","left",14,32,0]],true,[0,31,2,136]]
+[25,"keys","input \"\\u001b[<0;15;33m\"",[0,[0,"mouse","release","left",14,32,0]],true,[0,30,1,138,32,1,139],[-1,32]]
+[35,"app","pickedText()",[0,"pickedText"],"git status\n$ git log"]
+[36,"flush","flush",null,[0,[37,0,[15]]]]
+[38,"end","end",null]
+trace 25 messages-12 held past an edge, the view moves and the choice with it
+24 [-1,36]
+[23,"start","start",null,true,[0,0,2,0,2,1,1,3,1,1,4,1,1,5,1,1,6,2,1,8,1,1,9,1,1,10,1,1,11,1,1,12,1,1,13,1,1,14,1,1,15,1,1,16,4,3],[-1,13],[-1,14],[0,6,17]]
+[25,"stream","stream",[0,[26,"snapshot",1,null,false,[27,[-1,15],[-1,17],[0],[0],[0,[29,0,"local",[30,"item-38","user_message",38,"r1","completed",null,[-1,16],[-1,16],"line 1\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8\nline 9\nline 10\nline 11\nline 12\nline 13\nline 14\nline 15\nline 16\nline 17\nline 18\nline 19\nline 20\nline 21\nline 22\nline 23\nline 24\nline 25\nline 26\nline 27\nline 28\nline 29\nline 30\nline 31\nline 32\nline 33\nline 34\nline 35\nline 36\nline 37\nline 38\nline 39\nline 40\nline 41\nline 42\nline 43\nline 44\nline 45\nline 46\nline 47\nline 48\nline 49\nline 50\nline 51\nline 52\nline 53\nline 54\nline 55\nline 56\nline 57\nline 58\nline 59\nline 60","user"]]],[0],[0]]]],true,[0,0,1,7,2,13,140],[-1,21]]
+[33,"keys","input \"\\u001b[<0;11;14M\"",[0,[0,"mouse","press","left",10,13,0]],true]
+[34,"keys","input \"\\u001b[<32;5;1M\"",[0,[0,"mouse","drag","left",4,0,0]],true,[0,2,12,153]]
+[39,"tick","tick 55",55,true,[0,2,2,165,4,8,153,12,3,167],[0,[37,0,[15]],[47,"time"]]]
+[39,"tick","tick 55",55,true,[0,2,4,170,6,5,153,11,4,174],[0,[47,"time"]]]
+[39,"tick","tick 55",55,true,[0,2,4,178,6,2,172,8,3,153,11,2,182,13,1,174,14,1,184],[0,[47,"time"]]]
+[39,"tick","tick 55",55,true,[0,2,4,185,6,2,180,8,2,172,10,3,189,13,1,156,14,1,192],[0,[47,"time"]]]
+[39,"tick","tick 55",55,true,[0,2,4,193,6,2,187,8,2,180,10,2,197,12,1,189,13,1,154,14,1,199],[0,[47,"time"]]]
+[39,"tick","tick 55",55,true,[0,2,4,200,6,2,195,8,2,187,10,2,204,12,1,197,13,1,173,14,1,206],[0,[47,"time"]]]
+[39,"tick","tick 55",55,true,[0,2,4,207,6,2,202,8,1,195,9,3,211,12,2,180,14,1,214],[0,[47,"time"]]]
+[39,"tick","tick 55",55,true,[0,2,4,215,6,2,209,8,1,202,9,2,219,11,1,211,12,2,187,14,1,221],[0,[47,"time"]]]
+[39,"tick","tick 55",55,true,[0,2,4,222,6,2,217,8,3,226,11,1,203,12,2,195,14,1,229],[0,[47,"time"]]]
+[39,"tick","tick 55",55,true,[0,2,4,230,6,2,224,8,2,234,10,1,226,11,1,210,12,2,202,14,1,236],[0,[47,"time"]]]
+[39,"tick","tick 55",55,true,[0,2,4,237,6,1,232,7,3,241,10,2,217,12,2,209,14,1,244],[0,[47,"time"]]]
+[39,"tick","tick 55",55,true,[0,2,4,245,6,1,239,7,2,249,9,1,241,10,2,224,12,2,217,14,1,251],[0,[47,"time"]]]
+[39,"tick","tick 55",55,true,[0,2,4,252,6,1,247,7,2,256,9,1,249,10,2,232,12,2,224,14,1,258],[0,[47,"time"]]]
+[39,"tick","tick 55",55,true,[0,2,7,259,9,1,248,10,2,239,12,2,232,14,1,266],[0,[47,"time"]]]
+[34,"keys","input \"\\u001b[<0;5;1m\"",[0,[0,"mouse","release","left",4,0,0]],true,[0,3,1,267,19,1,18]]
+[35,"app","pickedText()",[0,"pickedText"],"line 23\nline 24\nline 25\nline 26\nline 27\nline 28\nline 29\nline 30\nline 31\nline 32\nline 33\nline 34\nline 35\nline 36\nline 37\nline 38\nline 39\nline 40\nline 41\nline 42\nline 43\nline 44\nline 45\nline 46\nline 47\nline 48\nline 49\nline 50\nline 51\nline 52\nline 53\nline 54\nline 55\nline 56\nline 57\nline 58\nline 59\nline 60"]
+[36,"tick","tick 120",120,[0,[47,"time"]]]
+[35,"app","pickedText()",[0,"pickedText"],"line 23\nline 24\nline 25\nline 26\nline 27\nline 28\nline 29\nline 30\nline 31\nline 32\nline 33\nline 34\nline 35\nline 36\nline 37\nline 38\nline 39\nline 40\nline 41\nline 42\nline 43\nline 44\nline 45\nline 46\nline 47\nline 48\nline 49\nline 50\nline 51\nline 52\nline 53\nline 54\nline 55\nline 56\nline 57\nline 58\nline 59\nline 60"]
+[38,"flush","flush",null]
+[38,"end","end",null]
+trace 10 messages-13 while the agent writes, a choice holds the view until it is let go
+9 [-1,36]
+[23,"start","start",null,true,[0,0,2,0,2,1,1,3,1,1,4,1,1,5,1,1,6,2,1,8,1,1,9,1,1,10,1,1,11,1,1,12,1,1,13,1,1,14,1,1,15,1,1,16,4,3],[-1,13],[-1,14],[0,6,17]]
+[25,"stream","stream",[0,[26,"snapshot",1,null,false,[27,[-1,15],[0,[48,"r1","running",[-1,7]]],[0],[0],[0,[29,0,"local",[30,"item-39","user_message",39,"r1","completed",null,[-1,16],[-1,16],"line 1\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8\nline 9\nline 10\nline 11\nline 12\nline 13\nline 14\nline 15\nline 16\nline 17\nline 18\nline 19\nline 20\nline 21\nline 22\nline 23\nline 24\nline 25\nline 26\nline 27\nline 28\nline 29\nline 30\nline 31\nline 32\nline 33\nline 34\nline 35\nline 36\nline 37\nline 38\nline 39\nline 40","user"]]],[0],[0]]]],true,[0,0,1,7,2,2,222,4,2,215,6,2,207,8,2,200,10,1,193,11,1,268,12,1,152,13,2,269,17,1,271],[-1,21]]
+[33,"keys","input \"\\u001b[<0;5;10M\"",[0,[0,"mouse","press","left",4,9,0]],true]
+[34,"keys","input \"\\u001b[<32;11;10M\"",[0,[0,"mouse","drag","left",10,9,0]],true,[0,9,1,210,14,1,272]]
+[34,"keys","input \"\\u001b[<0;11;10m\"",[0,[0,"mouse","release","left",10,9,0]],true,[0,8,1,267,19,1,18]]
+[34,"event",[-1,26],[0,"turn-item.updated",[32,"item-40","assistant_message",40,"r1","completed",null,[-1,16],[-1,16],"a\n\nb\n\nc"]],true,[0,10,1,273,13,1,1,14,1,274]]
+[49,"keys","press ctrl+c",[0,[0,"char","c",4,1]],true,[0,2,2,200,4,2,193,6,1,10,7,1,1,8,1,275,9,1,1,10,1,276,11,1,1,12,1,277,13,2,269,19,1,19],[0,[0,"copied","line 38"]],[0,[0,"anchor",null]]]
+[36,"flush","flush",null,[0,[37,0,[15]]]]
+[38,"end","end",null]
+trace 26 messages-14 the agent's text is chosen the same way, also while it is written, and code keeps only its own spaces
+12 [-1,9]
+[23,"start","start",null,true,[-1,10],[-1,13],[-1,14],[0,6,29]]
+[25,"stream","stream",[0,[26,"snapshot",1,null,false,[27,[-1,15],[-1,17],[0],[0],[0,[29,0,"local",[50,"item-41","assistant_message",41,"r1","completed",null,[-1,16],[-1,16],false,[-1,51]]]],[0],[0]]]],true,[-1,52],[-1,21]]
+[33,"keys","input \"\\u001b[<0;6;21M\"",[0,[0,"mouse","press","left",5,20,0]],true]
+[34,"keys","input \"\\u001b[<32;15;21M\"",[0,[0,"mouse","drag","left",14,20,0]],true,[0,20,1,282]]
+[34,"keys",[-1,53],[-1,54],true,[0,19,1,283,31,1,18]]
+[35,"app","pickedText()",[0,"pickedText"],"reads PORT"]
+[34,"keys","input \"\\u001b[<0;3;23M\"",[0,[0,"mouse","press","left",2,22,0]],true,[0,19,1,1,20,1,278]]
+[34,"keys","input \"\\u001b[<32;12;27M\"",[0,[0,"mouse","drag","left",11,26,0]],true,[0,22,1,284,23,1,37,24,1,285,25,1,38,26,1,286]]
+[34,"keys","input \"\\u001b[<0;12;27m\"",[0,[0,"mouse","release","left",11,26,0]],true,[0,21,1,34]]
+[35,"app","pickedText()",[0,"pickedText"],"if (port) {\n  listen(port)\n}\n\nPORT alone"]
+[36,"flush","flush",null,[0,[37,0,[15]]]]
+[38,"end","end",null]
+12 [-1,9]
+[23,"start","start",null,true,[-1,10],[0,[0,[-1,11],[24,"thread.visit","<<u2>>","t1",[-1,12]]]],[-1,14],[0,6,29]]
+[25,"stream","stream",[0,[26,"snapshot",1,null,false,[27,[-1,15],[-1,17],[0],[0],[0,[29,0,"local",[50,"item-42","assistant_message",42,"r1","completed",null,[-1,16],[-1,16],true,[-1,51]]]],[0],[0]]]],true,[-1,52],[-1,21]]
+[33,"keys","input \"\\u001b[<0;6;21M\"",[0,[0,"mouse","press","left",5,20,0]],true]
+[34,"keys","input \"\\u001b[<32;15;21M\"",[0,[0,"mouse","drag","left",14,20,0]],true,[0,20,1,282]]
+[34,"keys",[-1,53],[-1,54],true,[0,19,1,283,31,1,18]]
+[35,"app","pickedText()",[0,"pickedText"],"reads PORT"]
+[34,"keys","input \"\\u001b[<0;3;23M\"",[0,[0,"mouse","press","left",2,22,0]],true,[0,19,1,1,20,1,278]]
+[34,"keys","input \"\\u001b[<32;12;27M\"",[0,[0,"mouse","drag","left",11,26,0]],true,[0,22,1,284,23,1,37,24,1,285,25,1,38,26,1,286]]
+[34,"keys","input \"\\u001b[<0;12;27m\"",[0,[0,"mouse","release","left",11,26,0]],true,[0,21,1,34]]
+[35,"app","pickedText()",[0,"pickedText"],"if (port) {\n  listen(port)\n}\n\nPORT alone"]
+[36,"flush","flush",null,[0,[37,0,[15]]]]
+[38,"end","end",null]
+trace 17 messages-15 chosen text has buttons above it, which quote and copy it
+16 [-1,9]
+[23,"start","start",null,true,[-1,10],[-1,13],[-1,14],[0,6,29]]
+[25,"stream","stream",[0,[26,"snapshot",1,null,false,[27,[-1,15],[-1,17],[0],[0],[0,[29,0,"local",[30,"item-43","user_message",43,"r1","completed",null,[-1,16],[-1,16],[-1,18],"user"]],[29,1,"local",[31,"item-44","command_execution",44,"r1","completed",null,[-1,16],[-1,16],"npm test","12 passed",0]],[29,2,"local",[32,"item-45","assistant_message",45,"r1","completed",null,[-1,16],[-1,16],[-1,19]]]],[0],[0]]]],true,[-1,20],[-1,21]]
+[33,"keys",[-1,55],[-1,56],true]
+[34,"keys","input \"\\u001b[<32;15;22M\"",[0,[0,"mouse","drag","left",14,21,0]],true,[0,21,1,287]]
+[34,"keys",[-1,57],[-1,58],true,[0,20,1,283,31,1,18]]
+[25,"keys","input \"\\u001b[<0;15;21M\"",[0,[0,"mouse","press","left",14,20,0]],true,[0,20,1,1,21,1,12,31,1,19],[-1,59]]
+[38,"keys",[-1,53],[-1,54]]
+[34,"keys",[-1,55],[-1,56],true,[0,21,1,288]]
+[34,"keys","input \"\\u001b[<32;15;22M\"",[0,[0,"mouse","drag","left",14,21,0]],true,[0,21,1,287]]
+[34,"keys",[-1,57],[-1,58],true,[0,20,1,283,31,1,18]]
+[34,"keys","input \"\\u001b[<0;8;21M\"",[0,[0,"mouse","press","left",7,20,0]],true,[0,13,3,8,16,1,1,17,1,11,19,1,12,20,1,1,21,2,13,23,1,1,24,1,15,26,1,3,27,1,289,28,1,59,29,1,59,31,1,62]]
+[38,"keys","input \"\\u001b[<0;8;21m\"",[0,[0,"mouse","release","left",7,20,0]]]
+[35,"app","text()",[0,"text"],"> reads PORT\n\n"]
+[35,"app","pickedText()",[0,"pickedText"],""]
+[36,"flush","flush",null,[0,[37,0,[15]]]]
+[38,"end","end",null]
+trace 12 messages-16 the settings turn the buttons above chosen text off, and stay open
+11 [-1,9]
+[23,"start","start",null,true,[-1,10],[-1,13],[-1,14],[0,6,29]]
+[25,"stream","stream",[0,[26,"snapshot",1,null,false,[27,[-1,15],[-1,17],[0],[0],[0,[29,0,"local",[30,"item-46","user_message",46,"r1","completed",null,[-1,16],[-1,16],[-1,18],"user"]],[29,1,"local",[31,"item-47","command_execution",47,"r1","completed",null,[-1,16],[-1,16],"npm test","12 passed",0]],[29,2,"local",[32,"item-48","assistant_message",48,"r1","completed",null,[-1,16],[-1,16],[-1,19]]]],[0],[0]]]],true,[-1,20],[-1,21]]
+[40,"app","pickSettings()",[0,"pickSettings"],true,[0,4,11,290],[0,10,5]]
+[51,"keys","press enter",[0,[0,"enter","",0,1]],true,[0,7,1,301],1,[2,[-1,0],"env-1",null,false,34,false,38,true,false,true,true,true,"",[0],""]]
+[40,"keys","press escape",[0,[0,"escape","",0,1]],true,[0,4,1,1,5,1,1,6,1,1,7,1,1,8,1,1,9,1,1,10,1,1,11,1,1,12,1,1,13,1,1,14,1,1],[0,6,29]]
+[33,"keys",[-1,55],[-1,56],true]
+[34,"keys","input \"\\u001b[<32;15;22M\"",[0,[0,"mouse","drag","left",14,21,0]],true,[0,21,1,287]]
+[34,"keys",[-1,57],[-1,58],true,[0,31,1,18]]
+[35,"app","pickedText()",[0,"pickedText"],"reads PORT"]
+[36,"flush","flush",null,[0,[37,0,[15]]]]
+[38,"end","end",null]
+trace 12 messages-17 the menu copies what is selected when it is clicked
+11 [-1,9]
+[23,"start","start",null,true,[-1,10],[-1,13],[-1,14],[0,6,29]]
+[25,"stream","stream",[0,[26,"snapshot",1,null,false,[27,[-1,15],[-1,17],[0],[0],[0,[29,0,"local",[30,"item-49","user_message",49,"r1","completed",null,[-1,16],[-1,16],[-1,18],"user"]],[29,1,"local",[31,"item-50","command_execution",50,"r1","completed",null,[-1,16],[-1,16],"npm test","12 passed",0]],[29,2,"local",[32,"item-51","assistant_message",51,"r1","completed",null,[-1,16],[-1,16],[-1,19]]]],[0],[0]]]],true,[-1,20],[-1,21]]
+[33,"keys",[-1,55],[-1,56],true]
+[34,"keys","input \"\\u001b[<32;15;22M\"",[0,[0,"mouse","drag","left",14,21,0]],true,[0,21,1,287]]
+[34,"keys",[-1,57],[-1,58],true,[0,20,1,283,31,1,18]]
+[40,"keys","input \"\\u001b[<2;8;22M\"",[0,[0,"mouse","press","right",7,21,0]],true,[0,20,1,1,22,7,302],[0]]
+[38,"keys","input \"\\u001b[<2;8;22m\"",[0,[0,"mouse","release","right",7,21,0]]]
+[41,"keys","input \"\\u001b[<0;13;24M\"",[0,[0,"mouse","press","left",12,23,0]],true,[0,21,1,12,22,1,1,23,2,13,25,1,1,26,1,15,27,1,1,28,1,3,31,1,19],[-1,59],[0,6,29]]
+[38,"keys","input \"\\u001b[<0;13;24m\"",[0,[0,"mouse","release","left",12,23,0]]]
+[36,"flush","flush",null,[0,[37,0,[15]]]]
+[38,"end","end",null]

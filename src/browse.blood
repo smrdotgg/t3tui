@@ -1,0 +1,592 @@
+/// The folders on the server, one at a time, to find the one a project should be made of. The
+/// functions that ask the server take the app, whose `browser` this is.
+namespace browse
+
+/// A row of the browser: `kind` is "add", "create", "new", "folder" or "place".
+pub struct Row {
+    pub kind: str
+    pub label: str
+    pub path: str
+    pub detail: str = ""
+}
+
+pub struct Folder {
+    pub name: str
+    pub path: str
+}
+
+@derive(Copy, Eq, Show)
+pub enum State {
+    Loading
+    Ready
+    Missing
+    Failed
+}
+
+/// What the server found in one folder.
+pub struct Found {
+    pub state: State = .Loading
+    /// The folder's whole path, as the server knows it.
+    pub path: str = ""
+    pub folders: Vec<Folder> = []
+    pub problem: str = ""
+}
+
+pub struct Browser {
+    pub on: bool = false
+    pub editor: editor.Editor = editor.Editor.one_line()
+    pub rows: Vec<Row> = []
+    pub at: i64 = 0
+    pub busy: bool = false
+    /// While a new folder is given its name: what is typed is only that, and finds nothing.
+    pub naming: bool = false
+    /// Why the server did not add the folder, or "".
+    pub error: str = ""
+    pub repositories: Vec<str> = []
+    /// Where the field was last drawn: a press there is for `editor`.
+    pub area: cells.Rect = cells.Rect { x: 0, y: 0, columns: 0, rows: 0 }
+    /// Tells this browser from the one before it, whose answers may still come.
+    pub turn: i64 = 0
+    /// Folders worth starting from. The first is where it opens.
+    pub places: Vec<Row> = []
+    pub known: Map<str, Found> = Map.new()
+    /// What to highlight in the folder being opened: a name, "" for its first folder, or none for
+    /// the top row.
+    pub seek: Option<str> = .None
+    /// When the server was last asked, so a quick answer shows no spinner.
+    pub asked: i64 = 0
+    /// Set when enter was pressed before the server had answered.
+    pub held: bool = false
+}
+
+/// How many folders of one listing are checked for a repository, and how many of them at once.
+const MOST_CHECKED: u64 = 512
+const CHECKED: u64 = 64
+/// How long an answer may take before a spinner shows, in ms.
+const SLOW_MS: i64 = 150
+
+// Paths
+
+priv fn byte_at(s: str, at: u64) -> u8 { if at < s.len() { s.byte(at) } else { 0 } }
+
+priv fn is_slash(b: u8) -> bool { b == '/' || b == '\\' }
+
+/// Whether it starts with a drive, such as `C:`.
+priv fn has_drive(value: str) -> bool {
+    let letter = std.text.ascii_lower(byte_at(value, 0))
+    letter >= 'a' && letter <= 'z' && byte_at(value, 1) == ':'
+}
+
+/// A path from the top of the disk or the home folder, and not one to look for in the open folder.
+pub fn rooted(value: str) -> bool {
+    value == "~" || value.starts_with("/") || value.starts_with("~/") || value.starts_with("~\\") || value.starts_with("\\\\") || (has_drive(value) && is_slash(byte_at(value, 2)))
+}
+
+priv fn windows(value: str) -> bool { has_drive(value) || value.starts_with("\\\\") || value.starts_with("~\\") }
+
+/// Where the last name in a path starts.
+priv fn leaf_at(value: str) -> u64 {
+    let other = windows(value)
+    let at: u64 = value.len()
+    while at > 0 {
+        let b = value.byte(at - 1)
+        if b == '/' || (other && b == '\\') { return at }
+        at -= 1
+    }
+    0
+}
+
+pub fn under(folder: str, name: str) -> str {
+    let back = windows(folder) && folder.contains("\\")
+    if folder.ends_with("/") || (back && folder.ends_with("\\")) { return "$folder$name" }
+    if back { "$folder\\$name" } else { "$folder/$name" }
+}
+
+/// A path that ends in the slash that says to look inside it.
+pub fn inside(path: str) -> str { under(path, "") }
+
+pub fn trimmed(path: str) -> str {
+    let other = windows(path)
+    let end: u64 = path.len()
+    while end > 0 && (path.byte(end - 1) == '/' || (other && path.byte(end - 1) == '\\')) { end -= 1 }
+    if end == 0 || (end == 2 && has_drive(path)) { path.clone() } else { path[0..end].clone() }
+}
+
+/// The folder a path is in, with its slash, or "" at the top.
+pub fn above(path: str) -> str {
+    let bare = trimmed(path)
+    if bare == path && path == inside(path) { "" } else { bare[0..leaf_at(bare)].clone() }
+}
+
+/// The last name in a path.
+priv fn last_name(path: str) -> str {
+    let bare = trimmed(path)
+    bare[leaf_at(bare)..].clone()
+}
+
+/// What was typed, as the folder to list and the start of a name in it.
+@derive(Eq, Show)
+pub struct Parts {
+    pub folder: str = ""
+    pub leaf: str = ""
+}
+
+pub fn parts(typed: str) -> Parts {
+    if format.trimmed(typed).is_empty() { return Parts {} }
+    let value = if typed == "~" { "~/" } else if rooted(typed) { typed.clone() } else { "~/$typed" }
+    let at = leaf_at(value)
+    if value[at..] == ".." { return Parts { folder: inside(value) } }
+    Parts { folder: value[0..at].clone(), leaf: value[at..].clone() }
+}
+
+/// A path as it was copied: without its quotes, its line break, or the `file://` of a link.
+pub fn pasted_path(value: str) -> str {
+    let path = ""
+    for line in value.replace("\r", "\n").split("\n") {
+        path = "${format.trimmed(line)}"
+        if path != "" { break }
+    }
+    let size = path.len()
+    if size >= 2 && (path.byte(0) == '"' || path.byte(0) == '\'') && path.byte(size - 1) == path.byte(0) { path = path[1..size - 1].clone() }
+    if path.starts_with("file://") {
+        path = path[7..].clone()
+        // It may not be encoded after all.
+        if links.decoded(path) is .Some(plain) { path = plain.clone() }
+    }
+    path
+}
+
+// What it shows
+
+/// The listing on screen, or none while the server looks.
+pub fn Browser.found(b: Browser) -> Option<view Found> {
+    let .Some(found) = b.known.get_view(parts(b.editor.value).folder) else { return .None }
+    if found.state is .Loading { .None } else { .Some(found) }
+}
+
+/// How the listing on screen is, or `Loading`.
+priv fn Browser.state(b: Browser) -> State { if b.found() is .Some(found) { found.state } else { .Loading } }
+
+/// The whole path of the folder on screen, or "" while it is not known.
+priv fn Browser.path(b: Browser) -> str { if b.found() is .Some(found) { found.path.clone() } else { "" } }
+
+pub fn Browser.loading(b: Browser) -> bool { !format.trimmed(b.editor.value).is_empty() && (b.state() is .Loading) }
+
+pub fn Browser.slow(b: Browser, now: i64) -> bool { b.loading() && now - b.asked > SLOW_MS }
+
+pub fn Browser.failed(b: Browser) -> bool { b.state() is .Failed }
+
+/// Whether a row is on it that is of this kind.
+priv fn Browser.is_at(b: Browser, at: i64, kind: str) -> bool {
+    at >= 0 && at < b.rows.len().to_i64() && b.rows[at.to_u64()].kind == kind
+}
+
+/// What to say in place of rows.
+pub fn Browser.note(b: Browser) -> str {
+    let .Some(found) = b.found() else { return "" }
+    if found.state is .Failed { return found.problem.clone() }
+    let leaf = parts(b.editor.value).leaf
+    if b.naming {
+        if format.trimmed(leaf).is_empty() { return "Type a name for the new folder." }
+        return if b.is_at(0, "folder") { "This folder is already there." } else { "" }
+    }
+    if found.state is .Missing { return "" }
+    for row in b.rows {
+        if row.kind == "folder" { return "" }
+    }
+    if leaf != "" { return if b.rows.is_empty() { "Nothing matches." } else { "" } }
+    let hidden: i64 = 0
+    for folder in found.folders {
+        if folder.name != ".git" { hidden += 1 }
+    }
+    if hidden == 0 { return "No folders in here." }
+    "${format.plural(hidden, "hidden folder")}. Type . to see ${if hidden == 1 { "it" } else { "them" }}."
+}
+
+/// Whether a folder can be made where it is.
+pub fn Browser.can_create(b: Browser) -> bool { !b.naming && (b.state() is .Ready) }
+
+/// Whether left goes up a folder.
+pub fn Browser.can_rise(b: Browser) -> bool {
+    let typed = parts(b.editor.value)
+    if b.naming || typed.folder == "" || typed.leaf != "" { return false }
+    let path = b.path()
+    above(if path == "" { typed.folder } else { path }) != ""
+}
+
+priv fn folder_row(item: Folder) -> Row { Row { kind: "folder", label: item.name.clone(), path: item.path.clone() } }
+
+priv fn create_row(path: str) -> Row { Row { kind: "create", label: path.clone(), path: path.clone(), detail: "new folder" } }
+
+priv fn add_row(path: str) -> Row { Row { kind: "add", label: path.clone(), path: path.clone() } }
+
+priv fn Browser.lay(mut b: Browser) {
+    b.rows = b.listed()
+    b.at = 0
+    let .Some(name) = b.seek else { return }
+    for i in 0..b.rows.len() {
+        if b.rows[i].kind == "folder" && (name == "" || b.rows[i].label == name) {
+            b.at = i.to_i64()
+            return
+        }
+    }
+}
+
+priv fn Browser.listed(b: Browser) -> Vec<Row> {
+    let (folder, leaf): (str, str) = split(b.editor.value)
+    if folder == "" { return b.places.clone() }
+    let .Some(found) = b.found() else { return [] }
+    if found.state is .Failed { return [] }
+    if b.naming { return named(found, folder, format.trimmed(leaf).to_owned()) }
+    if found.state is .Missing { return [create_row(trimmed(under(folder, leaf)))] }
+    let rows: Vec<Row> = []
+    if leaf == "" {
+        rows.push(add_row(found.path))
+        for item in found.folders {
+            if !item.name.starts_with(".") { rows.push(folder_row(item)) }
+        }
+        rows.push(Row { kind: "new", label: "New folder…", path: found.path.clone() })
+        return rows
+    }
+    let matches: Vec<(u64, i64)> = []
+    let start = leaf.lower()
+    let exact: i64 = -1
+    for i in 0..found.folders.len() {
+        let name: view str = found.folders[i].name
+        let whole = name == leaf
+        if whole { exact = i.to_i64() }
+        let value: i64 = if name.starts_with(".") && !leaf.starts_with(".") { -1 } else { format.score(leaf, name) }
+        if value < 0 { continue }
+        let more: i64 = (if name.lower().starts_with(start) { 1000 } else { 0 }) + (if whole { 1000 } else { 0 })
+        matches.push((i, value + more))
+    }
+    matches.sort_by(|left, right| right.1.cmp(left.1))
+    if exact >= 0 { rows.push(add_row(found.folders[exact.to_u64()].path)) }
+    for each in matches { rows.push(folder_row(found.folders[each.0])) }
+    if exact < 0 && leaf != "." && format.trimmed(leaf) == leaf { rows.push(create_row(under(found.path, leaf))) }
+    rows
+}
+
+priv fn split(typed: str) -> (str, str) {
+    let both = parts(typed)
+    (both.folder.clone(), both.leaf.clone())
+}
+
+/// The one row for a name that is typed: to make the folder, or to open the one that has it.
+priv fn named(found: Found, folder: str, name: str) -> Vec<Row> {
+    for item in found.folders {
+        if item.name == name { return [folder_row(item)] }
+    }
+    if name == "" || name == "." { return [] }
+    [create_row(under(if found.state is .Missing { folder.clone() } else { found.path.clone() }, name))]
+}
+
+// Going about
+
+/// Opens it at the first of `places`.
+pub fn open(mut a: app.App, move places: Vec<Row>) {
+    let first = if places.get_view(0) is .Some(place) { place.path.clone() } else { "~/" }
+    a.browser = Browser { on: true, turn: a.id(), places }
+    go(mut a, first, .Some(""))
+    a.redraw()
+}
+
+/// Shows a folder, or whatever path is given, with the cursor after it.
+priv fn go(mut a: app.App, path: str, move seek: Option<str>) {
+    a.browser.naming = false
+    a.browser.editor.load(path)
+    show(mut a, seek)
+}
+
+/// Whether what is typed starts over: a second slash from the top, and a ~ after a slash from the
+/// home folder.
+priv fn again(value: str) -> bool {
+    let end = value.len()
+    if end < 2 { return false }
+    let last = value.byte(end - 1)
+    if last != '/' && last != '~' { return false }
+    if end == 2 { return value.byte(0) == '/' }
+    let before = value.byte(end - 3)
+    is_slash(value.byte(end - 2)) && !is_slash(before) && before != ':'
+}
+
+/// The text of the field is another than it was.
+pub fn typed(mut a: app.App) {
+    let value = a.browser.editor.value.clone()
+    if again(value) && a.browser.editor.cursor == value.len().to_i64() { a.browser.editor.load(if value.ends_with("~") { "~/" } else { "/" }) }
+    show(mut a, .None)
+}
+
+priv fn show(mut a: app.App, move seek: Option<str>) {
+    a.browser.seek = seek
+    a.browser.held = false
+    a.browser.error = ""
+    let folder = parts(a.browser.editor.value).folder
+    // What failed is asked again: the connection may be back.
+    let ask = if a.browser.known.get_view(folder) is .Some(known) { known.state is .Failed } else { true }
+    if folder != "" && ask { look_in(mut a, folder) }
+    a.browser.lay()
+}
+
+priv fn look_in(mut a: app.App, folder: str) {
+    a.browser.known.insert(folder.clone(), Found {})
+    a.browser.asked = a.now
+    let with = act.Args { a: folder.clone(), n: a.browser.turn }
+    a.call("filesystem.browse", js.object([("partialPath", js.s(folder))]), act.Then { run: looked, with })
+}
+
+/// What the server's answer says of a folder.
+priv fn read_found(reply: act.Reply) -> Found {
+    if !reply.failed {
+        let folders: Vec<Folder> = []
+        if js.at(reply.json, "entries") is .Some(entries) {
+            for i in 0..js.size(entries) {
+                if entries.at_view(i) is .Some(entry) { folders.push(Folder { name: js.str(entry, "name"), path: js.str(entry, "fullPath") }) }
+            }
+        }
+        return Found { state: .Ready, path: js.str(reply.json, "parentPath"), folders }
+    }
+    let cause = js.str(js.get(js.get(reply.sent, "cause"), "cause"), "message")
+    let missing = js.bool(reply.sent, "pathMissing") || cause.starts_with("ENOENT")
+    let problem = if cause.starts_with("ENOTDIR") {
+        "That is a file, not a folder."
+    } else if js.str(reply.sent, "failure") == "windows_path_unsupported" {
+        "This server does not run Windows, so it has no such path."
+    } else {
+        reply.problem.clone()
+    }
+    Found { state: if missing { .Missing } else { .Failed }, problem }
+}
+
+priv fn looked(mut a: app.App, move with: act.Args, move reply: act.Reply) {
+    let found = read_found(reply)
+    let paths: Vec<std.json.Value> = []
+    for folder in found.folders {
+        if !folder.name.starts_with(".") && paths.len() < MOST_CHECKED { paths.push(js.s(folder.path)) }
+    }
+    if a.browser.turn == with.n {
+        a.browser.known.insert(with.a.clone(), found)
+        if parts(a.browser.editor.value).folder == with.a {
+            a.browser.lay()
+            let at = a.browser.at
+            // Never creates what was not on screen yet when enter was pressed.
+            if a.browser.held && at < a.browser.rows.len().to_i64() && !a.browser.is_at(at, "create") {
+                a.browser.held = false
+                choose(mut a, at)
+            }
+            a.browser.held = false
+        }
+        a.redraw()
+    }
+    check(mut a, act.Args { json: js.items(paths), n: with.n })
+}
+
+/// Asks which of the folders in `with.json` hold a Git repository, or a worktree of one: those
+/// from `with.m` on, as many as are asked for at once.
+priv fn check(mut a: app.App, move with: act.Args) {
+    let from: u64 = with.m.to_u64()
+    let paths: Vec<std.json.Value> = []
+    for i in from..std.num.min(js.size(with.json), from + CHECKED) {
+        if with.json.at_view(i) is .Some(path) { paths.push(js.s(under(js.text(path), ".git"))) }
+    }
+    if paths.is_empty() { return }
+    a.call("filesystem.getMetadata", js.object([("paths", js.items(paths))]), act.Then { run: checked, with })
+}
+
+priv fn checked(mut a: app.App, move with: act.Args, move reply: act.Reply) {
+    // Only a hint is lost.
+    if reply.failed { return }
+    let from: u64 = with.m.to_u64()
+    if a.browser.turn == with.n && js.at(reply.json, "entries") is .Some(entries) {
+        for i in 0..std.num.min(js.size(entries), CHECKED) {
+            let there = if entries.at_view(i) is .Some(entry) { entry.is_object() } else { false }
+            if !there { continue }
+            if with.json.at_view(from + i) is .Some(path) {
+                let folder = js.text(path)
+                if !a.browser.repositories.contains(folder) { a.browser.repositories.push(folder) }
+            }
+        }
+    }
+    a.redraw()
+    with.m += CHECKED.to_i64()
+    check(mut a, with)
+}
+
+/// Asks for the name of a new folder in the open one, and takes what is typed already for it.
+pub fn name(mut a: app.App) {
+    if a.browser.can_create() && !a.browser.busy {
+        a.browser.naming = true
+        let value = a.browser.editor.value.clone()
+        a.browser.editor.load(value)
+        show(mut a, .None)
+    }
+}
+
+/// Goes back to the folders. False when it was not naming one.
+pub fn unname(mut a: app.App) -> bool {
+    if !a.browser.naming { return false }
+    let folder = parts(a.browser.editor.value).folder
+    go(mut a, folder, .None)
+    true
+}
+
+/// Goes up a folder, and keeps the one it came from highlighted.
+pub fn rise(mut a: app.App) {
+    let folder = parts(a.browser.editor.value).folder
+    let last = last_name(folder)
+    // The name of what holds the home folder, or a "..", is only in the path the server gave.
+    let path = if last != "~" && last != ".." && last != "." { folder } else { a.browser.path() }
+    let up = above(path)
+    if up != "" { go(mut a, up, .Some(last_name(path))) }
+}
+
+priv fn enter_folder(mut a: app.App, name: str) {
+    let path = inside(under(parts(a.browser.editor.value).folder, name))
+    go(mut a, path, .None)
+}
+
+/// Does what a row says.
+pub fn choose(mut a: app.App, at: i64) {
+    if a.browser.busy { return }
+    if at < 0 || at >= a.browser.rows.len().to_i64() {
+        if a.browser.loading() {
+            a.browser.held = true
+        } else if a.browser.failed() {
+            let seek = a.browser.seek.clone()
+            show(mut a, seek)
+        }
+        return
+    }
+    let row = a.browser.rows[at.to_u64()].clone()
+    a.browser.at = at
+    if row.kind == "folder" {
+        enter_folder(mut a, row.label)
+    } else if row.kind == "place" {
+        go(mut a, row.path, .Some(""))
+    } else if row.kind == "new" {
+        name(mut a)
+    } else {
+        add(mut a, row.path, row.kind == "create")
+    }
+}
+
+/// Makes a project of a folder, and starts a thread in it. One that is a project already only gets
+/// the thread.
+priv fn add(mut a: app.App, path: str, create: bool) {
+    a.browser.error = ""
+    let known = a.project_at(path)
+    if known != "" {
+        // An answer that came after it was closed can choose a row too.
+        if a.browser.on {
+            a.browser.on = false
+            a.new_thread(known)
+        }
+        a.redraw()
+        return
+    }
+    a.browser.busy = true
+    session.add_project(mut a, path, create, act.Then { run: added, with: act.Args { a: path.clone(), n: a.browser.turn } })
+}
+
+priv fn added(mut a: app.App, move with: act.Args, move reply: act.Reply) {
+    // It may have been closed, or the server changed, while this one answered.
+    let same = a.browser.turn == with.n
+    if same { a.browser.busy = false }
+    if reply.failed {
+        if same { a.browser.error = reply.problem.clone() }
+    } else {
+        if same && a.browser.on {
+            a.browser.on = false
+            a.new_thread(reply.text)
+        }
+        a.say("Added ${format.base_name(with.a)}.", false)
+    }
+    a.redraw()
+}
+
+pub fn Browser.move_by(mut b: Browser, by: i64, around: bool) {
+    let count = b.rows.len().to_i64()
+    if count == 0 { return }
+    b.at = if around { (b.at + by + count) % count } else { std.num.max(0, std.num.min(count - 1, b.at + by)) }
+}
+
+/// Goes into the highlighted folder.
+priv fn complete(mut a: app.App) {
+    let at = a.browser.at
+    let leaf = parts(a.browser.editor.value).leaf
+    if a.browser.is_at(at, "folder") || a.browser.is_at(at, "place") || a.browser.is_at(at, "new") {
+        choose(mut a, at)
+    } else if a.browser.is_at(at, "add") && leaf != "" {
+        enter_folder(mut a, leaf)
+    } else {
+        a.browser.move_by(1, false)
+    }
+}
+
+/// Takes a path that was copied: a whole one takes the place of what is there.
+pub fn paste(mut a: app.App, value: str) {
+    let path = pasted_path(value)
+    if path == "" { return }
+    if rooted(path) {
+        go(mut a, path, .None)
+    } else {
+        a.browser.editor.insert(path)
+        typed(mut a)
+    }
+}
+
+/// A key while it is open, those of its field too. False for one that does nothing here.
+pub fn key(mut a: app.App, key: keys.Key) -> bool {
+    if a.browser.busy { return true }
+    let value = a.browser.editor.value.clone()
+    let (folder, leaf): (str, str) = split(value)
+    let plain = !key.shift && !key.ctrl && !key.alt
+    let at_end = plain && a.browser.editor.at_end()
+    if key.name is .Paste {
+        paste(mut a, key.text)
+    } else if key.name is .Enter | .Newline {
+        // Enter inside a burst ends a pasted line, and says nothing about the row.
+        if key.alone {
+            let at = a.browser.at
+            choose(mut a, at)
+        }
+    } else if key.is("alt+n") {
+        name(mut a)
+    } else if (key.name is .Backspace) && at_end && leaf == "" && a.browser.naming {
+        let _ = unname(mut a)
+    } else if (key.name is .Tab) && !key.shift {
+        complete(mut a)
+    } else if (key.name is .Tab) || key.is("alt+up") {
+        rise(mut a)
+    } else if (key.name is .Up) || key.is("ctrl+p") {
+        a.browser.move_by(-1, true)
+    } else if (key.name is .Down) || key.is("ctrl+n") {
+        a.browser.move_by(1, true)
+    } else if key.name is .PageUp | .PageDown {
+        a.browser.move_by(if key.name is .PageUp { -8 } else { 8 }, false)
+    } else if (key.name is .Right) && at_end {
+        if !a.browser.is_at(a.browser.at, "add") || leaf != "" { complete(mut a) }
+    } else if (key.name is .Left) && at_end && a.browser.can_rise() {
+        rise(mut a)
+    } else if (key.name is .Backspace) && at_end && value != "" && leaf == "" && !(a.browser.state() is .Missing) {
+        // From the top or the home folder, on to the list of places.
+        if above(folder) == "" { go(mut a, "", .None) } else { rise(mut a) }
+    } else if key.is("alt+a") {
+        a.browser.editor.select_all()
+    } else if !key.is("ctrl+k") {
+        return edit(mut a, key)
+    }
+    true
+}
+
+/// What a key does to the text of the field.
+priv fn edit(mut a: app.App, key: keys.Key) -> bool {
+    if key.types() && a.browser.editor.has_selection() {
+        // What is left when the chosen text is gone counts as typed, before what takes its place.
+        a.browser.editor.insert("")
+        typed(mut a)
+    }
+    let did = a.browser.editor.key(key)
+    if did.changed { typed(mut a) }
+    did.took
+}

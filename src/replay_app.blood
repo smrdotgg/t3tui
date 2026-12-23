@@ -1,0 +1,299 @@
+/// What the traces do to the app by name, and what they ask of it, for this app.
+namespace replay
+
+priv fn arg(input: std.json.Value, at: u64) -> std.json.Value { value_at(input, at + 1) }
+
+/// Calls a method of the TypeScript app: `input` has its name and what it was called with. Gives what it returned,
+/// where that says something.
+pub fn Run.call(mut r: Run, name: str, input: std.json.Value) -> Option<std.json.Value> {
+    let first = arg(input, 0)
+    let text = js.text(first)
+    let count = (first.as_f64() ?? 0.0).to_i64()
+    match name {
+        "session.shell.apply" => {
+            r.a.session.shell.note(r.a.now)
+            let changed: Vec<std.json.Value> = []
+            for id in r.a.session.shell.apply(first) { changed.push(js.s(id)) }
+            return .Some(js.items(changed))
+        }
+        "session.config" => session.configured(mut r.a, first)
+        "session.heard" => session.heard(mut r.a, first)
+        "session.events.changed" => r.a.changed()
+        "thread.prepend" => {
+            let rows: Vec<std.json.Value> = []
+            for i in 0..first.len() { rows.push(value_at(first, i)) }
+            let at = r.a.kept()
+            if at >= 0 { r.a.session.kept[at.to_u64()].prepend(rows) }
+        }
+        "setFocused" => r.a.set_focused(first.as_bool() ?? false)
+        "focusSidebar" => r.a.focus_sidebar(first.as_bool() ?? false)
+        "togglePinned" => r.a.toggle_pinned(text)
+        "rename" => {
+            let id = r.a.thread.clone()
+            r.a.rename(id)
+        }
+        "openThread" => r.a.open_thread(text)
+        "newThread" => r.a.new_thread(text)
+        "setText" => r.a.set_text(text)
+        "aside.openLink" => aside.open_link(mut r.a, text)
+        "pressAside" => {
+            let at: i64 = -1
+            let rows = aside.rows(r.a)
+            for i in 0..rows.len() {
+                if at < 0 && rows[i].id == js.str(first, "id") { at = i.to_i64() }
+            }
+            if at < 0 { r.faults.push("the panel has no row ${js.str(first, "id")}") } else { r.a.press_aside(at) }
+        }
+        "addProject" => r.a.add_project()
+        "toggleFolding" => r.a.toggle_folding()
+        "toggleMouse" => r.a.toggle_mouse()
+        "scrollTo" => r.a.scroll_to(count)
+        "pickFork" => r.a.pick_fork()
+        "pickSettings" => r.a.pick_settings()
+        "pickMove" => r.a.pick_move(text)
+        "redraw" => r.a.redraw()
+        "choose" => r.a.choose(count)
+        "restart" => r.a.restart()
+        "resume" => r.a.resume(first)
+        "openTerminal" => r.a.open_terminal(text, "", false)
+        "closeTerminal" => r.a.close_terminal(text)
+        "runScript" => r.a.run_script(text)
+        // It has no name of its own here: a paste goes the same way.
+        "terminal.send" => { let _ = r.a.terminal_key(keys.Key { name: .Paste, text: text.clone() }) }
+        "usage.keepFresh" => {
+            let now = std.mem.replace(mut r.a.now, count)
+            usage.keep_fresh(mut r.a)
+            r.a.now = now
+        }
+        "openSections.add" => r.a.open_sections.push(text.clone())
+        "drafts.set" => { let _ = r.a.drafts.insert(text.clone(), js.text(arg(input, 1))) }
+        "sending.push" => {
+            let id = r.a.id()
+            r.a.sending.push(app.Sending { id, thread_id: js.str(first, "threadId"), text: js.str(first, "text"), queued: js.bool(first, "queued") })
+        }
+        "attached.set" => {
+            let files: Vec<clip.Attached> = []
+            let given = arg(input, 1)
+            for i in 0..given.len() {
+                let file = read_file(value_at(given, i))
+                file.id = r.a.id()
+                files.push(file)
+            }
+            r.a.attached.push(app.Files { key: text.clone(), files })
+        }
+        _ => return r.ask(name, input)
+    }
+    .None
+}
+
+priv fn shown_choices(list: Vec<app.Choice>) -> std.json.Value {
+    let out: Vec<std.json.Value> = []
+    for each in list {
+        out.push(js.object([
+            ("label", js.s(each.label)),
+            ("detail", js.s(each.detail)),
+            ("end", js.s(each.end)),
+            ("current", js.b(each.current)),
+            ("stays", js.b(each.stays)),
+            ("keeps", js.b(each.keeps)),
+        ]))
+    }
+    js.items(out)
+}
+
+priv fn tone_name(tone: look.Tone) -> str {
+    match tone {
+        .Plain => "plain"
+        .Dim => "dim"
+        .Accent => "accent"
+        .Good => "good"
+        .Bad => "bad"
+        .Warn => "warn"
+        .Add => "add"
+    }
+}
+
+priv fn shown_row(row: aside.AsideRow) -> std.json.Value {
+    let kind = match row.kind {
+        .Heading => "heading"
+        .Row => "row"
+        .Gap => "gap"
+    }
+    let other: std.json.Value = if row.other is .Some(found) { js.object([("word", js.s(found.word))]) } else { .Null }
+    js.object([
+        ("id", js.s(row.id)),
+        ("kind", js.s(kind)),
+        ("mark", js.s(row.mark)),
+        ("tone", js.s(tone_name(row.tone))),
+        ("spins", js.b(row.spins)),
+        ("label", js.s(row.label)),
+        ("detail", js.s(row.detail)),
+        ("end", js.s(row.end)),
+        ("other", other),
+    ])
+}
+
+priv fn shown_hit(hit: draw.Hit) -> std.json.Value {
+    js.object([
+        ("x", js.n(hit.x)),
+        ("y", js.n(hit.y)),
+        ("columns", js.n(hit.columns)),
+        ("rows", js.n(hit.rows)),
+        ("group", js.s(hit.group)),
+        ("shows", js.b(hit.shows)),
+        ("text", js.b(hit.text)),
+        ("link", js.s(hit.link)),
+        ("within", js.s(hit.within)),
+        ("tip", js.s(hit.tip)),
+        ("keys", js.s(hit.keys)),
+    ])
+}
+
+/// Asks the app something that changes nothing. One that is not known here is said.
+priv fn Run.ask(mut r: Run, name: str, input: std.json.Value) -> Option<std.json.Value> {
+    let first = arg(input, 0)
+    let count = (first.as_f64() ?? 0.0).to_i64()
+    match name {
+        "text" => return .Some(js.s(r.a.text()))
+        "pickedText" => return .Some(js.s(r.a.picked_text()))
+        "editor.selected" => return .Some(js.s(r.a.editor.selected()))
+        "shelling" => return .Some(js.b(r.a.shelling()))
+        "listedId" => return .Some(js.s(r.a.listed_id()))
+        "animated" => return .Some(js.b(r.a.animated()))
+        "reveal" => return .Some(js.b(r.a.reveal(js.text(first))))
+        "usage.loading" => return .Some(js.b(usage.loading(r.a)))
+        "usage.due" => {
+            let now = std.mem.replace(mut r.a.now, count)
+            let due = usage.due(r.a)
+            r.a.now = now
+            return .Some(js.b(due))
+        }
+        "onScreen" => {
+            let text = js.text(first)
+            let space = text.find(" ") ?? 0
+            return .Some(js.b(r.a.on_screen(text[std.num.min(space + 1, text.len())..])))
+        }
+        "overAt" => return .Some(js.s(r.a.over_at(count, int_at(input, 2))))
+        "hitAt" => {
+            let at = r.a.hit_at(count, int_at(input, 2))
+            return .Some(if at < 0 { .Null } else { shown_hit(r.a.hits[at.to_u64()]) })
+        }
+        "ordered" => {
+            let out: Vec<std.json.Value> = []
+            for at in r.a.ordered() { out.push(js.s("$$ThreadRow ${r.a.session.shell.threads[at.to_u64()].id()}")) }
+            return .Some(js.items(out))
+        }
+        "aside.rows" => {
+            let out: Vec<std.json.Value> = []
+            for row in aside.rows(r.a) { out.push(shown_row(row)) }
+            return .Some(js.items(out))
+        }
+        "aside.gitActions" => return .Some(shown_choices(aside.git_actions(r.a)))
+        "picked" => return .Some(shown_choices(r.a.picked()))
+        "actions" => {
+            let out: Vec<std.json.Value> = []
+            for each in r.a.actions(js.str(first, "id")) {
+                out.push(js.object([("short", js.s(each.short)), ("label", js.s(each.label)), ("key", js.s(each.key))]))
+            }
+            return .Some(js.items(out))
+        }
+        "files" => {
+            let out: Vec<std.json.Value> = []
+            let at = r.a.files_at()
+            if at >= 0 {
+                for file in r.a.attached[at.to_u64()].files {
+                    let fields: Vec<(str, std.json.Value)> = [
+                        ("name", js.s(file.name)),
+                        ("mime", js.s(file.mime)),
+                        ("image", js.b(file.image)),
+                        ("bytes", js.s(encoded(file.bytes))),
+                    ]
+                    if file.painted {
+                        let colors: Vec<std.json.Value> = []
+                        for each in file.swatches { colors.push(js.n(each)) }
+                        fields.push(("swatches", js.items(colors)))
+                    }
+                    out.push(js.object(fields))
+                }
+            }
+            return .Some(js.items(out))
+        }
+        _ => r.faults.push("the replay does not know how to call $name")
+    }
+    .None
+}
+
+/// Presses a row that a test took from a list of the app.
+pub fn Run.run_row(mut r: Run, name: str, at: i64, other: bool) {
+    let run: Option<act.Act> = .None
+    let there = at >= 0
+    if name == "aside.rows" {
+        let rows = aside.rows(r.a)
+        there = there && at < rows.len().to_i64()
+        if there && other {
+            if rows[at.to_u64()].other is .Some(found) { run = .Some(found.run.clone()) }
+        } else if there {
+            run = rows[at.to_u64()].run.clone()
+        }
+    } else {
+        r.faults.push("the replay does not know how to press $name")
+        return
+    }
+    if run is .Some(what) { r.a.run(what.clone()) } else { r.faults.push("the panel has no row ${at + 1} to press") }
+    r.a.redraw()
+}
+
+/// Sets what a test set by hand.
+pub fn Run.set(mut r: Run, name: str, value: std.json.Value) {
+    let text = js.text(value)
+    let on = value.as_bool() ?? false
+    match name {
+        "session.phase" => { r.a.session.phase = if text == "online" { .Online } else { .Offline } }
+        "session.settings" => { r.a.session.settings = value.clone() }
+        "sidebarAt" => { r.a.sidebar_at = text }
+        "sidebarFocus" => { r.a.sidebar_focus = on }
+        "picker" => { r.a.picker.on = false }
+        "draft" => { r.a.draft = app.Draft {} }
+        "thread" => { r.a.thread = "" }
+        "anchor" => { r.a.anchor = app.Anchor { on: true, id: js.str(value, "id"), row: js.int(value, "row") } }
+        "mouse" => { r.a.mouse = on }
+        "noMouse" => { r.a.no_mouse = if text == "tmux" { .Tmux } else { .Terminal } }
+        _ => r.faults.push("the replay does not know how to set $name")
+    }
+}
+
+/// Null for something that is not there now, as it was in TypeScript.
+priv fn there(on: bool, move value: std.json.Value) -> std.json.Value { if on { value } else { .Null } }
+
+/// What a test read of the app, or none where it has no name here.
+pub fn Run.value(r: Run, name: str) -> Option<std.json.Value> {
+    let v: std.json.Value = match name {
+        "thread" | "thread.id" => there(r.a.thread != "", js.s(r.a.thread))
+        "sidebarAt" => js.s(r.a.sidebar_at)
+        "sidebarFocus" => js.b(r.a.sidebar_focus)
+        "sidebarShown" => js.b(r.a.sidebar_shown)
+        "picker" => there(r.a.picker.on, js.s("on"))
+        "menu" => there(r.a.menu.on, js.s("on"))
+        "renaming" => there(r.a.renaming.on, js.s("on"))
+        "anchor" => there(r.a.anchor.on, js.s(r.a.anchor.id))
+        "editor.value" => js.s(r.a.editor.value)
+        "editor.cursor" => js.n(r.a.editor.cursor)
+        "terminal" => there(r.a.terminal.on, js.s(r.a.terminal.id))
+        "terminal.id" => there(r.a.terminal.on, js.s(r.a.terminal.id))
+        "terminal.threadId" => there(r.a.terminal.on, js.s(r.a.terminal.thread_id))
+        "terminal.ended" => js.b(r.a.terminal.ended)
+        "aside.focus" => js.b(r.a.aside.focus)
+        "aside.at" => js.s(r.a.aside.at)
+        "browser" => there(r.a.browser.on, js.s("on"))
+        "browser.naming" => js.b(r.a.browser.naming)
+        "browser.editor.value" => js.s(r.a.browser.editor.value)
+        "over" => js.s(r.a.over)
+        "usage.at" => js.n(r.a.usage.at)
+        "usage.open" => js.b(r.a.usage.open)
+        _ => {
+            if !name.starts_with("config.") { return .None }
+            js.get(js.parse(config.write(r.a.config)), name[7..])
+        }
+    }
+    .Some(v)
+}

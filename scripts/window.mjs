@@ -6,10 +6,10 @@ import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, 
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Data, NtExecutable, NtExecutableResource, Resource } from "resedit"
-import { ico } from "../src/shortcut.ts"
-import { VERSION } from "../src/version.ts"
 
 const [system, out] = process.argv.slice(2)
+const source = (name) => readFileSync(new URL(`../src/${name}.blood`, import.meta.url), "utf8")
+const VERSION = /VERSION: str = "(.*)"/.exec(source("version"))[1]
 const work = mkdtempSync(join(tmpdir(), "t3tui-window-"))
 const ALACRITTY = "https://github.com/alacritty/alacritty/releases/download/v0.17.0"
 const CONPTY = "1.24.261001001"
@@ -25,6 +25,29 @@ async function download(url, sha256) {
     throw new Error(`${url} is not what it was: ${found}`)
   }
   return bytes
+}
+
+/** A Windows icon: a table of sizes, and then a PNG for each. */
+function ico() {
+  const pictures = [...source("icon").matchAll(/^ +"(iVBOR[^"]+)"/gm)].map((found) => Buffer.from(found[1], "base64"))
+  // The width that a PNG says it has. Windows has no use for the largest.
+  const all = pictures.map((bytes) => ({ size: bytes.readUInt32BE(16), bytes })).filter((icon) => icon.size <= 256)
+  const head = Buffer.alloc(6 + 16 * all.length)
+  head.writeUInt16LE(1, 2)
+  head.writeUInt16LE(all.length, 4)
+  let at = head.length
+  for (const [index, icon] of all.entries()) {
+    const row = 6 + 16 * index
+    // 0 stands for 256.
+    head.writeUInt8(icon.size % 256, row)
+    head.writeUInt8(icon.size % 256, row + 1)
+    head.writeUInt16LE(1, row + 4)
+    head.writeUInt16LE(32, row + 6)
+    head.writeUInt32LE(icon.bytes.length, row + 8)
+    head.writeUInt32LE(at, row + 12)
+    at += icon.bytes.length
+  }
+  return Buffer.concat([head, ...all.map((icon) => icon.bytes)])
 }
 
 /** Alacritty for Windows, as T3TUI in the taskbar and the task manager. */

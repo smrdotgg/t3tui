@@ -1,0 +1,388 @@
+namespace app_pickers_tests
+
+const NOW: i64 = 1_798_000_000_000
+const SCRATCH: str = "/home/dev/.t3/scratch"
+
+/// JSON with single quotes.
+priv fn j(source: str) -> std.json.Value { js.parse(source.replace("'", "\"")) }
+
+priv fn thread(id: str, title: str, more: str) -> str {
+    "{'id':'$id','projectId':'p1','title':'$title','status':'completed','createdAt':'${when.iso(NOW - 9_000_000)}','updatedAt':'${when.iso(NOW - 9_000_000)}','lineage':{}$more}"
+}
+
+/// An app on a server that has two projects, T3 Code's own for none, and these threads.
+priv fn begin(threads: str) -> app.App {
+    let a = app.App.new(config.read("{\"servers\":[{\"id\":\"s\",\"base\":\"https://x.test\",\"token\":\"t\"}]}"), NOW, 7)
+    a.session = session.Session { on: true, phase: .Online, settings: js.empty(), scratch: SCRATCH, moves: true }
+    a.session.server.id = "s"
+    let projects = "{'id':'p1','title':'shop','workspaceRoot':'/home/dev/shop'},{'id':'p2','title':'Blog','workspaceRoot':'/home/dev/blog'},{'id':'p0','title':'No project','workspaceRoot':'$SCRATCH'}"
+    let _ = a.session.shell.apply(j("{'kind':'snapshot','snapshot':{'projects':[$projects],'threads':[$threads]}}"))
+    a
+}
+
+/// The last call to the server: its tag, and its payload without the ids that are new each time.
+priv fn asked(a: app.App) -> str {
+    let out = ""
+    for each in a.out {
+        if each is .Call { tag, payload, .. } {
+            let fields: Vec<str> = []
+            for key in js.keys(payload) {
+                if key != "commandId" { fields.push("$key=${js.encode(js.get(payload, key))}") }
+            }
+            out = "$tag ${std.text.join(fields, " ")}"
+        }
+    }
+    out
+}
+
+/// Answers the last call.
+priv fn answer(mut a: app.App, move reply: act.Reply) {
+    let last: i64 = 0
+    for each in a.out {
+        if each is .Call { id, .. } { last = id }
+    }
+    a.replied(last, reply)
+    a.settle_ready()
+}
+
+priv fn labels(mut a: app.App) -> str {
+    let out: Vec<str> = []
+    for each in a.picked() { out.push(each.label.clone()) }
+    std.text.join(out, "|")
+}
+
+/// Takes what is listed under a name.
+priv fn take(mut a: app.App, label: str) {
+    let found: i64 = -1
+    let at: i64 = 0
+    for each in a.picked() {
+        if each.label == label { found = at }
+        at += 1
+    }
+    assert found >= 0
+    a.choose(found)
+}
+
+priv fn entries(a: app.App) -> str {
+    let out: Vec<str> = []
+    for each in a.menu.actions { out.push(each.label.clone()) }
+    std.text.join(out, "|")
+}
+
+/// Presses an entry of the menu.
+priv fn press(mut a: app.App, label: str) {
+    for i in 0..a.menu.actions.len() {
+        if a.menu.actions[i].label == label {
+            let what = a.menu.actions[i].run.clone()
+            let run = what.run
+            run(mut a, what.with)
+            return
+        }
+    }
+    assert false
+}
+
+priv fn note(mut a: app.App, move with: act.Args) { a.title = with.a.clone() }
+
+priv fn told(mut a: app.App, move with: act.Args, move text: str) { a.title = "${with.a} $text" }
+
+priv fn fruit(mut a: app.App, move with: act.Args) {
+    a.picker.found = [
+        app.Choice { label: "Green apple", detail: "tree", run: act.text(note, "apple") },
+        app.Choice { label: "Pineapple", current: true, keeps: true, run: act.text(note, "pine") },
+        app.Choice { label: "Cherry", detail: "apple tree", run: act.text(note, "cherry") },
+        app.Choice { label: with.a.clone(), stays: true, run: act.text(note, "other") },
+    ]
+}
+
+test "a list starts at what is set, and what was typed ranks it" {
+    let a = begin("")
+    a.open_picker("Fruit", "Search", fruit, act.Args { a: "Other…" })
+    assert a.picker.at == 1
+    assert labels(mut a) == "Green apple|Pineapple|Cherry|Other…"
+    a.picker.query.load("apple")
+    assert labels(mut a) == "Green apple|Pineapple|Cherry|Other…"
+    a.picker.query.load("pine")
+    assert labels(mut a) == "Pineapple|Other…"
+    a.picker.query.load("zzz")
+    assert labels(mut a) == "Other…"
+}
+
+test "what is picked closes the list, unless it keeps it" {
+    let a = begin("")
+    a.open_picker("Fruit", "Search", fruit, act.Args {})
+    a.choose(1)
+    assert a.title == "pine" && a.picker.on
+    a.picker.query.load("cherry")
+    a.choose(0)
+    assert a.title == "cherry" && !a.picker.on
+}
+
+test "a text is given without the spaces around it, and an empty one is not" {
+    let a = begin("")
+    a.ask_text("Host", "you@server", "", act.Say { run: told, with: act.Args { a: "to" } })
+    assert !a.picker.edits
+    a.picker.query.load("  ")
+    a.choose(0)
+    assert a.picker.on && a.title == ""
+    a.picker.query.load(" me@there ")
+    a.choose(0)
+    assert !a.picker.on && a.title == "to me@there"
+    a.ask_text("Host", "", "was", act.Say { run: told, with: act.Args { a: "from" } })
+    assert a.picker.edits && a.picker.editor.value == "was"
+    a.choose(0)
+    assert a.title == "from was"
+}
+
+test "settings change one after another" {
+    let a = begin("")
+    a.pick_settings()
+    assert a.picked()[1].end == "On"
+    a.choose(1)
+    assert !a.config.tips && a.picker.on && a.picked()[1].end == "Off"
+    assert a.out[a.out.len() - 1] is .Save
+    // Installing is for a t3tui that can, once it is turned on.
+    a.updating = true
+    a.choose(2)
+    assert a.out[a.out.len() - 1] is .Save
+    a.choose(2)
+    assert a.out[a.out.len() - 1] is .Work { .. }
+}
+
+priv fn again(a: app.App) -> std.json.Value {
+    for each in a.out {
+        if each is .Restart(left) { return js.parse(js.encode(left)) }
+    }
+    .Null
+}
+
+test "a restart hands on what the other t3tui reads" {
+    let a = begin(thread("b", "Second", ""))
+    a.restart()
+    assert again(a) is .Null
+    a.installed = true
+    a.thread = "b"
+    let _ = a.drafts.insert("a", "for the first")
+    let _ = a.drafts.insert("b", "half a tho")
+    let _ = a.drafts.insert("c", "")
+    a.attached.push(app.Files { key: "b", files: [clip.Attached { name: "a.png", mime: "image/png", image: true, bytes: [1, 2, 255], id: 3 }] })
+    a.restart()
+    assert js.encode(again(a)) == "{\"server\":\"s\",\"thread\":\"b\",\"terminal\":\"\",\"draft\":null,\"unused\":[],\"texts\":{\"a\":\"for the first\",\"b\":\"half a tho\"},\"files\":{\"b\":[{\"name\":\"a.png\",\"mime\":\"image/png\",\"image\":true,\"data\":\"AQL/\"}]}}"
+    let next = begin("")
+    next.resume(again(a))
+    assert next.resuming_thread == "b" && !next.draft.on
+    assert next.drafts.get_cloned("a") == .Some("for the first")
+    assert next.attached.len() == 1 && next.attached[0].files[0].bytes == [1, 2, 255]
+}
+
+test "a restart brings back a new thread, and waits for a message on its way" {
+    let a = begin("")
+    a.installed = true
+    a.draft = app.Draft { on: true, project_id: "p1", worktree: true, runtime_mode: "auto", interaction_mode: "plan" }
+    a.unused = ["x"]
+    a.restart()
+    let left = again(a)
+    assert js.encode(js.get(left, "draft")) == "{\"projectId\":\"p1\",\"worktree\":true,\"model\":{},\"runtimeMode\":\"auto\",\"interactionMode\":\"plan\"}"
+    let next = begin("")
+    next.resume(left)
+    assert next.draft.on && next.draft.worktree && next.draft.project_id == "p1" && next.unused == ["x"]
+    assert next.resuming_thread == ""
+    let odd = begin("")
+    odd.resume(j("{'thread':'gone','texts':{'a':5},'files':'no'}"))
+    assert odd.resuming_thread == "gone" && odd.attached.is_empty()
+    let busy = begin("")
+    busy.installed = true
+    busy.reading = 1
+    busy.restart()
+    assert again(busy) is .Null && busy.toast.text == "Still sending. Try again in a moment."
+}
+
+test "the last row restarts into a new version, or copies the command" {
+    let a = begin("")
+    a.installed = true
+    a.config.auto_update = false
+    a.take_updates(j("{'released':'99.0.0'}"))
+    a.press_update()
+    assert again(a) is .Null && a.toast.text == "Copied: t3tui update. Run it in another terminal."
+    a.take_updates(j("{'released':'99.0.0','installed':'99.0.0'}"))
+    a.press_update()
+    assert js.str(again(a), "server") == "s"
+}
+
+test "a thread moves to another project" {
+    let a = begin(thread("a", "Loose idea", ",'worktreePath':'$SCRATCH/loose-idea'"))
+    a.pick_move("a")
+    assert labels(mut a) == "Blog|No project"
+    a.picker.query.load("blo")
+    a.choose(0)
+    assert a.toast.text == "Moving to Blog."
+    assert asked(a) == "threads.moveWorkspace threadId=\"a\" target={\"type\":\"project\",\"projectId\":\"p2\"}"
+    answer(mut a, act.Reply { json: j("{'cwd':'/home/dev/blog'}") })
+    assert a.toast.text.starts_with("Moved to Blog. Its files are still in ") && a.toast.text.ends_with("/scratch/loose-idea.")
+}
+
+test "a thread leaves its project for none, and what is refused is said" {
+    let a = begin(thread("a", "Loose idea", ""))
+    a.pick_move("a")
+    take(mut a, "No project")
+    assert asked(a) == "threads.moveWorkspace threadId=\"a\" target={\"type\":\"scratch\"}"
+    answer(mut a, act.failure("Stop it first."))
+    assert a.toast.text == "Stop it first." && a.toast.bad
+    a.session.moves = false
+    a.pick_move("a")
+    assert !a.picker.on && a.toast.text.starts_with("Update T3 Code")
+    let side = begin(thread("a", "Aside", "").replace("'lineage':{}", "'lineage':{'sideChat':true}"))
+    side.pick_move("a")
+    assert !side.picker.on && side.toast.text == "This thread cannot go to another project."
+}
+
+test "a new name shows at once, and goes again when it is refused" {
+    let a = begin(thread("a", "Old", ""))
+    a.sidebar_shown = true
+    a.sidebar_ids = ["a"]
+    a.rename("a")
+    assert a.renaming.on && !a.picker.on
+    a.renaming.editor.load(" New  name ")
+    assert a.rename_key(keys.Key { name: .Enter, alone: true })
+    assert !a.renaming.on && a.session.shell.threads[0].title() == "New name"
+    assert asked(a) == "orchestration.dispatchCommand type=\"thread.metadata.update\" threadId=\"a\" title=\"New name\""
+    answer(mut a, act.failure("No."))
+    assert a.session.shell.threads[0].title() == "Old" && a.toast.text == "No."
+}
+
+test "ctrl+c clears a name first, and closes it then" {
+    let a = begin(thread("a", "Old", ""))
+    a.renaming = app.Renaming { on: true, id: "a" }
+    a.renaming.editor.load("Old")
+    let stop = keys.Key { name: .Char, text: "c", ctrl: true }
+    let _ = a.rename_key(stop)
+    assert a.renaming.on && a.renaming.editor.value == ""
+    let _ = a.rename_key(stop)
+    assert !a.renaming.on && a.out.is_empty()
+}
+
+test "a name that is not in the sidebar is asked for" {
+    let a = begin(thread("a", "Old", ""))
+    a.rename("a")
+    assert a.picker.on && a.picker.edits && a.picker.title == "Rename thread"
+    a.picker.editor.load("Other")
+    a.choose(0)
+    assert a.session.shell.threads[0].title() == "Other"
+}
+
+test "the menu of a thread has what it can do" {
+    let a = begin("${thread("a", "One", "")},${thread("b", "Two", ",'latestRunCompletedAt':'${when.iso(NOW - 8_000_000)}','lastVisitedAt':'${when.iso(NOW)}'")}")
+    a.thread = "a"
+    a.thread_menu("a", 3, 4)
+    assert a.menu.on && a.menu.x == 3 && a.menu.y == 4 && a.menu.at == -1
+    assert entries(a).starts_with("Settle|Snooze…|Pin|Rename…|Move to project…|New thread in ")
+    a.thread_menu("b", 0, 0)
+    assert entries(a).starts_with("Open|Settle|Snooze…|Pin|Mark unread|Rename…|")
+    press(mut a, "Mark unread")
+    assert asked(a) == "orchestration.dispatchCommand type=\"thread.mark-unread\" threadId=\"b\""
+    press(mut a, "Snooze…")
+    assert entries(a).starts_with("In 1 hour|In 3 hours|")
+    press(mut a, "Until I wake it")
+    assert asked(a) == "orchestration.dispatchCommand type=\"thread.snooze\" threadId=\"b\" snoozedUntil=\"9999-12-31T23:59:59.000Z\""
+    answer(mut a, act.Reply {})
+    assert a.toast.text == "Snoozed until you wake it."
+}
+
+test "a thread is put off, pinned, settled and archived" {
+    let a = begin(thread("a", "One", ""))
+    a.pick_snooze("a")
+    assert a.picked()[0].label == "In 1 hour"
+    a.choose(0)
+    assert asked(a).ends_with("snoozedUntil=\"${when.iso(NOW + 3_600_000)}\"")
+    answer(mut a, act.Reply {})
+    assert a.toast.text.starts_with("Snoozed until ") && !a.toast.text.contains("in 1 hour")
+    a.toggle_pinned("a")
+    assert asked(a).starts_with("orchestration.dispatchCommand type=\"thread.pin\" threadId=\"a\" orderKey=")
+    a.session.shell.threads[0].set("pinnedAt", js.s(when.iso(NOW)))
+    a.toggle_pinned("a")
+    assert asked(a) == "orchestration.dispatchCommand type=\"thread.unpin\" threadId=\"a\""
+    a.toggle_settled("a")
+    assert asked(a) == "orchestration.dispatchCommand type=\"thread.settle\" threadId=\"a\""
+    a.archive("a")
+    assert asked(a) == "orchestration.dispatchCommand type=\"thread.archive\" threadId=\"a\""
+    answer(mut a, act.Reply {})
+    assert a.toast.text == "Archived."
+    a.session.shell.threads[0].set("snoozedUntil", js.s(when.iso(NOW + 9_000_000)))
+    a.pick_snooze("a")
+    assert !a.picker.on
+}
+
+/// A thread that is open, with a message that waits, and a run before it where `works`.
+priv fn queued(works: bool) -> app.App {
+    let a = begin(thread("a", "One", ""))
+    a.thread = "a"
+    let model = store.ThreadModel.new("a", 0)
+    if works { let _ = model.runs.insert("r1", j("{'id':'r1','status':'running','ordinal':1}")) }
+    let _ = model.runs.insert("r2", j("{'id':'r2','status':'queued','ordinal':2}"))
+    a.session.kept.push(model)
+    a
+}
+
+test "a queued message is sent now, or taken back" {
+    let a = queued(true)
+    a.pick_queued()
+    assert labels(mut a) == "Message"
+    a.choose(0)
+    assert a.picker.title == "Queued message" && labels(mut a) == "Send now|Edit|Remove"
+    a.choose(0)
+    assert asked(a) == "orchestration.dispatchCommand type=\"queued-message.promote-to-steer\" threadId=\"a\" queuedRunId=\"r2\" targetRunId=\"r1\""
+    let quiet = queued(false)
+    quiet.pick_queued()
+    quiet.choose(0)
+    assert labels(mut quiet) == "Send the queue|Edit|Remove"
+    quiet.choose(2)
+    assert asked(quiet) == "orchestration.dispatchCommand type=\"queued-run.cancel\" threadId=\"a\" runId=\"r2\""
+}
+
+test "the palette has the newest threads first, and every command" {
+    let threads: Vec<str> = []
+    for i in 0..8 { threads.push(thread("t$i", "Thread $i", "")) }
+    let a = begin(std.text.join(threads, ","))
+    a.thread = "t0"
+    a.installed = true
+    a.open_palette()
+    let all = labels(mut a)
+    assert all.starts_with("Thread ") && all.contains("|New thread|New thread in…|Change model|") && all.ends_with("|Keyboard shortcuts|Restart t3tui|Quit")
+    let count: i64 = 0
+    for each in a.picked() {
+        if each.label.starts_with("Thread ") { count += 1 }
+    }
+    assert count == 6
+    a.picker.query.load("thread 7")
+    assert a.picked()[0].label == "Thread 7"
+    a.picker.query.load("keyboard")
+    a.choose(0)
+    assert a.help && !a.picker.on
+}
+
+test "scripts are those of the settings, unless the project has its own" {
+    let a = begin(thread("a", "One", ""))
+    // Whichever of the two is on screen.
+    for id in ["", "p1"] {
+        let _ = a.session.shell.apply(j("{'kind':'project.updated','project':{'id':'$id','title':'here','workspaceRoot':'/x$id','scripts':[{'name':'dev','command':'npm run dev'},{'name':'none'}]}}"))
+    }
+    a.thread = "a"
+    a.session.settings = j("{'defaultProjectScripts':[{'name':'usual','command':'make'}]}")
+    a.open_palette()
+    assert labels(mut a).contains("|Switch branch…|Run usual|Usage|")
+    js.set(mut a.session.settings, "projectScriptOverrides", j("{'':1,'p1':1}"))
+    assert labels(mut a).contains("|Switch branch…|Run dev|Usage|")
+}
+
+test "a window opens where there can be one" {
+    let a = begin("")
+    a.open_window()
+    assert a.toast.bad && a.out.is_empty()
+    a.has_window = true
+    a.open_window()
+    assert a.out[0] is .Work { .. }
+    if a.out[0] is .Work { id, .. } {
+        a.replied(id, act.Reply { on: true })
+    }
+    assert !a.toast.bad
+}

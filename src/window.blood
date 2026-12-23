@@ -1,0 +1,99 @@
+/// The settings of the window that t3tui has of its own, which Alacritty draws.
+namespace window
+
+/// The settings t3tui's own window starts from. A window.toml in the config folder overrules them.
+pub fn window_defaults(on: disk.Os, font: str) -> str {
+    let windows = on == .Windows
+    let lines: Vec<str> = [
+        "# Made by `t3tui app`, which writes it again after every update.",
+        "[general]",
+        "live_config_reload = true",
+        "",
+        "[window]",
+        "title = \"T3TUI\"",
+        "dimensions = { columns = 140, lines = 38 }",
+        "padding = { x = 6, y = 6 }",
+        "dynamic_padding = true",
+        "decorations_theme_variant = \"Dark\"",
+    ]
+    if on == .Mac { lines.push("option_as_alt = \"OnlyLeft\"") }
+    lines.push("")
+    lines.push("[scrolling]")
+    lines.push("# t3tui scrolls by itself.")
+    lines.push("history = 0")
+    lines.push("")
+    lines.push("[font]")
+    lines.push(if windows { "size = 11" } else { "size = 13" })
+    if font != "" { lines.push("normal = { family = ${quoted(font)} }") }
+    lines.push("")
+    lines.push("[bell]")
+    // Alacritty itself makes no sound. This is the one Windows Terminal has.
+    lines.push(if windows {
+        r#"command = { program = "powershell", args = ["-NoProfile", "-Command", "[Media.SystemSounds]::Hand.Play(); Start-Sleep 1"] }"#
+    } else {
+        r#"command = { program = "osascript", args = ["-e", "beep"] }"#
+    })
+    lines.push("")
+    lines.push("[colors.primary]")
+    lines.push("background = \"#16171b\"")
+    lines.push("foreground = \"#d9dbe1\"")
+    lines.push("")
+    let names: [str; 8] = ["black", "red", "green", "yellow", "blue", "magenta", "cyan", "white"]
+    let normal: [str; 8] = ["#1d1f24", "#f07178", "#a5d06a", "#ecbe6a", "#7aa7f7", "#d58be0", "#6fd0d6", "#d9dbe1"]
+    let bright: [str; 8] = ["#5d616c", "#ff8b92", "#b9e07f", "#ffd37f", "#96bbff", "#e6a3f0", "#8ae4ea", "#ffffff"]
+    lines.push("[colors.normal]")
+    for i in 0..8 { lines.push("${names[i]} = \"${normal[i]}\"") }
+    lines.push("")
+    lines.push("[colors.bright]")
+    for i in 0..8 { lines.push("${names[i]} = \"${bright[i]}\"") }
+    lines.push("")
+    bind(mut lines, "F11", "", "action = \"ToggleFullscreen\"")
+    if windows {
+        // It is full screen otherwise, and Windows drops the shift of shift+enter on the way.
+        bind(mut lines, "Enter", "Alt", r#"chars = "\u001b\r""#)
+        bind(mut lines, "Enter", "Shift", r#"chars = "\n""#)
+    }
+    std.text.join(lines, "\n")
+}
+
+priv fn bind(mut lines: Vec<str>, key: str, mods: str, what: str) {
+    lines.push("[[keyboard.bindings]]")
+    lines.push("key = \"$key\"")
+    if mods != "" { lines.push("mods = \"$mods\"") }
+    lines.push(what.clone())
+    lines.push("")
+}
+
+/// A text of TOML, which for these is one of JSON.
+priv fn quoted(value: str) -> str { js.s(value).encode() }
+
+/// What the window is started with: later imports win, and one that is not there is skipped.
+pub fn window_launch(defaults: str, own: str, home: str, program: str) -> str {
+    let lines: Vec<str> = [
+        "# Made by `t3tui app`. Your own settings go in $own",
+        "# and are those of https://alacritty.org/config-alacritty.html",
+        "[general]",
+        "import = [${quoted(defaults)}, ${quoted(own)}]",
+        "working_directory = ${quoted(home)}",
+        "",
+        "[env]",
+        // Tells t3tui that the window closes with it.
+        "T3TUI_WINDOW = \"1\"",
+        "TERM = \"xterm-256color\"",
+        "",
+        "[terminal.shell]",
+        "program = ${quoted(program)}",
+        "args = []",
+        "",
+    ]
+    std.text.join(lines, "\n")
+}
+
+/// Windows 11 has Cascadia Mono, which draws more of what t3tui shows than Consolas. A font that is
+/// not there keeps the window shut.
+pub fn window_font() -> str needs { std.sys.Env, std.sys.Fs } {
+    if disk.os() != .Windows { return "" }
+    let root = disk.env("SystemRoot")
+    if root == "" { root = "C:\\Windows" }
+    if disk.exists(disk.join([root, "Fonts", "CascadiaMono.ttf"])) { "Cascadia Mono" } else { "" }
+}

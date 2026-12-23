@@ -1,0 +1,734 @@
+/// Does what the tests of the TypeScript app did, step by step, with this app: it gives it the same
+/// keys, the same words of the server and the same time, and compares the screen, what is asked of
+/// the server and what is asked of this machine after each step.
+///
+///   all of them       blood test src/replay_tests.blood
+///   one, or a group   blood test src/replay_tests.blood -k aside-04      (or `-k "aside-"`)
+///   how far each is   sh scripts/replay.sh [-k aside-]
+///
+/// A test prints its first step that differs, and goes on to count the others. With REPLAY_FULL=1
+/// in the environment it prints every one. What runs the app here is written after the real loop: an answer
+/// comes where it came when the trace was recorded, and no sooner.
+namespace replay
+
+/// A call to the server that the app made, and the one of the trace it is taken for, or -1.
+priv struct Made {
+    id: i64
+    tag: str
+    payload: std.json.Value
+    partner: i64 = -1
+}
+
+/// A call in the trace. `partner` is the one the app made, -1 before there is one, and -2 where there was none.
+priv struct Want {
+    tag: str
+    payload: std.json.Value
+    partner: i64 = -1
+}
+
+priv struct Work {
+    id: i64
+    job: fx.Job
+}
+
+/// A stream that says how something goes, and not one that a part of the screen follows.
+priv struct Going {
+    id: i64
+    tag: str
+    payload: std.json.Value
+}
+
+/// Something the app did to this machine: `kind` is "quit", "terminal", "copied", "opened" or "restarted".
+priv struct Told {
+    kind: str
+    value: std.json.Value
+}
+
+pub struct Run {
+    pub a: app.App
+    f: frame.Frame
+    /// The number in the trace of each style of the frame.
+    known: Vec<i64> = []
+    ids: Ids
+    /// The screen and the cursor as the trace has them now.
+    screen: Vec<Line> = []
+    cursor: std.json.Value = .Null
+    config: std.json.Value
+    made: Vec<Made> = []
+    wants: Vec<Want> = []
+    work: Vec<Work> = []
+    going: Vec<Going> = []
+    told: Vec<Told> = []
+    saves: i64 = 0
+    /// Whether this machine can open what it is asked to.
+    opens: bool = true
+    /// The files that are on this machine, by path. "" is a folder, and the others are base64.
+    files: std.json.Value
+    /// Whether the app asked to be drawn in this step.
+    asked: bool = false
+    /// Whether a test changed the app by hand since it was drawn.
+    touched: bool = false
+    /// What differs in this step.
+    pub faults: Vec<str> = []
+}
+
+/// How far one trace came.
+pub struct Report {
+    pub steps: i64 = 0
+    pub same: i64 = 0
+    /// The steps before the first that differs.
+    pub until: i64 = 0
+    pub lines: Vec<str> = []
+}
+
+/// A folder that images are put in to be opened.
+const SHELF: str = "/tmp/t3tui-shelf0"
+
+priv fn text_at(v: std.json.Value, at: u64) -> str {
+    if v.at_view(at) is .Some(found) { js.text(found) } else { "" }
+}
+
+pub fn value_at(v: std.json.Value, at: u64) -> std.json.Value {
+    if v.at_view(at) is .Some(found) { found.to_owned() } else { .Null }
+}
+
+/// The app as a trace starts with it: on screen, and with a server that said what it has.
+pub fn Run.new(setup: std.json.Value) -> Run {
+    let raw = js.obj(setup, "config")
+    let a = app.App.new(config.read(raw.encode()), js.int(setup, "now"), 7)
+    a.installed = true
+    a.home = "/home/me"
+    let f = frame.Frame.new(js.int(setup, "columns"), js.int(setup, "rows"))
+    f.truecolor = js.bool(setup, "truecolor")
+    let r = Run { a, f, ids: Ids.new(), config: raw, files: js.obj(setup, "files") }
+    r.draw()
+    let server: Option<config.Server> = if r.a.config.servers.len() > 0 { .Some(r.a.config.servers[0].clone()) } else { .None }
+    r.a.start(server)
+    r.drain()
+    if r.a.session.on {
+        let told = js.get(setup, "told")
+        session.configured(mut r.a, value_at(told, 0))
+        session.heard(mut r.a, value_at(told, 1))
+        r.drain()
+    }
+    r
+}
+
+/// Draws until nothing asks for it any more, as the loop does.
+priv fn Run.draw(mut r: Run) {
+    for _ in 0..4 {
+        r.a.dirty = false
+        r.f.begin()
+        view.draw(mut r.a, mut r.f)
+        r.drain()
+        if !r.a.dirty { break }
+    }
+}
+
+/// Takes what the app wants done. What needs no waiting is done at once.
+priv fn Run.drain(mut r: Run) {
+    while r.a.out.len() > 0 {
+        let out = std.mem.replace(mut r.a.out, [])
+        for each in move out { r.take(each) }
+    }
+    r.asked = r.asked || r.a.dirty
+}
+
+priv fn Run.take(mut r: Run, move what: fx.Effect) {
+    match move what {
+        .Quit => r.told.push(Told { kind: "quit", value: .Null })
+        .Terminal(text) => r.told.push(Told { kind: "terminal", value: .Str(text) })
+        .Copy(text) => r.told.push(Told { kind: "copied", value: .Str(text) })
+        .Restart(left) => r.told.push(Told { kind: "restarted", value: left })
+        .Save => { r.saves += 1 }
+        .Connect { epoch, server } => session.opened(mut r.a, epoch, server.base)
+        .Call { id, tag, payload } => r.made.push(Made { id, tag, payload })
+        .Stream { id, tag, payload } => {
+            // What the screen follows is given to it by name: see `watched`.
+            if tag == "git.runStackedAction" { r.going.push(Going { id, tag, payload }) }
+        }
+        .Work { id, job } => r.start_work(id, job)
+        _ => {}
+    }
+}
+
+priv fn Run.start_work(mut r: Run, id: i64, move job: fx.Job) {
+    match job {
+        .Exists(_) => r.a.replied(id, act.Reply {})
+        .Editors => r.a.replied(id, act.Reply { json: js.items([]) })
+        .Shelve { name, bytes } => r.a.replied(id, act.Reply { text: shelved(name, bytes) })
+        .Open(url) => {
+            r.told.push(Told { kind: "opened", value: .Str(url.clone()) })
+            r.work.push(Work { id, job })
+        }
+        _ => r.work.push(Work { id, job })
+    }
+}
+
+/// The path an image is put at to be opened, as `clip.Shelf` names it.
+priv fn shelved(name: str, bytes: [u8]) -> str {
+    let mark = std.enc.hex_str(std.crypto.sha256(bytes))
+    let plain = ""
+    for i in 0..name.rfind(".") ?? name.len() {
+        let c = name.byte(i)
+        let kept = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_'
+        if kept { plain.push_byte(c) } else if !plain.ends_with("-") { plain.push("-") }
+    }
+    "$SHELF/${mark[0..8]}-$plain.png"
+}
+
+/// Hands on what is there without asking anyone, and what this machine opened.
+priv fn Run.settle(mut r: Run) {
+    r.drain()
+    while true {
+        let at: i64 = -1
+        for i in 0..r.work.len() {
+            if at < 0 && r.work[i].job is .Open(_) { at = i.to_i64() }
+        }
+        if at < 0 && r.a.ready.len() == 0 { break }
+        if at >= 0 {
+            let id = r.work[at.to_u64()].id
+            let _ = r.work.try_remove(at.to_u64())
+            r.a.replied(id, act.Reply { on: r.opens })
+        }
+        r.a.settle_ready()
+        r.drain()
+    }
+}
+
+/// The first job of a kind that waits, taken from the others. `kind` is the name in the trace.
+priv fn Run.job(mut r: Run, kind: str) -> Option<Work> {
+    for i in 0..r.work.len() {
+        let fits = match r.work[i].job {
+            .Clipboard => kind == "clip"
+            .Download { .. } => kind == "fetch"
+            .Upload { .. } => kind == "store"
+            .Swatches { .. } => kind == "swatches"
+            _ => false
+        }
+        if fits {
+            let found = r.work[i].clone()
+            let _ = r.work.try_remove(i)
+            return .Some(found)
+        }
+    }
+    .None
+}
+
+priv fn decoded(text: str) -> Vec<u8> { std.enc.base64_decode_vec(text, .Standard) ?? [] }
+
+pub fn encoded(bytes: [u8]) -> str { std.enc.base64_str(bytes, .Standard) }
+
+/// Gives the app what was answered in this step, in the order it came.
+priv fn Run.answer(mut r: Run, reply: std.json.Value) {
+    let at = js.int(reply, "at")
+    let kind = js.str(reply, "kind")
+    if kind == "run" {
+        r.compare_run(at, reply)
+        return
+    }
+    if kind == "take" || kind == "end" {
+        if at < 0 || at >= r.going.len().to_i64() {
+            r.faults.push("the stream ${at + 1} that the server answers was not started")
+            return
+        }
+        let id = r.going[at.to_u64()].id
+        if kind == "take" {
+            let item = r.ids.real(js.get(reply, "item"))
+            r.a.streamed(id, item)
+        } else {
+            let problem = js.str(reply, "error")
+            r.a.replied(id, if problem == "" { act.Reply {} } else { act.failure(problem) })
+        }
+        return
+    }
+    if kind == "" {
+        r.pair(false)
+        if at < 0 || at >= r.wants.len().to_i64() { return }
+        // One that was never made is said with the calls.
+        let partner = r.partner_of(at.to_u64())
+        if partner < 0 { return }
+        let id = r.made[partner.to_u64()].id
+        if js.has(reply, "error") {
+            let failed = act.failure(js.str(reply, "error"))
+            failed.sent = r.ids.real(js.get(reply, "sent"))
+            r.a.replied(id, failed)
+        } else {
+            let value = r.ids.real(js.get(reply, "value"))
+            r.a.replied(id, act.Reply { json: value })
+        }
+        return
+    }
+    let .Some(work) = r.job(kind) else {
+        r.faults.push("the app did not ask for what the trace answers here: $kind")
+        return
+    }
+    r.a.replied(work.id, r.done(work.job, reply))
+}
+
+/// What comes of a job that takes a while.
+priv fn Run.done(mut r: Run, job: fx.Job, reply: std.json.Value) -> act.Reply {
+    match job {
+        .Clipboard => act.Reply { clip: read_clip(js.get(reply, "clip")) }
+        .Download { .. } => {
+            let image = js.get(reply, "image")
+            if image.is_null() { act.failure("HTTP 404") } else { act.Reply { bytes: decoded(js.text(image)) } }
+        }
+        .Upload { path, .. } => {
+            // The trace has what the server said, and the app may put its address before that.
+            let own = if path.starts_with(r.a.session.base) { path[r.a.session.base.len()..].clone() } else { path.clone() }
+            let differs = r.ids.differs(js.get(reply, "path"), js.s(own))
+            if differs != "" { r.faults.push("another path to upload to: $differs") }
+            act.Reply {}
+        }
+        .Swatches { bytes } => {
+            let numbers = swatch.swatches_of(bytes)
+            let got: Vec<std.json.Value> = []
+            for each in numbers { got.push(js.n(each)) }
+            let differs = r.ids.differs(js.get(reply, "numbers"), js.items(got))
+            if differs != "" { r.faults.push("other colors in an image: $differs") }
+            act.Reply { numbers }
+        }
+        _ => act.Reply {}
+    }
+}
+
+pub fn read_file(file: std.json.Value) -> clip.Attached {
+    clip.Attached { name: js.str(file, "name"), mime: js.str(file, "mime"), image: js.bool(file, "image"), bytes: decoded(js.str(file, "bytes")) }
+}
+
+priv fn read_clip(v: std.json.Value) -> clip.Clip {
+    let out = clip.Clip { text: js.str(v, "text"), problem: js.str(v, "problem") }
+    for file in js.list(v, "files") { out.files.push(read_file(file)) }
+    out
+}
+
+/// A call that says how it goes is made when it was, and asks for the same.
+priv fn Run.compare_run(mut r: Run, at: i64, want: std.json.Value) {
+    let tag = js.str(want, "tag")
+    if at >= r.going.len().to_i64() {
+        r.faults.push("the app did not start $tag")
+        return
+    }
+    let differs = r.ids.differs(js.get(want, "payload"), r.going[at.to_u64()].payload)
+    if differs != "" { r.faults.push("$tag asks for something else: $differs") }
+}
+
+/// Finds the call the app made for each of the trace: the same one if there is, and at the end of a
+/// step also one that only has its name.
+priv fn Run.pair(mut r: Run, last: bool) {
+    for i in 0..r.wants.len() {
+        if r.wants[i].partner != -1 { continue }
+        for j in 0..r.made.len() {
+            if r.made[j].partner < 0 && r.made[j].tag == r.wants[i].tag && r.ids.fits(r.wants[i].payload, r.made[j].payload) {
+                let _ = r.ids.differs(r.wants[i].payload, r.made[j].payload)
+                r.match_up(i, j)
+                break
+            }
+        }
+    }
+    if !last { return }
+    for i in 0..r.wants.len() {
+        if r.wants[i].partner == -1 && r.partner_of(i) < 0 {
+            r.wants[i].partner = -2
+            r.faults.push("the app did not call ${r.wants[i].tag} ${short(r.wants[i].payload)}")
+        }
+    }
+}
+
+priv fn Run.match_up(mut r: Run, want: u64, made: u64) {
+    r.wants[want].partner = made.to_i64()
+    r.made[made].partner = want.to_i64()
+}
+
+/// The call that stands for one of the trace, or -1. Where none is the same, one of that name will do.
+priv fn Run.partner_of(mut r: Run, want: u64) -> i64 {
+    if r.wants[want].partner != -1 { return r.wants[want].partner }
+    for j in 0..r.made.len() {
+        if r.made[j].partner < 0 && r.made[j].tag == r.wants[want].tag {
+            let differs = r.ids.differs(r.wants[want].payload, r.made[j].payload)
+            r.faults.push("${r.made[j].tag} is called with something else: $differs")
+            r.match_up(want, j)
+            return j.to_i64()
+        }
+    }
+    -1
+}
+
+/// What a text names that is pasted, or typed as fast as one, when it is of files that are here.
+/// The loop looks at the disk for that.
+priv fn dropped(files: std.json.Value, text: str) -> Option<clip.Clip> {
+    if js.keys(files).is_empty() || !clip.may_be_dropped(text) { return .None }
+    let none = std.sys.EnvMap.empty()
+    provide { std.sys.MemFs, std.sys.Env.Fixed(move none) } {
+        for path in js.keys(files) {
+            let data = js.str(files, path)
+            let _ = try std.sys.Fs.make_dir_all(if data == "" { path.clone() } else { disk.dirname(path) })
+            if data != "" { let _ = try std.sys.Fs.write(path, decoded(data)) }
+        }
+        clip.dropped_files(text)
+    }
+}
+
+priv fn Run.tick(mut r: Run, ms: i64) {
+    r.a.now += ms
+    if r.a.burst.on { r.a.dropping = dropped(r.files, r.a.burst.text) }
+    let now = r.a.now
+    r.a.tick(now)
+    r.a.dropping = .None
+    r.drain()
+}
+
+priv fn name_of(name: str) -> keys.Name {
+    match name {
+        "enter" => .Enter
+        "newline" => .Newline
+        "tab" => .Tab
+        "backspace" => .Backspace
+        "delete" => .Delete
+        "insert" => .Insert
+        "escape" => .Escape
+        "up" => .Up
+        "down" => .Down
+        "left" => .Left
+        "right" => .Right
+        "home" => .Home
+        "end" => .End
+        "pageup" => .PageUp
+        "pagedown" => .PageDown
+        "paste" => .Paste
+        "mouse" => .Mouse
+        _ => if name.len() > 1 && name.starts_with("f") { .F(number(name[1..])) } else { .Char }
+    }
+}
+
+priv fn mouse_of(key: std.json.Value) -> keys.Mouse {
+    let action: keys.Action = match text_at(key, 1) {
+        "release" => .Release
+        "drag" => .Drag
+        "move" => .Move
+        "scroll-up" => .ScrollUp
+        "scroll-down" => .ScrollDown
+        "scroll-left" => .ScrollLeft
+        "scroll-right" => .ScrollRight
+        _ => .Press
+    }
+    let button: keys.Button = match text_at(key, 2) {
+        "left" => .Left
+        "middle" => .Middle
+        "right" => .Right
+        _ => .Nothing
+    }
+    keys.Mouse { action, button, x: int_at(key, 3), y: int_at(key, 4) }
+}
+
+/// A key of a trace: its name, its text, what is held with it, and whether it came alone.
+pub fn key_of(key: std.json.Value) -> keys.Key {
+    let name = name_of(text_at(key, 0))
+    let mouse = name is .Mouse
+    let held = int_at(key, if mouse { 5 } else { 2 })
+    keys.Key {
+        name
+        text: if mouse { "" } else { text_at(key, 1) }
+        shift: held & 1 != 0
+        alt: held & 2 != 0
+        ctrl: held & 4 != 0
+        alone: !mouse && int_at(key, 3) == 1
+        mouse: if mouse { .Some(mouse_of(key)) } else { .None }
+    }
+}
+
+priv fn Run.press(mut r: Run, list: std.json.Value) {
+    for i in 0..list.len() {
+        let raw = value_at(list, i)
+        let name = text_at(raw, 0)
+        if name == "background" {
+            r.f.set_background(ink.rgb(int_at(raw, 1), int_at(raw, 2), int_at(raw, 3)))
+            r.a.redraw()
+        } else if name != "reply" {
+            // Between two keys the loop draws, and the second one can be for what the first opened.
+            if i > 0 && r.a.dirty { r.draw() }
+            r.key(key_of(raw))
+        }
+        r.drain()
+    }
+}
+
+pub fn Run.key(mut r: Run, key: keys.Key) {
+    if key.mouse is .Some(mouse) { r.f.pointer = frame.Point { x: mouse.x, y: mouse.y } }
+    if key.name is .Paste { r.a.dropping = dropped(r.files, key.text) }
+    r.a.input(key)
+    r.a.dropping = .None
+}
+
+/// Does what was done in a step, and gives what that returned where the trace has it.
+priv fn Run.act(mut r: Run, op: str, input: std.json.Value, replies: Vec<std.json.Value>) -> Option<std.json.Value> {
+    // A step that waits hands out the answers. In the others only a stream is started.
+    let waits = op == "tick" || op == "flush"
+    let out: Option<std.json.Value> = .None
+    match op {
+        "keys" => r.press(input)
+        "frame" => {
+            r.f.time += js.int(input, "ms")
+            r.press(js.get(input, "keys"))
+            r.a.redraw()
+        }
+        "time" => r.tick((input.as_f64() ?? 0.0).to_i64())
+        "clock" => { r.a.now = (input.as_f64() ?? 0.0).to_i64() }
+        "resize" => {
+            r.f.resize(int_at(input, 0), int_at(input, 1))
+            r.a.redraw()
+        }
+        "stream" => r.stream(value_at(input, 0))
+        "event" => {
+            let event = js.object([("type", value_at(input, 0)), ("payload", value_at(input, 1))])
+            r.stream(js.object([("kind", js.s("event")), ("event", event)]))
+        }
+        "shell" => session.heard(mut r.a, value_at(input, 0))
+        "patch" => {
+            let patched = js.object([("kind", js.s("thread.patched")), ("threadId", value_at(input, 0)), ("patch", value_at(input, 1))])
+            session.heard(mut r.a, patched)
+        }
+        "watched" => r.watched(text_at(input, 0), value_at(input, 1))
+        "app" => { out = r.call(text_at(input, 0), input) }
+        "run" => r.run_row(text_at(input, 0), int_at(input, 1), text_at(input, 2) == "other")
+        "set" => r.set(text_at(input, 0), value_at(input, 1))
+        _ => {}
+    }
+    r.drain()
+    if waits { r.settle() }
+    let ticked = false
+    for reply in replies {
+        if js.str(reply, "kind") == "time" {
+            r.tick((input.as_f64() ?? 0.0).to_i64())
+            ticked = true
+        } else {
+            r.answer(reply)
+            r.drain()
+        }
+        if waits { r.settle() }
+    }
+    if op == "tick" && !ticked {
+        r.tick((input.as_f64() ?? 0.0).to_i64())
+        r.settle()
+    }
+    out
+}
+
+priv fn Run.stream(mut r: Run, move item: std.json.Value) {
+    let at = r.a.kept()
+    if at >= 0 { let _ = r.a.session.kept[at.to_u64()].apply(item) }
+    r.a.changed()
+}
+
+/// Something of what a part of the screen follows, by the name it has in `session.watches`.
+priv fn Run.watched(mut r: Run, name: str, move item: std.json.Value) {
+    let stream: i64 = 0
+    for each in r.a.session.watches {
+        if each.name == name { stream = each.stream }
+    }
+    if stream == 0 { r.faults.push("the app does not follow “$name”") } else { r.a.streamed(stream, item) }
+    r.a.changed()
+}
+
+/// The recorded screen after the next step that waits, where nothing else is on it before that. What the
+/// TypeScript app did after a promise shows there, and this one may have done it already.
+priv struct Soon {
+    on: bool = false
+    screen: Vec<Line> = []
+    cursor: std.json.Value = .Null
+}
+
+/// Compares the screen with the trace. The rows that differ are said, but not more than a few.
+priv fn Run.compare_screen(mut r: Run, mut p: Packed, soon: Soon) {
+    let out: Vec<str> = []
+    let more: i64 = 0
+    let late = soon.on
+    let most = std.num.max(r.f.cells.rows, r.screen.len().to_i64())
+    for y in 0..most {
+        let got = if y < r.f.cells.rows { p.drawn(r.f, y, mut r.known) } else { Line {} }
+        let want = if y < r.screen.len().to_i64() { r.screen[y.to_u64()].clone() } else { Line {} }
+        if late && (y >= soon.screen.len().to_i64() || soon.screen[y.to_u64()] != got) { late = false }
+        if got == want { continue }
+        if out.len() < 24 { out.append_cloned(p.row_differs(y, want, got)) } else { more += 1 }
+    }
+    let cursor: std.json.Value = if r.f.cursor is .Some(at) { js.items([js.n(at.x), js.n(at.y)]) } else { .Null }
+    let ids = Ids.new()
+    if late && ids.differs(soon.cursor, cursor) == "" { return }
+    if more > 0 { out.push("$more more rows differ") }
+    if out.is_empty() && ids.differs(r.cursor, cursor) != "" { out.push("the cursor: expected ${place(r.cursor)}, actual ${place(cursor)}") }
+    r.faults.append_cloned(out)
+}
+
+priv fn place(cursor: std.json.Value) -> str {
+    if cursor.is_null() { "none" } else { "column ${int_at(cursor, 0)}, row ${int_at(cursor, 1)}" }
+}
+
+/// Compares what was done to this machine. What comes early is waited with: it is only one too many
+/// when a step that waits did not ask for it.
+priv fn Run.compare_told(mut r: Run, wants: Vec<std.json.Value>, waits: bool) {
+    for want in wants {
+        let kind = text_at(want, 0)
+        let at: i64 = -1
+        for i in 0..r.told.len() {
+            if at < 0 && r.told[i].kind == kind { at = i.to_i64() }
+        }
+        if at < 0 {
+            r.faults.push("not $kind: ${short(value_at(want, 1))}")
+            continue
+        }
+        let differs = r.ids.differs(value_at(want, 1), r.told[at.to_u64()].value)
+        if differs != "" { r.faults.push("$kind something else: $differs") }
+        let _ = r.told.try_remove(at.to_u64())
+    }
+    if !waits { return }
+    let left = std.mem.replace(mut r.told, [])
+    for each in left { r.faults.push("the app also did this: ${each.kind} ${short(each.value)}") }
+    for i in 0..r.made.len() {
+        if r.made[i].partner == -1 {
+            r.made[i].partner = -2
+            r.faults.push("the app also called ${r.made[i].tag} ${short(r.made[i].payload)}")
+        }
+    }
+}
+
+/// Does one step and compares everything the trace has of it.
+pub fn Run.step(mut r: Run, mut p: Packed, step: std.json.Value, soon: Soon) {
+    let op = js.str(step, "op")
+    r.faults = []
+    r.asked = false
+    r.saves = 0
+    if js.has(step, "opens") { r.opens = js.bool(step, "opens") }
+    for call in js.list(step, "calls") { r.wants.push(Want { tag: text_at(call, 0), payload: value_at(call, 1) }) }
+    if js.has(step, "rows") {
+        if op == "resize" { r.screen = [] }
+        p.put(mut r.screen, js.get(step, "rows"))
+    }
+    if js.has(step, "cursor") {
+        let cursor = js.get(step, "cursor")
+        r.cursor = if cursor.len() == 0 { .Null } else { cursor }
+    }
+    let input = r.ids.real(js.get(step, "input"))
+    let result = r.act(op, input, js.list(step, "replies"))
+    let drew = js.bool(step, "drew")
+    let unseen = js.bool(step, "unseen")
+    // Only what comes from outside has to say itself that the screen is another.
+    let outside = op == "keys" || op == "stream" || op == "event" || op == "shell" || op == "patch" || op == "watched"
+    if op == "app" || op == "set" || op == "run" { r.touched = true }
+    if js.has(step, "rows") && drew && !unseen && !r.asked && !r.touched && outside {
+        r.faults.push("the app did not ask to be drawn, and the screen is another")
+    }
+    if drew || (r.a.dirty && !unseen) {
+        r.draw()
+        r.touched = false
+    }
+    if !unseen { r.compare_screen(mut p, soon) }
+    r.pair(true)
+    r.compare_told(js.list(step, "out"), op == "tick" || op == "flush")
+    r.compare_values(step, op, result)
+}
+
+priv fn Run.compare_values(mut r: Run, step: std.json.Value, op: str, result: Option<std.json.Value>) {
+    if js.has(step, "result") && result is .Some(got) {
+        let differs = r.ids.differs(lean(js.get(step, "result")), lean(got))
+        if differs != "" { r.faults.push("the result: $differs") }
+    }
+    for each in js.list(step, "gets") {
+        let name = text_at(each, 0)
+        let .Some(got) = r.value(name) else { continue }
+        let differs = r.ids.differs(value_at(each, 1), got)
+        if differs != "" { r.faults.push("$name: $differs") }
+    }
+    if js.has(step, "config") {
+        r.config = js.get(step, "config")
+    }
+    if js.int(step, "saved") > 0 && r.saves == 0 && op != "start" { r.faults.push("the settings were not saved") }
+    if js.has(step, "config") || op == "end" {
+        let now = js.parse(config.write(r.a.config))
+        for name in js.keys(r.config) {
+            let differs = r.ids.differs(lean(js.get(r.config, name)), lean(js.get(now, name)))
+            if differs != "" { r.faults.push("the setting $name: $differs") }
+        }
+    }
+}
+
+/// `at` is the step that is done next, and `step` what it has.
+priv fn Run.soon(r: Run, p: Packed, part: Part, at: u64, step: std.json.Value) -> Soon {
+    for i in at + 1..std.num.min(part.steps, at + 4) {
+        let next = p.step(part, i)
+        let op = js.str(next, "op")
+        let changes = js.has(next, "rows") || js.has(next, "cursor")
+        if op == "flush" || op == "tick" {
+            if !changes { continue }
+            let out = Soon { on: true, screen: r.screen.clone(), cursor: r.cursor.clone() }
+            if js.has(step, "rows") { p.put(mut out.screen, js.get(step, "rows")) }
+            if js.has(next, "rows") { p.put(mut out.screen, js.get(next, "rows")) }
+            for each in [js.get(step, "cursor"), js.get(next, "cursor")] {
+                if each.is_array() { out.cursor = if each.len() == 0 { .Null } else { each.clone() } }
+            }
+            return out
+        }
+        if changes { break }
+    }
+    Soon {}
+}
+
+/// Goes through a trace. Where it is `loud` it says each step before it does it, to know where the app stops.
+pub fn play(mut p: Packed, trace: Trace, full: bool, loud: bool) -> Report needs { std.sys.Stdio } {
+    let out = Report {}
+    let whole = true
+    let others: Vec<str> = []
+    for n in 0..trace.parts.len() {
+        let part: view Part = trace.parts[n]
+        let lead = if trace.parts.len() > 1 { "app ${n + 1}, " } else { "" }
+        if loud { std.sys.Stdio.eprintln("${lead}start") }
+        let r = Run.new(part.setup)
+        for i in 0..part.steps {
+            let step = p.step(part, i)
+            if loud { std.sys.Stdio.eprintln("${lead}step $i, ${js.str(step, "said")}") }
+            let soon = r.soon(p, part, i, step)
+            r.step(mut p, step, soon)
+            out.steps += 1
+            if r.faults.is_empty() {
+                out.same += 1
+                if whole { out.until += 1 }
+                continue
+            }
+            let said = "${lead}step $i, ${js.str(step, "said")}"
+            if whole || full {
+                out.lines.push(said)
+                for line in r.faults { out.lines.push("  $line") }
+            } else if others.len() < 12 {
+                others.push("$said: ${r.faults[0]}")
+            }
+            whole = false
+        }
+    }
+    if !others.is_empty() {
+        out.lines.push("then")
+        for line in others { out.lines.push("  $line") }
+        let left = out.steps - out.same - 1 - others.len().to_i64()
+        if left > 0 { out.lines.push("  and $left more steps") }
+    }
+    out
+}
+
+/// The text of the file that a trace is in.
+priv fn packed_text(name: str) -> str needs { std.sys.Fs } {
+    let dash = name.rfind("-") ?? name.len()
+    disk.text_of("test/traces/${name[0..dash]}.txt") catch { _ => "" }
+}
+
+/// Plays the trace of that name, and fails when a step of it differs.
+pub fn check(name: str) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.test.Asserts } {
+    let p = Packed.read(packed_text(name))
+    let .Some(trace) = p.trace(name) else {
+        std.sys.Stdio.eprintln("there is no trace $name")
+        assert false
+        return
+    }
+    let report = play(mut p, trace, disk.env("REPLAY_FULL") != "", disk.env("REPLAY_STEPS") != "")
+    std.sys.Stdio.eprintln("$name: ${report.until} of ${report.steps} steps before the first difference, ${report.same} the same. ${trace.title}")
+    for line in report.lines { std.sys.Stdio.eprintln("  $line") }
+    assert report.same == report.steps
+}

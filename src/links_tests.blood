@@ -1,0 +1,67 @@
+namespace links_tests
+
+test "finds addresses without the sentence around them" {
+    let first = links.addresses_in("See https://a.dev/x, (https://b.dev/y_(z)) and <http://c.dev>.")
+    assert std.text.join(first, " ") == "https://b.dev/y_(z) https://a.dev/x http://c.dev"
+    let second = links.addresses_in("**https://a.dev/** `https://b.dev/?q=1&r=2#s` https:// http://…")
+    assert std.text.join(second, " ") == "https://b.dev/?q=1&r=2#s https://a.dev/"
+    assert std.text.join(links.addresses_in("HTTPS://A.dev httphttp://b.c http://?x http://a.dev http://a.dev:"), " ") == "HTTPS://A.dev http://a.dev http://b.c"
+}
+
+priv fn shown(parts: Vec<links.LinkPart>) -> str {
+    let out = ""
+    for part in parts { out.push("${part.row}:${part.from}-${part.to} ${part.url}\n") }
+    out
+}
+
+test "follows an address over rows, and one cut short" {
+    let url = "https://a.dev/one/two/three"
+    let over = links.link_parts(["go https://a.dev/", "┃ one/two/", "┃ three now"], "go $url now")
+    // A bar takes three bytes.
+    assert shown(over) == "0:3-17 $url\n1:4-12 $url\n2:4-9 $url\n"
+    let short = links.link_parts(["https://a.dev/one…", "ne/two"], url)
+    assert shown(short) == "0:0-20 $url\n"
+    // The next row is something else.
+    assert links.link_parts(["https://a.dev/", "hello"], url).len() == 1
+    assert links.link_parts(["https://a.dev/", ""], url).len() == 1
+    assert links.link_parts(["https://a.dev/"], "nothing").is_empty()
+}
+
+test "gives links their style, and keeps the ones that are links" {
+    let styles = ink.Styles.new()
+    let bold = styles.plain(-1, ink.BOLD)
+    let own = styles.id(ink.Style { link: "https://own.dev" })
+    let line: Vec<ink.Span> = [ink.Span { text: "go http", style: 0 }, ink.Span { text: "://a.b on", style: bold }, ink.Span { text: "", style: 0 }, ink.Span { text: "http://a.b", style: own }]
+    let parts: Vec<links.LinkPart> = [links.LinkPart { row: 0, from: 3, to: 13, url: "http://a.b" }, links.LinkPart { row: 0, from: 16, to: 26, url: "http://a.b" }]
+    let out = links.with_links(line, parts, mut styles, links.style(ink.DEFAULT))
+    let texts: Vec<str> = []
+    for span in out { texts.push("${span.text}<${styles.all[span.style.to_u64()].link}>") }
+    assert std.text.join(texts, "|") == "go <>|http<http://a.b>|://a.b<http://a.b>| on<>|<>|http://a.b<https://own.dev>"
+    assert styles.all[out[1].style.to_u64()] == ink.Style { fg: 4, traits: ink.UNDERLINE, link: "http://a.b" }
+    assert out[3].style == bold
+}
+
+test "an address cannot end the link's escape sequence" {
+    assert links.safe("http://a\u{1b}\\\u{7f}é\u{9c}/b") == "http://a\\é/b"
+}
+
+priv fn named(link: str) -> str {
+    if links.file_of(link) is .Some(p) { "${p.path} ${p.line} ${p.column}" } else { "none" }
+}
+
+test "tells files from other links" {
+    assert named("/srv/a%20b.ts:12:3") == "/srv/a b.ts 12 3"
+    assert named("src/app.ts#L7-L9") == "src/app.ts 7 1"
+    assert named("src/app.ts#L7C2") == "src/app.ts 7 2"
+    assert named("src/app.ts:7-9") == "src/app.ts 7 1"
+    assert named("file:///srv/x.ts") == "/srv/x.ts 1 1"
+    assert named("file:///C:/x/y.ts") == "C:/x/y.ts 1 1"
+    assert named("app.ts:12") == "app.ts 12 1"
+    assert named("C:\\x\\y.ts:4") == "C:\\x\\y.ts 4 1"
+    assert named("100%.md") == "100%.md 1 1"
+    assert named("a%ff.md") == "a%ff.md 1 1"
+    assert named("mailto:a@b.dev") == "none"
+    assert named("javascript:alert(1)") == "none"
+    assert named("#part") == "none"
+    assert named("") == "none"
+}

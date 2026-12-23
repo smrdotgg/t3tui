@@ -1,0 +1,187 @@
+styles 9
+-1,-1,0,
+-1,-1,1,
+2,-1,0,
+-1,-1,2,
+8,-1,0,
+5,-1,0,
+-1,-1,17,
+-1,-1,16,
+1,-1,0,
+rows 45
+ devbox                     ●  « │  Loose idea                                                    VS Code ↗   main   «	1-7:1 28-29:2 31-32:3 33-34:4 36-46:1 98-105:3 106-107:3 110-114:3 117-118:3
+                                 │	33-34:4
+ Threads                         │	1-8:3 33-34:4
+▌  Loose idea                    │	0-1:5 33-34:4
+▌   · main                    3h │	0-1:5 3-10:3 30-32:3 33-34:4
+   Another                       │	33-34:4
+   shop · main                3h │	3-14:3 30-32:3 33-34:4
+                                 │                                      ⠋ Loading	33-34:4 72-81:3
+                                 │  ╭────────────────────────────────────────────────────────────────────────────────╮	33-34:4 36-118:5
+                                 │  │ › Reply, @ for files, / for commands                                           │	33-34:4 36-37:5 38-39:5 40-74:3 117-118:5
+                                 │  ╰────────────────────────────────────────────────────────────────────────────────╯	33-34:4 36-118:5
+ Usage                     alt+s │  Claude Opus 5.6 · High · Full access · ? help	27-32:3 33-34:4 36-51:3 52-53:4 54-58:3 59-60:4 61-72:3 73-74:4 75-81:4
+ devbox                     ●  « │  Loose idea                                       VS Code ↗   No project · main   «	1-7:1 28-29:2 31-32:3 33-34:4 36-46:1 85-92:3 93-94:3 97-114:3 117-118:3
+▌  No project · main          3h │	0-1:5 3-20:3 30-32:3 33-34:4
+▌  No╭────────────────────────────╮	0-1:5 3-5:3 5-35:5
+     │  Settle                    │	5-6:5 34-35:5
+   An│  Snooze…                   │	5-6:5 34-35:5
+   sh│  Pin                       │	3-5:3 5-6:5 34-35:5
+     │  Rename…                   │	5-6:5 34-35:5
+     │  Move to project…          │	5-6:5 34-35:5
+     │  New thread in No project  │	5-6:5 34-35:5
+     │  Archive                   │	5-6:5 34-35:5
+     ╰────────────────────────────╯	5-35:5
+▌  No project · main  ╭ Move to project · its files stay where they are ─────────────────────────╮	0-1:5 3-20:3 22-23:5 23-72:1 72-98:5
+                      │  Search projects                                                         │	22-23:5 25-40:3 97-98:5
+   Another            │                                                                          │	22-23:5 97-98:5
+   shop · main        │  blog  ~/blog                                                            │	3-14:3 22-23:5 23-31:6 31-37:7 37-97:6 97-98:5
+                      │  shop  ~/shop                                                            │	22-23:5 31-37:3 97-98:5
+                      ╰──────────────────────────────────────────────────────────────────────────╯	22-98:5
+                      │  sho                                                                     │	22-23:5 97-98:5
+   shop · main        │  shop  ~/shop                                                            │	3-14:3 22-23:5 23-31:6 31-37:7 37-97:6 97-98:5
+ Usage                     alt+s │  Moving to shop.	27-32:3 33-34:4
+ Usage                     alt+s │  Moved to shop. Its files are still in ~/.t3/scratch/loose-idea.	27-32:3 33-34:4
+ devbox                     ●  « │  Loose idea                                             VS Code ↗   shop · main   «	1-7:1 28-29:2 31-32:3 33-34:4 36-46:1 91-98:3 99-100:3 103-114:3 117-118:3
+▌  shop · main                3h │	0-1:5 3-14:3 30-32:3 33-34:4
+▌  shop · main        ╭ Move to project · its files stay where they are ─────────────────────────╮	0-1:5 3-14:3 22-23:5 23-72:1 72-98:5
+                      │  No project  An empty folder of its own                                  │	22-23:5 37-63:3 97-98:5
+ Usage                     alt+s │  Moving to No project.	27-32:3 33-34:4
+ Usage                     alt+s │  Moved to No project. The agent works in ~/.t3/scratch/loose-idea from now on.	27-32:3 33-34:4
+ Usage                     alt+s │  Moving to blog.	27-32:3 33-34:4
+ Usage                     alt+s │  Finish or stop the thread's current work before moving it.	27-32:3 33-34:4 36-94:8
+ devbox                     ●  « │  Another                                                VS Code ↗   shop · main   «	1-7:1 28-29:2 31-32:3 33-34:4 36-43:1 91-98:3 99-100:3 103-114:3 117-118:3
+▌  Another                       │	0-1:5 33-34:4
+ Usage                     alt+s │  This thread cannot go to another project.	27-32:3 33-34:4
+ Usage                     alt+s │  Update T3 Code on the server to move threads between projects.	27-32:3 33-34:4
+shapes 48
+["columns","rows","config","truecolor","now","told"]
+["servers","last","model","sidebar","sidebarColumns","aside","asideColumns","fold","popup","tips","mouseNotice","autoUpdate","editor","open","usage"]
+["id","name","base","token","expiresAt","ssh","route"]
+["type","config"]
+["providers","settings"]
+["instanceId","displayName","enabled","installed","slashCommands","skills","models"]
+["name","description"]
+["name","description","enabled"]
+["slug","name","isDefault","capabilities"]
+["optionDescriptors"]
+["id","label","type","options"]
+["id","label"]
+["id","label","isDefault"]
+["slug","name","capabilities"]
+[]
+["defaultRuntimeMode"]
+["kind","snapshot"]
+["projects","threads"]
+["id","title","workspaceRoot","archivedAt"]
+["id","projectId","title","status","branch","worktreePath","modelSelection","runtimeMode","interactionMode","lineage","pendingRuntimeRequest","createdAt","latestUserMessageAt","latestRunCompletedAt","lastVisitedAt","archivedAt","deletedAt","settledOverride","snoozedUntil","pinnedAt"]
+["instanceId","model"]
+["relationshipToParent"]
+["op","said","input","drew","rows","calls","out","cursor"]
+["type","commandId","threadId","visitedAt"]
+["op","said","input"]
+["providers","scratchWorkspaceRoot","environment"]
+["capabilities"]
+["threadWorkspaceMoves"]
+["op","said","input","drew"]
+["kind","project"]
+["op","said","input","drew","rows"]
+["op","said","input","drew","rows","cursor"]
+["op","said","input","result"]
+["label","detail","end","current"]
+["op","said","input","drew","rows","calls","cursor"]
+["threadId","target"]
+["type","projectId"]
+["op","said","input","drew","rows","replies"]
+["at","value"]
+["projectId","cwd"]
+["kind"]
+["type"]
+["op","said","input","drew","unseen"]
+["op","said","input","rows"]
+["at","error"]
+["sideChat"]
+["op","said","input","drew","rows","gets"]
+["op","said","input","replies"]
+values 23
+[2,[0,[3,"env-1","devbox","http://127.0.0.1:3773","secret",1797126400000,"",""]],"env-1",null,true,34,true,38,true,true,true,true,true,"",[0],""]
+[0,[6,"claude","Claude",true,true,[0,[7,"review","Review the changes"]],[0,[8,"tidy","Tidy up",true]],[0,[9,"opus","Claude Opus 5.6",true,[10,[0,[11,"effort","Reasoning","select",[0,[12,"low","Low"],[13,"high","High",true]]]]]],[14,"haiku","Claude Haiku 5.5",[15]]]]]
+[4,"snapshot",[5,[-1,1],[16,"full-access"]]]
+[19,"p1","shop","/home/dev/shop",null]
+[0,[-1,3]]
+"/home/dev/.t3/scratch/loose-idea"
+[21,"claude","opus"]
+[22,null]
+"2026-12-01T07:00:00.000Z"
+"2026-12-01T08:40:00.000Z"
+"2026-12-01T08:50:00.000Z"
+"2026-12-01T11:59:00.000Z"
+[20,"b","p1","Another","completed","main",null,[-1,6],"full-access","default",[-1,7],null,[-1,8],[-1,9],[-1,10],[-1,11],null,null,null,null,null]
+[1,120,32,[-1,0],false,1796126400000,[0,[-1,2],[17,"snapshot",[18,[-1,4],[0,[20,"a","p0","Loose idea","completed","main",[-1,5],[-1,6],"full-access","default",[-1,7],null,[-1,8],[-1,9],[-1,10],[-1,11],null,null,null,null,null],[-1,12]]]]]]
+[0,0,5,0,5,1,1,6,2,5,8,1,1,9,1,1,10,1,1,11,1,1,12,1,1,13,1,7,14,1,1,15,1,1,16,1,1,17,1,1,18,1,1,19,1,1,20,1,1,21,1,1,22,1,1,23,1,1,24,1,1,25,1,1,26,1,1,27,1,1,28,4,8]
+"orchestration.dispatchCommand"
+"2026-12-01T12:00:00.000Z"
+[0,[0,[-1,15],[24,"thread.visit","<<u1>>","a",[-1,16]]]]
+[0,"terminal","\u001b]0;t3tui\u0007"]
+[0,[-1,18],[0,"terminal","\u001b]0;Loose idea · t3tui\u0007"]]
+"session.config({\"type\":\"snapshot\",\"config\":{\"providers\":[{\"instanceId\":..)"
+[0,[30,"project.updated",[19,"p0","No project","/home/dev/.t3/scratch",null]]]
+[34,"blog","~/blog","",false]
+trace 15 move-01 a thread without a project moves to one, from the menu of the sidebar
+14 [-1,13]
+[23,"start","start",null,true,[-1,14],[-1,17],[-1,19],[0,40,29]]
+[25,"app",[-1,20],[0,"session.config",[4,"snapshot",[26,[-1,1],"/home/dev/.t3/scratch",[27,[28,true]]]]]]
+[29,"shell","shell",[0,[30,"project.updated",[-1,3]]],true]
+[29,"shell","shell",[0,[30,"project.updated",[19,"p2","blog","/home/dev/blog",null]]],true]
+[31,"shell","shell",[-1,21],true,[0,0,1,12,4,1,13]]
+[32,"keys","input \"\\u001b[<2;5;4M\"",[0,[0,"mouse","press","right",4,3,0]],true,[0,4,9,14],[0]]
+[25,"keys","input \"\\u001b[<2;5;4m\"",[0,[0,"mouse","release","right",4,3,0]]]
+[32,"keys","input \"\\u001b[<0;10;10M\"",[0,[0,"mouse","press","left",9,9,0]],true,[0,4,6,23,10,1,1,11,1,1,12,1,1],[0,25,5]]
+[25,"keys","input \"\\u001b[<0;10;10m\"",[0,[0,"mouse","release","left",9,9,0]]]
+[33,"app","picked()",[0,"picked"],[0,[-1,22],[34,"shop","~/shop","",false]]]
+[32,"keys","type \"sho\"",[0,[0,"char","s",0,1],[0,"char","h",0,1],[0,"char","o",0,1]],true,[0,5,1,29,7,1,30,8,1,28,9,1,1],[0,28,5]]
+[35,"keys","press enter",[0,[0,"enter","",0,1]],true,[0,4,1,13,5,1,1,6,2,5,8,1,1,31,1,31],[0,[0,"threads.moveWorkspace",[36,"a",[37,"project","p1"]]]],[0,40,29]]
+[38,"tick","tick 0",0,true,[0,31,1,32],[0,[39,0,[15]],[39,1,[40,"p1","/home/dev/shop"]],[41,"time"]]]
+[25,"end","end",null]
+trace 11 move-02 a thread leaves its project for none
+10 [1,120,32,[-1,0],false,1796126400000,[0,[-1,2],[17,"snapshot",[18,[-1,4],[0,[20,"a","p1","Loose idea","completed","main",null,[-1,6],"full-access","default",[-1,7],null,[-1,8],[-1,9],[-1,10],[-1,11],null,null,null,null,null],[-1,12]]]]]]
+[23,"start","start",null,true,[0,0,1,33,1,3,1,4,1,34,5,1,1,6,2,5,8,1,1,9,1,1,10,1,1,11,1,1,12,1,1,13,1,7,14,1,1,15,1,1,16,1,1,17,1,1,18,1,1,19,1,1,20,1,1,21,1,1,22,1,1,23,1,1,24,1,1,25,1,1,26,1,1,27,1,1,28,4,8],[-1,17],[-1,19],[0,40,29]]
+[25,"app",[-1,20],[0,"session.config",[4,"snapshot",[26,[-1,1],"/home/dev/.t3/scratch",[27,[28,true]]]]]]
+[29,"shell","shell",[0,[30,"project.updated",[-1,3]]],true]
+[29,"shell","shell",[0,[30,"project.updated",[19,"p2","blog","/home/dev/blog",null]]],true]
+[29,"shell","shell",[-1,21],true]
+[32,"app","pickMove(\"a\")",[0,"pickMove","a"],true,[0,4,1,35,5,3,24,8,1,36,9,1,28],[0,25,5]]
+[33,"app","picked()",[0,"picked"],[0,[-1,22],[34,"No project","An empty folder of its own","",false]]]
+[35,"app","choose(1)",[0,"choose",1],true,[0,4,1,34,5,1,1,6,2,5,8,1,1,9,1,1,31,1,37],[0,[0,"threads.moveWorkspace",[36,"a",[42,"scratch"]]]],[0,40,29]]
+[38,"tick","tick 0",0,true,[0,31,1,38],[0,[39,0,[15]],[39,1,[40,"p0",[-1,5]]],[41,"time"]]]
+[25,"end","end",null]
+trace 29 move-03 what the server refuses is said, and what cannot move is not offered
+10 [-1,13]
+[23,"start","start",null,true,[-1,14],[-1,17],[-1,19],[0,40,29]]
+[25,"app",[-1,20],[0,"session.config",[4,"snapshot",[26,[-1,1],"/home/dev/.t3/scratch",[27,[28,true]]]]]]
+[29,"shell","shell",[0,[30,"project.updated",[-1,3]]],true]
+[29,"shell","shell",[0,[30,"project.updated",[19,"p2","blog","/home/dev/blog",null]]],true]
+[43,"shell","shell",[-1,21],true,true]
+[44,"nothing","session.refuse = \"Finish or stop the thread's current work before moving it.\"",null,[0,0,1,12,4,1,13]]
+[32,"app","pickMove(\"a\")",[0,"pickMove","a"],true,[0,4,6,23],[0,25,5]]
+[35,"app","choose(0)",[0,"choose",0],true,[0,4,1,13,5,1,1,6,2,5,8,1,1,9,1,1,31,1,39],[0,[0,"threads.moveWorkspace",[36,"a",[37,"project","p2"]]]],[0,40,29]]
+[38,"tick","tick 0",0,true,[0,31,1,40],[0,[39,0,[15]],[45,1,"Finish or stop the thread's current work before moving it."],[41,"time"]]]
+[25,"end","end",null]
+8 [1,120,32,[-1,0],false,1796126400000,[0,[-1,2],[17,"snapshot",[18,[-1,4],[0,[20,"a","p1","Loose idea","completed","main",null,[-1,6],"full-access","default",[46,true],null,[-1,8],[-1,9],[-1,10],[-1,11],null,null,null,null,null],[-1,12]]]]]]
+[23,"start","start",null,true,[0,0,1,41,1,2,1,3,1,42,4,1,34,5,1,1,6,1,1,7,1,1,8,1,1,9,1,1,10,1,1,11,1,1,12,1,1,13,1,7,14,1,1,15,1,1,16,1,1,17,1,1,18,1,1,19,1,1,20,1,1,21,1,1,22,1,1,23,1,1,24,1,1,25,1,1,26,1,1,27,1,1,28,4,8],[0,[0,[-1,15],[24,"thread.visit","<<u2>>","b",[-1,16]]]],[0,[-1,18],[0,"terminal","\u001b]0;Another · t3tui\u0007"]],[0,40,29]]
+[25,"app",[-1,20],[0,"session.config",[4,"snapshot",[26,[-1,1],"/home/dev/.t3/scratch",[27,[28,true]]]]]]
+[29,"shell","shell",[0,[30,"project.updated",[-1,3]]],true]
+[29,"shell","shell",[0,[30,"project.updated",[19,"p2","blog","/home/dev/blog",null]]],true]
+[29,"shell","shell",[-1,21],true]
+[47,"app","pickMove(\"a\")",[0,"pickMove","a"],true,[0,31,1,43],[0,[0,"picker",null]]]
+[48,"flush","flush",null,[0,[39,0,[15]]]]
+[25,"end","end",null]
+8 [-1,13]
+[23,"start","start",null,true,[-1,14],[0,[0,[-1,15],[24,"thread.visit","<<u3>>","a",[-1,16]]]],[-1,19],[0,40,29]]
+[25,"app",[-1,20],[0,"session.config",[4,"snapshot",[26,[-1,1],"/home/dev/.t3/scratch",[27,[28,false]]]]]]
+[29,"shell","shell",[0,[30,"project.updated",[-1,3]]],true]
+[29,"shell","shell",[0,[30,"project.updated",[19,"p2","blog","/home/dev/blog",null]]],true]
+[31,"shell","shell",[-1,21],true,[0,0,1,12,4,1,13]]
+[31,"app","pickMove(\"a\")",[0,"pickMove","a"],true,[0,31,1,44]]
+[48,"flush","flush",null,[0,[39,0,[15]]]]
+[25,"end","end",null]

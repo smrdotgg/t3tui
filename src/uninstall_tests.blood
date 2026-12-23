@@ -1,0 +1,73 @@
+namespace uninstall_tests
+
+const DIR: str = "/home/dev/.local/bin"
+const LINE: str = "export PATH=\"/home/dev/.local/bin:$$PATH\""
+
+priv fn without(text: str) -> str { uninstall.without_path(text, [DIR.clone()]) }
+
+test "the installer's lines come out of a startup file, and nothing else does" {
+    assert without("alias ll='ls -l'\n\n# t3tui\n$LINE\n") == "alias ll='ls -l'\n"
+    assert without("a\n\n# t3tui\n$LINE\nb\n") == "a\nb\n"
+    assert without("\n# t3tui\n$LINE\n") == ""
+    assert without("a\n# t3tui\n$LINE\nb\n") == "a\nb\n"
+    assert without("\n# t3tui\nset -gx PATH \"$DIR\" $$PATH\n") == ""
+    assert uninstall.folders_in("a\n# t3tui\n$LINE\n$LINE\n").len() == 1
+}
+
+test "a line the person wrote stays, and so does one for another folder" {
+    for text in ["$LINE\n", "# mine\n$LINE\n", "# not # t3tui\n$LINE\n", "\n# t3tui\nexport PATH=\"/opt/bin:$$PATH\"\n", "# t3tui\n$LINE", "\n\n", ""] {
+        assert without(text) == text
+    }
+}
+
+test "only t3tui's own files count as its settings" {
+    for name in ["app", "window.toml", "config.json", "config.json.12.tmp", "resume-17-3.json"] { assert uninstall.is_setting(name) }
+    for name in ["config.json.bak", "config.json..tmp", "config.json.tmp", "resume-.json", "resume-a.json", "notes"] { assert uninstall.is_setting(name) == false }
+}
+
+test "all of it goes, and nothing of anybody else's" {
+    provide { std.sys.SystemFs, std.sys.SystemProcess, std.sys.Clock.Live, std.sys.Env.Test } {
+        let t = std.r#test.TempDir.new_in("/tmp", "t3tui-gone-")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        // Links are followed where startup files name them.
+        let home = std.sys.Fs.resolve(t.path())?
+        std.sys.Env.Test.set("HOME", home)
+        std.sys.Env.Test.set("T3TUI_HOME", "$home/own")
+        std.sys.Env.Test.set("PATH", "$home/none")
+        std.sys.Env.Test.set("DISPLAY", ":7")
+        let program = "$home/real/t3tui"
+        disk.make_folder("$home/real/.t3tui.lock")?
+        disk.put(program, b"x", 0o755)?
+        std.sys.Fs.symlink("$home/real", "$home/bin")?
+        let window = "$home/.local/share/t3tui/window"
+        disk.make_folder(window)?
+        disk.put("$window/alacritty", b"x", 0o755)?
+        disk.put("$home/.bashrc", std.bytes.of_str("a\n\n# t3tui\nexport PATH=\"$home/bin:$$PATH\"\nb\n"), 0o600)?
+        disk.put("$home/.profile", std.bytes.of_str("\n# t3tui\nexport PATH=\"/opt/bin:$$PATH\"\n"), 0o644)?
+        disk.make_folder("$home/.config/fish/conf.d")?
+        disk.put("$home/.config/fish/conf.d/t3tui.fish", std.bytes.of_str("\n# t3tui\nset -gx PATH \"$home/real\" $$PATH\n"), 0o644)?
+        let _ = shortcut.add_app(program, false)?
+        disk.put("$home/own/config.json", b"{}", 0o600)?
+        disk.put("$home/own/notes", b"mine", 0o600)?
+
+        let said = uninstall.uninstall(program, false)?
+        assert said == "Removed t3tui from $home/real.\nYour servers and settings are still in $home/own. Delete that folder if you do not want them back."
+        assert !disk.exists("$home/real/t3tui") && !disk.exists("$home/real/.t3tui.lock") && !disk.exists("$home/.local/share/t3tui")
+        assert !disk.exists("$home/.local/share/applications/t3tui.desktop")
+        assert disk.text_of("$home/.bashrc")? == "a\nb\n"
+        assert std.sys.Fs.stat("$home/.bashrc")?.mode & 0o777 == 0o600
+        assert disk.text_of("$home/.profile")?.contains("/opt/bin")
+        assert !disk.exists("$home/.config/fish/conf.d/t3tui.fish")
+        assert disk.exists("$home/own/config.json") && !disk.exists("$home/own/app")
+
+        // Beside other programs, and with its settings.
+        disk.put(program, b"x", 0o755)?
+        disk.put("$home/real/other", b"x", 0o755)?
+        disk.put("$home/.bashrc", std.bytes.of_str("# t3tui\nexport PATH=\"$home/bin:$$PATH\"\n"), 0o600)?
+        let again = uninstall.uninstall(program, true)?
+        assert again.contains("other files in it") && again.contains("gone too")
+        assert disk.text_of("$home/.bashrc")?.contains("t3tui")
+        assert disk.exists("$home/real/other") && !disk.exists(program)
+        assert std.text.join(disk.names_in("$home/own"), " ") == "notes"
+    }
+}

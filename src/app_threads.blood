@@ -1,0 +1,280 @@
+/// The thread on screen, the lists of threads, and going from one to another.
+namespace app
+
+/// Where the thread on screen is in `session.shell.threads`, or -1.
+pub fn App.row(a: App) -> i64 { if a.thread == "" { -1 } else { a.session.shell.row_at(a.thread) } }
+
+/// The thread's fields: from its own stream, or from the list until that has arrived.
+pub fn App.thread_raw(a: App) -> view std.json.Value {
+    let at = a.kept()
+    if at >= 0 && a.session.kept[at.to_u64()].loaded { return a.session.kept[at.to_u64()].raw }
+    let row = a.row()
+    if row >= 0 { a.session.shell.threads[row.to_u64()].raw } else { a.nothing }
+}
+
+pub fn App.thread_title(a: App) -> str {
+    let title = js.str(a.thread_raw(), "title")
+    if title == "" { "Untitled" } else { title }
+}
+
+pub fn App.project_id(a: App) -> str { if a.draft.on { a.draft.project_id.clone() } else { js.str(a.thread_raw(), "projectId") } }
+
+pub fn App.project_name(a: App, id: str) -> str {
+    if a.session.shell.projects.get_view(id) is .Some(project) { project.title.clone() } else { "" }
+}
+
+pub fn App.project_root(a: App) -> str {
+    if a.session.shell.projects.get_view(a.project_id()) is .Some(project) { project.root.clone() } else { "" }
+}
+
+/// The folder the agent works in.
+pub fn App.folder(a: App) -> str {
+    let own = if a.draft.on { "" } else { js.str(a.thread_raw(), "worktreePath") }
+    if own == "" { a.project_root() } else { own }
+}
+
+/// The other machine's home folder, as far as its projects show it.
+pub fn App.remote_home(a: App) -> str {
+    let folder = a.folder()
+    for base in ["/home/", "/Users/"] {
+        if folder.starts_with(base) {
+            let end: u64 = folder.find_from("/", base.len()) ?? folder.len()
+            return if end > base.len() { folder[0..end].clone() } else { "" }
+        }
+    }
+    if folder == "/root" || folder.starts_with("/root/") { "/root" } else { "" }
+}
+
+/// The thread the one on screen belongs to, when it is a side chat or another's agent.
+pub fn App.parent(a: App) -> str {
+    if a.draft.on { return "" }
+    let .Some(lineage) = js.at(a.thread_raw(), "lineage") else { return "" }
+    if js.bool(lineage, "sideChat") || store.text(lineage, "relationshipToParent") == "subagent" { js.str(lineage, "parentThreadId") } else { "" }
+}
+
+pub fn App.title_of(a: App, id: str) -> str {
+    if a.session.shell.row(id) is .Some(row) { row.title().to_owned() } else { "" }
+}
+
+/// Whether the thread on screen is an agent its provider runs, which takes no messages.
+pub fn App.read_only(a: App) -> bool {
+    if a.thread == "" || a.parent() == "" { return false }
+    let raw: view std.json.Value = a.thread_raw()
+    let side = js.at(raw, "lineage") is .Some(lineage) && js.bool(lineage, "sideChat")
+    !side && store.text(raw, "creationSource") == "provider"
+}
+
+/// The listed thread that is on screen, itself or through one of its own.
+pub fn App.listed_id(a: App) -> str {
+    let at = a.session.shell.ancestor(a.thread)
+    if at >= 0 { return a.session.shell.threads[at.to_u64()].id().to_owned() }
+    let above = a.parent()
+    if above == "" { a.thread.clone() } else { above }
+}
+
+pub fn App.leave(mut a: App) {
+    let id = a.thread.clone()
+    a.hide_terminal()
+    let unused = a.unused.contains(id)
+    a.unused.retain(|each| each != id)
+    if unused && format.trimmed(a.text()) == "" && a.file_count() == 0 && a.online() {
+        // The server keeps it if it was used after all.
+        session.command(mut a, "thread.delete", id, js.object([("onlyIfUnused", js.b(true))]), act.ignore())
+    }
+}
+
+pub fn App.side_chat(mut a: App) {
+    if !a.session.on || a.thread == "" {
+        a.say("Start the thread first.", false)
+        return
+    }
+    let above = a.parent()
+    let source = if above == "" { a.thread.clone() } else { above }
+    a.say("Starting a side chat.", false)
+    session.side_chat(mut a, source, act.Then { run: side_chat_made, with: act.Args { a: a.thread.clone() } })
+}
+
+priv fn side_chat_made(mut a: App, move with: act.Args, move reply: act.Reply) {
+    if reply.failed {
+        a.say(reply.problem, true)
+        return
+    }
+    a.toast = Toast {}
+    a.unused.push(reply.text.clone())
+    if a.thread == with.a { a.open_thread(reply.text) }
+    a.redraw()
+}
+
+pub fn App.open_thread(mut a: App, id: str) {
+    if !a.session.on { return }
+    if a.thread != id { a.leave() } else { a.hide_terminal() }
+    session.open(mut a, id)
+    a.thread = id.clone()
+    a.draft = Draft {}
+    a.menu = Menu {}
+    let _ = a.unpick()
+    a.anchor = Anchor {}
+    a.sidebar_at = a.listed_id()
+    a.toggled = []
+    a.folds = []
+    a.panel = Panel {}
+    a.recall = -1
+    let text = a.text()
+    a.editor.load(text)
+    a.close_completions()
+    a.sync_panel()
+    a.redraw()
+}
+
+/// Every listed thread, as the sidebar orders them.
+pub fn App.ordered(a: App) -> Vec<i64> {
+    let out = a.session.shell.section(.Pinned, a.now)
+    for section in [store.Section.Active, store.Section.Working] {
+        for at in a.session.shell.section(section, a.now) { out.push(at) }
+    }
+    out
+}
+
+/// The threads of a section, with the one that is dragged where it would go.
+pub fn App.in_section(a: App, section: store.Section, now: i64) -> Vec<i64> {
+    let rows = a.session.shell.section(section, now)
+    if !a.carried.on || a.carried.section != section { return rows }
+    let id = a.session.shell.row_at(a.carried.id)
+    moved_to(rows, id, a.session.shell.row_at(a.carried.before))
+}
+
+/// `rows` with one of them moved to right before another, or to the end for -1.
+priv fn moved_to(rows: Vec<i64>, row: i64, before: i64) -> Vec<i64> {
+    if before == row || !rows.contains(row) { return rows.clone() }
+    let out: Vec<i64> = []
+    let placed = false
+    for each in rows {
+        if each == before {
+            out.push(row)
+            placed = true
+        }
+        if each != row { out.push(each) }
+    }
+    if !placed { out.push(row) }
+    out
+}
+
+/// Puts a thread before another of its section, or at the end for "". The server keeps it, for T3
+/// Code's own apps too.
+pub fn App.move_thread(mut a: App, id: str, section: store.Section, before: str) {
+    let at = a.session.shell.row_at(id)
+    if !a.session.on || at < 0 || a.session.shell.threads[at.to_u64()].section(a.now) != section { return }
+    let rows = a.session.shell.section(section, a.now)
+    let next = moved_to(rows, at, a.session.shell.row_at(before))
+    if next == rows { return }
+    let pinned = section is .Pinned
+    let list: Vec<order.Placed> = []
+    for each in next {
+        let row: view store.ThreadRow = a.session.shell.threads[each.to_u64()]
+        list.push(order.Placed { id: row.id().to_owned(), place: row.place(section) })
+    }
+    for each in order.rearranged(list, id, if pinned { "" } else { order.place_at(a.now + store.SKEW_MS) }) { a.save_place(each.id, section, each.place) }
+    a.redraw()
+}
+
+priv fn App.save_place(mut a: App, id: str, section: store.Section, place: str) {
+    let at = a.session.shell.row_at(id)
+    if at < 0 { return }
+    let slot = at.to_u64()
+    let pinned = section is .Pinned
+    let key = if pinned { "pinOrderKey" } else { "activeOrderKey" }
+    let was = js.object([("key", js.get(a.session.shell.threads[slot].raw, key)), ("at", js.get(a.session.shell.threads[slot].raw, "activeOrderAt"))])
+    // It moves at once. The server says the same a moment later.
+    a.session.shell.threads[slot].set(key, js.s(place))
+    if !pinned {
+        let since: i64 = std.num.max(a.now, a.session.shell.threads[slot].since(section))
+        a.session.shell.threads[slot].set("activeOrderAt", js.s(when.iso(since)))
+    }
+    session.command(
+        mut a,
+        if pinned { "thread.pin.reorder" } else { "thread.active.reorder" },
+        id,
+        js.object([("orderKey", js.s(place))]),
+        act.Then { run: place_saved, with: act.Args { a: id.clone(), b: place.clone(), c: key, on: pinned, json: was } },
+    )
+}
+
+priv fn place_saved(mut a: App, move with: act.Args, move reply: act.Reply) {
+    if !reply.failed { return }
+    let at = a.session.shell.row_at(with.a)
+    if at >= 0 && js.str(a.session.shell.threads[at.to_u64()].raw, with.c) == with.b {
+        a.session.shell.threads[at.to_u64()].set(with.c, js.get(with.json, "key"))
+        if !with.on { a.session.shell.threads[at.to_u64()].set("activeOrderAt", js.get(with.json, "at")) }
+    }
+    a.say(reply.problem, true)
+}
+
+/// Moves the thread the sidebar's keys are on up or down in its section.
+pub fn App.nudge(mut a: App, id: str, by: i64) {
+    let row = a.session.shell.row_at(id)
+    if row < 0 { return }
+    let section = a.session.shell.threads[row.to_u64()].section(a.now)
+    if section is .Settled | .Snoozed {
+        a.say("${if section is .Settled { "Settled" } else { "Snoozed" }} threads stay in the order of their time.", false)
+        return
+    }
+    let rows = a.in_section(section, a.now)
+    let count = rows.len().to_i64()
+    let at: i64 = -1
+    for i in 0..rows.len() {
+        if rows[i] == row { at = i.to_i64() }
+    }
+    if at + by < 0 || at + by >= count { return }
+    let next: i64 = if by < 0 { at - 1 } else { at + 2 }
+    let before = if next >= 0 && next < count { a.session.shell.threads[rows[next.to_u64()].to_u64()].id().to_owned() } else { "" }
+    a.move_thread(id, section, before)
+}
+
+pub fn App.step(mut a: App, by: i64) {
+    let rows = a.ordered()
+    let count = rows.len().to_i64()
+    if count == 0 { return }
+    let here = a.session.shell.row_at(a.listed_id())
+    let next: i64 = 0
+    for i in 0..rows.len() {
+        if rows[i] == here { next = (i.to_i64() + by + count) % count }
+    }
+    if next < 0 { return }
+    let id = a.session.shell.threads[rows[next.to_u64()].to_u64()].id().to_owned()
+    a.open_thread(id)
+}
+
+pub fn App.new_thread(mut a: App, project_id: str) {
+    if !a.session.on { return }
+    let project = project_id.clone()
+    if project == "" { project = a.project_id() }
+    if project == "" { project = a.recent_project() }
+    a.leave()
+    session.close(mut a)
+    a.thread = ""
+    a.panel = Panel {}
+    a.anchor = Anchor {}
+    a.sidebar_focus = false
+    let text = a.text()
+    a.editor.load(text)
+    a.close_completions()
+    let mode = js.str(a.session.settings, "defaultRuntimeMode")
+    let model = a.default_model(project)
+    a.draft = Draft {
+        on: true
+        id: a.id()
+        worktree: store.text(a.session.settings, "defaultThreadEnvMode") == "worktree"
+        project_id: project
+        model
+        runtime_mode: if mode == "" { "full-access" } else { mode }
+        interaction_mode: "default"
+    }
+    a.redraw()
+}
+
+priv fn App.recent_project(a: App) -> str {
+    let rows = a.ordered()
+    if rows.len() > 0 { return a.session.shell.threads[rows[0].to_u64()].project_id().to_owned() }
+    for id in a.session.shell.projects.keys_view() { return id.clone() }
+    ""
+}

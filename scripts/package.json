@@ -1,0 +1,14 @@
+{
+  "name": "t3tui-scripts",
+  "description": "What the scripts that package and try t3tui need. t3tui itself has no part in it.",
+  "type": "module",
+  "private": true,
+  "engines": {
+    "node": ">=24"
+  },
+  "dependencies": {
+    "@xterm/headless": "5.5.0",
+    "node-pty": "1.1.0",
+    "resedit": "3.1.1"
+  }
+}

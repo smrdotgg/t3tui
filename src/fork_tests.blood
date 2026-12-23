@@ -1,0 +1,87 @@
+namespace fork_tests
+
+/// A thread with these rows and runs, as JSON lists.
+priv fn talk(rows: str, runs: str) -> store.ThreadModel {
+    let m = store.ThreadModel.new("t1", 0)
+    let ok = m.apply(js.parse("{\"kind\":\"snapshot\",\"projection\":{\"thread\":{\"id\":\"t1\"},\"runs\":$runs,\"visibleTurnItems\":$rows}}"))
+    assert ok
+    m
+}
+
+priv fn row(kind: str, id: str, run: str, more: str) -> str {
+    "{\"visibility\":\"local\",\"item\":{\"id\":\"$id\",\"type\":\"$kind\",\"runId\":\"$run\",\"status\":\"completed\"$more}}"
+}
+
+priv fn mine(id: str, run: str) -> str { row("user_message", id, run, ",\"createdBy\":\"user\",\"text\":\"$id\"") }
+
+priv fn reply(id: str, run: str) -> str { row("assistant_message", id, run, ",\"text\":\"$id\"") }
+
+const RUNS: str = "[{\"id\":\"r1\",\"status\":\"completed\"},{\"id\":\"r2\",\"status\":\"completed\"}]"
+
+priv fn three() -> store.ThreadModel {
+    talk("[${mine("a", "r1")},${reply("b", "r1")},${mine("c", "r2")},${reply("d", "r2")},${reply("e", "r2")}]", RUNS)
+}
+
+priv fn point_of(b: fork.Before) -> str {
+    if b.point is .Some(point) { "${point.thread_id} ${point.run_id}" } else { "" }
+}
+
+test "a fork from one's own message ends with the turn before it" {
+    let m = three()
+    assert fork.forks(m, m.items[2]) == fork.Fork.Before
+    let before = fork.fork_before(m, 2)
+    assert point_of(before) == "t1 r1"
+    assert before.messages.len() == 1 && before.messages[0] == 2
+    assert !before.first
+    let start = fork.fork_before(m, 0)
+    assert point_of(start) == "" && start.first
+}
+
+test "a fork from a reply keeps its whole turn" {
+    let m = three()
+    assert fork.forks(m, m.items[3]) == fork.Fork.After
+    assert fork.fork_after(m, m.items[3]).run_id == "r2"
+    assert !fork.ends_turn(m, m.items[3])
+    assert fork.ends_turn(m, m.items[4])
+}
+
+test "what was sent while the agent worked takes along what its turn began with" {
+    let runs = "[{\"id\":\"r1\",\"status\":\"completed\"},{\"id\":\"r2\",\"status\":\"running\"}]"
+    let m = talk("[${mine("One", "r1")},${reply("Yes", "r1")},${mine("Two", "r2")},${reply("Hm", "r2")},${mine("And blue", "r2")}]", runs)
+    let before = fork.fork_before(m, 4)
+    assert point_of(before) == "t1 r1"
+    assert before.messages.len() == 2 && before.messages[0] == 2 && before.messages[1] == 4
+    // Its turn is not over.
+    assert fork.forks(m, m.items[3]) == fork.Fork.No
+}
+
+test "what a fork shows of another thread is forked from that one" {
+    let old = "{\"visibility\":\"inherited\",\"item\":{\"id\":\"x\",\"type\":\"assistant_message\",\"runId\":\"r0\",\"threadId\":\"t0\"}}"
+    let m = talk("[$old,${row("fork", "f", "", "")},${mine("Two", "r9")}]", "[]")
+    assert fork.forks(m, m.items[0]) == fork.Fork.After
+    assert point_of(fork.fork_before(m, 2)) == "t0 r0"
+}
+
+test "the places to fork from are the messages, the latest first" {
+    let m = three()
+    let places = fork.fork_places(m)
+    assert places.len() == 4
+    assert places[0] == 4 && places[1] == 2 && places[2] == 1 && places[3] == 0
+    // What another thread sent, and a turn that goes on, offer none.
+    let other = talk("[${row("user_message", "a", "", ",\"createdBy\":\"agent\"")},${reply("b", "r1")}]", "[{\"id\":\"r1\",\"status\":\"running\"}]")
+    assert fork.fork_places(other).len() == 0
+}
+
+priv fn gist_of(text: str, more: str) -> str {
+    let m = talk("[${row("user_message", "a", "r1", ",\"text\":${js.s(text).encode()}$more")}]", RUNS)
+    fork.gist(m.items[0])
+}
+
+test "a message is listed by its first words, without their marks" {
+    assert gist_of("\n## The **port** is `3000`\nmore", "") == "The port is 3000"
+    assert gist_of("> quoted\n\nyes", "") == "quoted"
+    assert gist_of("---\n1. one", "") == "one"
+    assert gist_of("-5 degrees", "") == "-5 degrees"
+    assert gist_of("**bold** start", "") == "bold start"
+    assert gist_of("", ",\"attachments\":[{\"type\":\"image\",\"name\":\"shot.png\"},{\"name\":\"log.txt\"}]") == "shot.png, log.txt"
+}

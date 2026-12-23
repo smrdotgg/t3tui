@@ -1,0 +1,212 @@
+/// What a server is asked over HTTP: who it is, a pairing, a ticket for its socket, files and older
+/// rows. All of it waits, so it runs away from the screen.
+namespace api
+
+pub const PROTOCOL: i64 = 2
+
+/// A request that failed. `auth` says the saved token no longer works.
+@derive(Eq, Show)
+pub struct Problem {
+    pub text: str
+    pub auth: bool = false
+    /// The HTTP status, or 0 when there was no answer to take one from.
+    pub status: i64 = 0
+}
+
+pub fn problem(text: str) -> Problem { Problem { text: text.clone() } }
+
+/// Why there was no answer: `lead` is what did not work out, and `late` how it says that it took too long.
+priv fn unheard(e: socket.Fault, lead: str, late: str) -> Problem {
+    match e {
+        .Late => problem(late)
+        // Nobody needs it, so nobody reads this.
+        .Stopped => problem("Closed.")
+        .Failed(why) => problem("$lead: $why")
+    }
+}
+
+priv fn request(mut w: socket.Watch, move a: fetch.Ask) -> std.json.Value
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.Dns, std.sys.TlsRoots } fails { Problem } {
+    let answer = fetch.send(mut w, a, 15_000) catch {
+        e => fail unheard(e, "Could not reach the server", "The server did not answer in time.")
+    }
+    let value = js.parse(std.text.from_utf8_lossy(answer.body))
+    if answer.status >= 200 && answer.status < 300 { return value }
+    fail refusal(value, answer.status)
+}
+
+/// What a server that said no said.
+pub fn refusal(value: std.json.Value, status: i64) -> Problem {
+    let detail = js.str(value, "message")
+    if detail == "" { detail = js.str(value, "reason") }
+    if detail == "" { detail = js.str(value, "code") }
+    Problem {
+        text: if detail == "" { "HTTP $status" } else { "$detail (HTTP $status)" }
+        auth: status == 401 || status == 403
+        status
+    }
+}
+
+/// The bytes at an address the server gave.
+pub fn download(mut w: socket.Watch, url: str) -> Vec<u8>
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.Dns, std.sys.TlsRoots } fails { Problem } {
+    let answer = fetch.send(mut w, fetch.Ask { url: url.clone() }, 60_000) catch {
+        e => fail unheard(e, "Could not reach the server", "The server did not answer in time.")
+    }
+    let fetch.Answer { status, body } = move answer
+    if status != 200 { fail Problem { text: "HTTP $status", status } }
+    std.bytes.Bytes.into_vec(move body)
+}
+
+/// Sends a file's bytes to the address the server gave for them.
+pub fn upload(mut w: socket.Watch, url: str, mime: str, move bytes: Vec<u8>)
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.Dns, std.sys.TlsRoots } fails { Problem } {
+    let ask = fetch.Ask { method: "POST", url: url.clone(), headers: [("content-type", mime.clone())], body: bytes }
+    let answer = fetch.send(mut w, ask, 120_000) catch {
+        e => fail unheard(e, "The upload failed", "The upload failed: it took too long.")
+    }
+    let status = answer.status
+    if status < 200 || status >= 300 {
+        let said = std.text.from_utf8_lossy(answer.body).trim().clone()
+        fail Problem { text: "The upload failed: ${if said == "" { "HTTP $status" } else { said }}", status }
+    }
+}
+
+/// What a server says about itself, before any sign-in.
+@derive(Eq, Show)
+pub struct Descriptor {
+    pub id: str = ""
+    pub label: str = ""
+    pub version: str = ""
+    pub protocol: i64 = 1
+}
+
+pub fn describe(mut w: socket.Watch, base: str) -> Descriptor
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.Dns, std.sys.TlsRoots } fails { Problem } {
+    let value = request(mut w, fetch.Ask { url: "$base/.well-known/t3/environment" }) catch {
+        e => if e.status == 404 { std.json.Value.Null } else { fail e }
+    }
+    descriptor(value, base)?
+}
+
+pub fn descriptor(value: std.json.Value, base: str) -> Descriptor fails { Problem } {
+    let id = js.str(value, "environmentId")
+    if id == "" { fail problem("That address answered, but it is not a T3 Code server.") }
+    let label = js.str(value, "label")
+    Descriptor {
+        id
+        label: if label == "" { base.clone() } else { label }
+        version: js.str(value, "serverVersion")
+        protocol: js.num_or(value, "orchestrationProtocolVersion", 1.0).to_i64()
+    }
+}
+
+priv fn os_name() -> str {
+    match std.os.target() {
+        .MacOs => "macOS"
+        .Windows => "Windows"
+        _ => "Linux"
+    }
+}
+
+/// Text as a part of a URL, as `encodeURIComponent` has it.
+pub fn encoded(text: str) -> str {
+    let out = ""
+    let digits = "0123456789ABCDEF"
+    for i in 0..text.len() {
+        let b = text.byte(i)
+        let kept = (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9')
+        if kept || (b < 128 && "-_.!~*'()".contains(text[i..i + 1])) {
+            out.push_byte(b)
+        } else {
+            let high = (b >> 4).to_u64()
+            let low = (b & 15).to_u64()
+            out.push("%")
+            out.push(digits[high..high + 1])
+            out.push(digits[low..low + 1])
+        }
+    }
+    out
+}
+
+/// No token is taken to last longer than this many seconds, ten years.
+const LONGEST: i64 = 315_360_000
+
+/// Trades a one-time pairing code for an access token, and names the server it came from.
+pub fn pair(mut w: socket.Watch, base: str, code: str, ssh: str) -> config.Server
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.Dns, std.sys.TlsRoots, std.sys.Env } fails { Problem } {
+    let about = describe(mut w, base)?
+    if about.protocol != PROTOCOL { fail problem(protocol_problem(about)) }
+    let host = std.sys.Env.hostname() catch { std.sys.IoError { .. } => "localhost" }
+    let ask = fetch.Ask {
+        method: "POST"
+        url: "$base/oauth/token"
+        headers: [("content-type", "application/x-www-form-urlencoded")]
+        body: std.bytes.of_str(pair_form(code, host))
+    }
+    let value = request(mut w, ask) catch {
+        e => if e.auth { fail Problem { text: "That pairing code was not accepted. Codes work once and expire.", auth: true } } else { fail e }
+    }
+    let token = js.str(value, "access_token")
+    if token == "" { fail problem("The server did not return an access token.") }
+    config.Server {
+        id: about.id.clone()
+        name: about.label.clone()
+        base: base.clone()
+        token
+        expires_at: when.now() + std.num.max(0, std.num.min(LONGEST, js.int(value, "expires_in"))) * 1000
+        ssh: ssh.clone()
+    }
+}
+
+/// What is sent to trade a code for a token.
+pub fn pair_form(code: str, host: str) -> str {
+    let fields: Vec<(str, str)> = [
+        ("grant_type", "urn:ietf:params:oauth:grant-type:token-exchange"),
+        ("subject_token", code.clone()),
+        ("subject_token_type", "urn:t3:params:oauth:token-type:environment-bootstrap"),
+        ("requested_token_type", "urn:ietf:params:oauth:token-type:access_token"),
+        ("client_label", "t3tui on $host"),
+        ("client_device_type", "desktop"),
+        ("client_os", os_name()),
+    ]
+    let out = ""
+    for each in fields {
+        let (key, item): (str, str) = each
+        if out != "" { out.push("&") }
+        out.push("$key=${encoded(item)}")
+    }
+    out
+}
+
+pub fn protocol_problem(about: Descriptor) -> str {
+    if about.protocol > PROTOCOL {
+        "${about.label} runs T3 Code ${about.version}, which is newer than this t3tui supports. Run: t3tui update"
+    } else {
+        "${about.label} runs T3 Code ${about.version}, which is older than this t3tui supports. Update T3 Code on it."
+    }
+}
+
+/// The URL of an RPC socket, with a ticket so the access token stays out of it.
+pub fn socket_url(mut w: socket.Watch, base: str, token: str) -> str
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.Dns, std.sys.TlsRoots } fails { Problem } {
+    let ask = fetch.Ask { method: "POST", url: "$base/api/auth/websocket-ticket", headers: [("authorization", "Bearer $token")] }
+    let value = request(mut w, ask)?
+    if !(js.get(value, "ticket").is_str()) { fail problem("The server did not return a socket ticket.") }
+    ticket_url(base, js.str(value, "ticket"))
+}
+
+pub fn ticket_url(base: str, ticket: str) -> str {
+    let socket = if base.starts_with("http") { "ws${base[4..]}" } else { base.clone() }
+    "$socket/ws?orchestrationProtocol=$PROTOCOL&clientSurface=cli&clientOs=${os_name()}&wsTicket=${encoded(ticket)}"
+}
+
+/// A page of older rows of a thread.
+pub fn history_page(mut w: socket.Watch, base: str, token: str, thread: str, cursor: str) -> std.json.Value
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.Dns, std.sys.TlsRoots } fails { Problem } {
+    let ask = fetch.Ask {
+        url: "$base/api/orchestration/threads/${encoded(thread)}/history?cursor=${encoded(cursor)}"
+        headers: [("authorization", "Bearer $token"), ("x-t3-orchestration-protocol", "$PROTOCOL")]
+    }
+    request(mut w, ask)?
+}

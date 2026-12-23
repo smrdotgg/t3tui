@@ -1,0 +1,1180 @@
+/// The terminal t3tui runs in: what is typed and pointed at comes in, and frames go out.
+///
+/// `terminal.Host` takes the terminal and gives it back, whatever ends the program. What it reads is
+/// turned into keys by `Reader`, and a frame into bytes by `Painter`. Both do as the `tui` library
+/// did, which the package's own decoder and encoder do not.
+namespace host
+
+/// What the terminal said.
+@derive(Eq, Show)
+pub enum Input {
+    /// A key, something pasted, or the mouse.
+    Key(keys.Key)
+    /// The window got the focus, or lost it.
+    Focus(bool)
+    /// The size, when it changed or everything has to be drawn again.
+    Resize { columns: i64, rows: i64 }
+    /// The terminal's background, as `ink.rgb` makes it.
+    Background(i64)
+    /// Comes once, before the first word of the mouse.
+    Heard
+}
+
+// Keys
+
+const ESC: str = "\u{1b}"
+const PASTE_START: str = "\u{1b}[200~"
+const PASTE_END: str = "\u{1b}[201~"
+const REPLY_OSC: str = "\u{1b}]"
+const REPLY_APC: str = "\u{1b}_"
+const ST: str = "\u{1b}\\"
+const BELL: str = "\u{7}"
+
+/// How long a lone Esc waits for the rest of a sequence before it is a key.
+const ESCAPE_MS: i64 = 25
+/// How long an unfinished sequence waits for its rest before it is dropped.
+const SEQUENCE_MS: i64 = 250
+/// The longest an unfinished answer may be: more is dropped up to its end.
+const MOST_OSC: u64 = 256
+const MOST_APC: u64 = 4096
+
+@derive(Copy, Eq)
+enum Kind {
+    Key
+    Reply
+    Focus
+    Blur
+    /// The terminal's own word of its size.
+    Size
+}
+
+/// One thing that was read. `key.text` is what a reply says.
+struct Said {
+    kind: Kind
+    key: keys.Key
+}
+
+@derive(Copy, Eq)
+enum Dropping {
+    Nothing
+    Osc
+    Apc
+}
+
+/// Turns what the terminal sends into keys, across reads: a paste or an answer can arrive in
+/// pieces. A read that ends partway through a sequence holds its start for the next one;
+/// `delay` says how long to wait, and `flush` releases it. Unknown sequences are skipped whole, so
+/// their bytes never become text.
+struct Reader {
+    /// The start of a character whose other bytes have not come.
+    cut: Vec<u8> = []
+    pasting: bool = false
+    pasted: str = ""
+    /// An answer too long to hold is dropped up to its end.
+    dropping: Dropping = .Nothing
+    held: str = ""
+    held_ms: i64 = 0
+    /// Whether a held lone Esc was the only key in its read.
+    held_alone: bool = false
+}
+
+/// Whether `part` is in `s` at `at`, which may be past the end.
+priv fn has(s: str, part: str, at: u64) -> bool {
+    if at + part.len() > s.len() { return false }
+    for i in 0..part.len() {
+        if s.byte(at + i) != part.byte(i) { return false }
+    }
+    true
+}
+
+/// Where `part` is in `s` from `from` on, or -1.
+priv fn seek(s: str, part: str, from: u64) -> i64 {
+    let at: u64 = s.find_from(part, from) catch { _ => return -1 }
+    at.to_i64()
+}
+
+priv fn nearer(a: i64, b: i64) -> i64 {
+    if a < 0 { b } else if b < 0 { a } else { std.num.min(a, b) }
+}
+
+/// The number that `s` starts with, or -1.
+priv fn number(s: str) -> i64 {
+    let value: i64 = -1
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        if c < '0' || c > '9' { break }
+        value = std.num.min(std.num.max(value, 0) * 10 + (c - '0').to_i64(), 1_000_000_000)
+    }
+    value
+}
+
+priv fn is_point(c: i64) -> bool { c >= 0 && c <= 0x10ffff && (c < 0xd800 || c > 0xdfff) }
+
+/// The kitty keyboard protocol's own codes, in Unicode's private use area.
+priv fn is_private(c: i64) -> bool { c >= 57344 && c <= 63743 }
+
+/// A key with the modifiers as a terminal counts them: one more than the sum of shift 1, alt 2 and ctrl 4.
+priv fn made(name: keys.Name, move text: str, modifiers: i64) -> Said {
+    let bits: i64 = std.num.max(0, modifiers - 1)
+    Said { kind: .Key, key: keys.Key { name, text, ctrl: bits & 4 != 0, alt: bits & 2 != 0, shift: bits & 1 != 0 } }
+}
+
+priv fn other(kind: Kind, move text: str) -> Said { Said { kind, key: keys.Key { name: .Char, text } } }
+
+priv fn control(code: u8, alt: bool) -> Said {
+    let modifiers: i64 = if alt { 3 } else { 1 }
+    if code == 0x0d { return if alt { made(.Newline, "", modifiers) } else { made(.Enter, "", 1) } }
+    if code == 0x0a { return made(.Newline, "", modifiers) }
+    if code == 0x09 { return made(.Tab, "", modifiers) }
+    if code == 0x7f { return made(.Backspace, "", modifiers) }
+    let held: i64 = if alt { 7 } else { 5 }
+    if code == 0 { return made(.Char, " ", held) }
+    made(.Char, std.text.from_scalar(code.to_u32() + 96), held)
+}
+
+priv fn from_point(code: i64, modifiers: i64, move typed: str) -> Said {
+    if code == 13 { return if modifiers > 1 { made(.Newline, "", modifiers) } else { made(.Enter, "", 1) } }
+    if code == 9 { return made(.Tab, "", modifiers) }
+    if code == 27 { return made(.Escape, "", modifiers) }
+    if code == 127 || code == 8 { return made(.Backspace, "", modifiers) }
+    made(.Char, if typed.is_empty() { std.text.from_scalar(code.to_u32()) } else { typed }, modifiers)
+}
+
+priv fn tilde(code: i64) -> Option<keys.Name> {
+    match code {
+        1 | 7 => .Some(.Home)
+        2 => .Some(.Insert)
+        3 => .Some(.Delete)
+        4 | 8 => .Some(.End)
+        5 => .Some(.PageUp)
+        6 => .Some(.PageDown)
+        11 | 12 | 13 | 14 | 15 => .Some(.F(code - 10))
+        17 | 18 | 19 | 20 | 21 => .Some(.F(code - 11))
+        23 | 24 => .Some(.F(code - 12))
+        _ => .None
+    }
+}
+
+priv fn letter(final: u32) -> Option<keys.Name> {
+    if final == 'A' { return .Some(.Up) }
+    if final == 'B' { return .Some(.Down) }
+    if final == 'C' { return .Some(.Right) }
+    if final == 'D' { return .Some(.Left) }
+    if final == 'H' { return .Some(.Home) }
+    if final == 'F' { return .Some(.End) }
+    if final >= 'P' && final <= 'S' { return .Some(.F(final.to_i64() - 'P' + 1)) }
+    .None
+}
+
+/// The keypad's keys that move.
+priv fn keypad(code: i64) -> Option<keys.Name> {
+    match code {
+        57414 => .Some(.Enter)
+        57417 => .Some(.Left)
+        57418 => .Some(.Right)
+        57419 => .Some(.Up)
+        57420 => .Some(.Down)
+        57421 => .Some(.PageUp)
+        57422 => .Some(.PageDown)
+        57423 => .Some(.Home)
+        57424 => .Some(.End)
+        57425 => .Some(.Insert)
+        57426 => .Some(.Delete)
+        _ => .None
+    }
+}
+
+/// The keypad from 57399: digits, then what else types.
+const KEYPAD: str = "0123456789./*-+"
+
+priv fn part(parts: Vec<str>, i: u64) -> str {
+    if i < parts.len() { parts[i].clone() } else { "" }
+}
+
+/// A `CSI code ; modifiers:event ; text u` key: the kitty keyboard protocol's form.
+priv fn coded(parts: Vec<str>, modifiers: i64) -> Option<Said> {
+    let code: i64 = std.num.max(0, number(part(parts, 0)))
+    // With Super, Hyper or Meta held, as Cmd is, the key is the system's, never text.
+    if (modifiers - 1) & 56 != 0 { return .None }
+    if code >= 57399 && code < 57399 + KEYPAD.len().to_i64() {
+        return .Some(made(.Char, std.text.from_scalar(KEYPAD.byte((code - 57399).to_u64()).to_u32()), modifiers))
+    }
+    if keypad(code) is .Some(name) { return .Some(made(name, "", modifiers)) }
+    if is_private(code) || !is_point(code) { return .None }
+    let text = ""
+    for unit in part(parts, 2).split(":") {
+        let point = number(unit)
+        if point > 0x1f && is_point(point) && !is_private(point) { text.push(std.text.from_scalar(point.to_u32())) }
+    }
+    .Some(from_point(code, modifiers, text))
+}
+
+/// An SGR mouse report: `ESC [ < button ; x ; y M`, or `m` as a button is let go.
+priv fn pointed(params: str, final: u32) -> Option<Said> {
+    let parts = params[1..params.len()].clone().split(";")
+    let code = number(part(parts, 0))
+    let x = number(part(parts, 1))
+    let y = number(part(parts, 2))
+    // The extra buttons, from 128, have no name here.
+    if code < 0 || code >= 128 || x < 1 || y < 1 || (final != 'M' && final != 'm') { return .None }
+    let button: keys.Button = match code & 3 {
+        0 => .Left
+        1 => .Middle
+        2 => .Right
+        _ => .Nothing
+    }
+    let action: keys.Action = if final == 'm' { .Release } else { .Press }
+    if code & 64 != 0 {
+        action = match code & 3 {
+            0 => .ScrollUp
+            1 => .ScrollDown
+            2 => .ScrollLeft
+            _ => .ScrollRight
+        }
+        button = .Nothing
+    } else if code & 32 != 0 {
+        action = if button is .Nothing { .Move } else { .Drag }
+    }
+    let said = made(.Mouse, "", 1 + ((code >> 2) & 7))
+    said.key.mouse = .Some(keys.Mouse { action, button, x: x - 1, y: y - 1 })
+    .Some(said)
+}
+
+/// What a CSI sequence says: `ESC [ params final`.
+priv fn csi(params: str, final: u32) -> Option<Said> {
+    if params.starts_with("<") { return pointed(params, final) }
+    if params.is_empty() && final == 'I' { return .Some(other(.Focus, "")) }
+    if params.is_empty() && final == 'O' { return .Some(other(.Blur, "")) }
+    if params.starts_with("?") { return .None }
+    let parts = params.split(";")
+    if final == 't' { return if part(parts, 0) == "48" { .Some(other(.Size, "")) } else { .None } }
+    let second = part(parts, 1)
+    let modifiers: i64 = std.num.max(1, number(second))
+    // A key that is let go: a terminal says so only when asked, and no one here is.
+    if second.split(":").len() > 1 && part(second.split(":"), 1) == "3" { return .None }
+    if final == '~' {
+        if part(parts, 0) == "27" && parts.len() >= 3 {
+            let code = number(part(parts, 2))
+            // A character a key can't have.
+            if code <= 0 || !is_point(code) || is_private(code) { return .None }
+            return .Some(from_point(code, modifiers, ""))
+        }
+        if tilde(number(part(parts, 0))) is .Some(name) { return .Some(made(name, "", modifiers)) }
+        return .None
+    }
+    if final == 'u' { return coded(parts, modifiers) }
+    if final == 'Z' { return .Some(made(.Tab, "", 2)) }
+    if letter(final) is .Some(name) { return .Some(made(name, "", modifiers)) }
+    .None
+}
+
+/// How many bytes at the end of `bytes` are the start of a character that goes on.
+priv fn unfinished(bytes: Vec<u8>) -> u64 {
+    let back: u64 = 1
+    while back <= 3 && back <= bytes.len() {
+        let b = bytes[bytes.len() - back]
+        if b < 0x80 { return 0 }
+        if b >= 0xc0 {
+            let need: u64 = if b >= 0xf0 { 4 } else if b >= 0xe0 { 3 } else { 2 }
+            return if need > back { back } else { 0 }
+        }
+        back += 1
+    }
+    0
+}
+
+/// The text of what was read, with the start of a cut character kept for the next read.
+priv fn Reader.text(mut r: Reader, bytes: [u8]) -> str {
+    let all = std.mem.take(mut r.cut)
+    for b in bytes { all.push(b) }
+    let keep = unfinished(all)
+    let end: u64 = all.len() - keep
+    for i in end..all.len() { r.cut.push(all[i]) }
+    all.truncate(end)
+    std.text.from_utf8_lossy(all.view_of())
+}
+
+priv fn Reader.hold(mut r: Reader, move start: str, ms: i64) {
+    r.held = start
+    r.held_ms = ms
+}
+
+/// How much of the end of `s` may be the start of a paste's end.
+priv fn begun(s: str) -> u64 {
+    let size: u64 = std.num.min(PASTE_END.len() - 1, s.len())
+    while size > 0 {
+        if has(s, PASTE_END[0..size], s.len() - size) { return size }
+        size -= 1
+    }
+    0
+}
+
+/// What `bytes`, one read from the terminal, says.
+fn Reader.read(mut r: Reader, bytes: [u8]) -> Vec<Said> {
+    let out: Vec<Said> = []
+    let input = r.text(bytes)
+    let held = std.mem.take(mut r.held)
+    let chunk = ""
+    if !held.is_empty() && !r.pasting && input.starts_with(ESC) && !held.starts_with(REPLY_OSC) && !held.starts_with(REPLY_APC) {
+        // The next read starts another sequence. A lone Esc before it is the Alt prefix of the
+        // doubled Esc that starts it, so keep both; a held Alt+Esc is a key of its own.
+        if held == ESC {
+            chunk = "$held$input"
+        } else {
+            if held == "\u{1b}\u{1b}" {
+                let escape = made(.Escape, "", 3)
+                escape.key.alone = true
+                out.push(escape)
+            }
+            chunk = input
+        }
+    } else {
+        chunk = "$held$input"
+    }
+    r.held_ms = 0
+    r.held_alone = false
+    let at: u64 = 0
+    while at < chunk.len() {
+        if r.pasting {
+            let close = seek(chunk, PASTE_END, at)
+            if close < 0 {
+                // The end marker can arrive in pieces: keep its longest start for the next read.
+                let end: u64 = chunk.len() - begun(chunk[at..chunk.len()])
+                r.pasted.push(chunk[at..end])
+                if end < chunk.len() { r.hold(chunk[end..chunk.len()].clone(), 0) }
+                break
+            }
+            r.pasted.push(chunk[at..close.to_u64()])
+            out.push(made(.Paste, std.mem.take(mut r.pasted), 1))
+            r.pasting = false
+            at = close.to_u64() + PASTE_END.len()
+            continue
+        }
+        if !(r.dropping is .Nothing) {
+            let st = seek(chunk, ST, at)
+            let bell: i64 = if r.dropping is .Osc { seek(chunk, BELL, at) } else { -1 }
+            let close = nearer(st, bell)
+            if close < 0 {
+                // A split terminator's first half waits whole for the next read.
+                if chunk.ends_with(ESC) { r.hold(ESC.clone(), SEQUENCE_MS) }
+                break
+            }
+            r.dropping = .Nothing
+            at = close.to_u64() + (if close == bell { 1 } else { 2 })
+            continue
+        }
+        let first = chunk.byte(at)
+        if first != 0x1b {
+            if first < 0x20 || first == 0x7f {
+                out.push(control(first, false))
+                at += 1
+                continue
+            }
+            let (_point, after): (u32, u64) = glyph.point_at(chunk, at)
+            out.push(made(.Char, chunk[at..after].clone(), 1))
+            at = after
+            continue
+        }
+        if has(chunk, PASTE_START, at) {
+            r.pasting = true
+            at += PASTE_START.len()
+            continue
+        }
+        let is_osc = has(chunk, REPLY_OSC, at)
+        if is_osc || has(chunk, REPLY_APC, at) {
+            let st = seek(chunk, ST, at)
+            let bell: i64 = if is_osc { seek(chunk, BELL, at) } else { -1 }
+            let close = nearer(st, bell)
+            if close < 0 {
+                if chunk.len() - at < (if is_osc { MOST_OSC } else { MOST_APC }) {
+                    r.hold(chunk[at..chunk.len()].clone(), SEQUENCE_MS)
+                    break
+                }
+                r.dropping = if is_osc { .Osc } else { .Apc }
+                at += 2
+                continue
+            }
+            out.push(other(.Reply, chunk[(at + 2)..close.to_u64()].clone()))
+            at = close.to_u64() + (if close == bell { 1 } else { 2 })
+            continue
+        }
+        // Without the kitty keyboard protocol, a terminal sends Alt as an Esc before the key: a
+        // doubled Esc before a sequence is Alt held with it, and the pair itself is Alt+Escape
+        // before any other key.
+        let alt = has(chunk, ESC, at + 1)
+        let start: u64 = if alt { at + 1 } else { at }
+        if alt && (has(chunk, PASTE_START, start) || has(chunk, REPLY_OSC, start) || has(chunk, REPLY_APC, start)) {
+            // A paste or an answer is not a key: the stray Esc before it is a plain Escape.
+            out.push(made(.Escape, "", 1))
+            at = start
+            continue
+        }
+        if start + 1 >= chunk.len() {
+            r.hold(chunk[at..chunk.len()].clone(), ESCAPE_MS)
+            break
+        }
+        let symbol = chunk.byte(start + 1)
+        if symbol == '[' || symbol == 'O' {
+            let end: u64 = start + 2
+            while end < chunk.len() && chunk.byte(end) >= 0x30 && chunk.byte(end) <= 0x3f { end += 1 }
+            while end < chunk.len() && chunk.byte(end) >= 0x20 && chunk.byte(end) <= 0x2f { end += 1 }
+            if end >= chunk.len() {
+                if chunk.len() - at < 32 {
+                    r.hold(chunk[at..chunk.len()].clone(), SEQUENCE_MS)
+                    break
+                }
+                at = end
+                continue
+            }
+            let (final, after): (u32, u64) = glyph.point_at(chunk, end)
+            match move csi(chunk[(start + 2)..end], final) {
+                .Some(said) => {
+                    let one = said
+                    if alt { one.key.alt = true }
+                    out.push(one)
+                }
+                .None => {
+                    // A bare introducer and an unknown final byte: the start was abandoned, so the
+                    // character is typed text rather than the sequence's swallowed end.
+                    if !alt && end == start + 2 && final >= 0x20 && final != 0x7f {
+                        out.push(made(.Char, chunk[end..after].clone(), 1))
+                    }
+                }
+            }
+            at = after
+            continue
+        }
+        if alt {
+            // The pair is Alt+Escape; the key after it is a key of its own.
+            out.push(made(.Escape, "", 3))
+            at = start + 1
+            continue
+        }
+        if symbol < 0x20 || symbol == 0x7f {
+            out.push(control(symbol, true))
+            at = start + 2
+            continue
+        }
+        let (_point, after): (u32, u64) = glyph.point_at(chunk, start + 1)
+        out.push(made(.Char, chunk[(start + 1)..after].clone(), 3))
+        at = after
+    }
+    r.mark(mut out)
+    out
+}
+
+/// Whether what is held is a key of its own if nothing follows.
+priv fn Reader.holds_key(r: Reader) -> bool { r.held == ESC || r.held == "\u{1b}\u{1b}" || r.held == "\u{1b}O" }
+
+/// Says of the only key in a read that it is.
+priv fn Reader.mark(mut r: Reader, mut out: Vec<Said>) {
+    let typed: i64 = 0
+    for each in out {
+        if each.kind is .Key && !(each.key.name is .Mouse) { typed += 1 }
+    }
+    let holds = r.holds_key()
+    // A trailing Escape is still part of its read, so it keeps an earlier key from being alone.
+    if typed + (if holds { 1 } else { 0 }) == 1 {
+        for each in mut out {
+            if each.kind is .Key && !(each.key.name is .Mouse) && !(each.key.name is .Paste) { each.key.alone = true }
+        }
+    }
+    if holds { r.held_alone = typed == 0 }
+}
+
+/// How long to wait after a read before `flush`, or 0 when nothing is held.
+fn Reader.delay(r: Reader) -> i64 {
+    // An answer that is still arriving has a deadline too, so an end that never comes can't
+    // swallow what is typed after it.
+    if !(r.dropping is .Nothing) { return SEQUENCE_MS }
+    if r.held.is_empty() { 0 } else { r.held_ms }
+}
+
+/// Releases what a read held back: a lone Esc is Escape, a held `ESC O` is Alt+Shift+O, and an
+/// unfinished sequence is dropped. A paste that is still arriving is left alone.
+fn Reader.flush(mut r: Reader) -> Vec<Said> {
+    let out: Vec<Said> = []
+    if r.pasting { return out }
+    let held = std.mem.take(mut r.held)
+    let alone = r.held_alone
+    let dropped = !(r.dropping is .Nothing)
+    r.dropping = .Nothing
+    r.held_ms = 0
+    r.held_alone = false
+    if dropped { return out }
+    if held == ESC { out.push(made(.Escape, "", 1)) }
+    if held == "\u{1b}\u{1b}" { out.push(made(.Escape, "", 3)) }
+    if held == "\u{1b}O" { out.push(made(.Char, "O", 4)) }
+    for each in mut out { each.key.alone = alone }
+    out
+}
+
+/// One color of an answer such as `1e1e/1e1e/2e2e`, from 0 to 255, or -1.
+priv fn channel(s: str) -> i64 {
+    if s.is_empty() || s.len() > 4 { return -1 }
+    let value: i64 = 0
+    let most: i64 = 0
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        let digit: i64 = if c >= '0' && c <= '9' { (c - '0').to_i64() } else if c >= 'a' && c <= 'f' { (c - 'a').to_i64() + 10 } else if c >= 'A' && c <= 'F' { (c - 'A').to_i64() + 10 } else { -1 }
+        if digit < 0 { return -1 }
+        value = value * 16 + digit
+        most = most * 16 + 15
+    }
+    (value * 510 + most) / (most * 2)
+}
+
+/// The background in the terminal's answer about it, `11;rgb:1e1e/1e1e/2e2e`, or -1.
+fn background_of(reply: str) -> i64 {
+    let said = reply.lower()
+    let from: u64 = if said.starts_with("11;rgb:") { 7 } else if said.starts_with("11;rgba:") { 8 } else { return -1 }
+    let parts = said[from..said.len()].clone().split("/")
+    if parts.len() < 3 { return -1 }
+    // The last one ends at the first character that is no digit, or after four.
+    let last = parts[2].clone()
+    let end: u64 = 0
+    while end < last.len() && end < 4 && channel(last[end..(end + 1)]) >= 0 { end += 1 }
+    let red = channel(parts[0])
+    let green = channel(parts[1])
+    let blue = channel(last[0..end])
+    if red < 0 || green < 0 || blue < 0 { -1 } else { ink.rgb(red, green, blue) }
+}
+
+// Frames
+
+/// How many colors the terminal shows.
+@derive(Copy, Eq, Show)
+pub enum Depth {
+    Truecolor
+    C256
+    C16
+    Nothing
+}
+
+/// The colors that an environment asks for. `var` gives a variable, or "".
+pub fn depth_of(windows: bool, var: str -> str) -> Depth {
+    if !var("NO_COLOR").is_empty() { return .Nothing }
+    // Windows' terminals show every color, and do not say so.
+    if windows || !var("WT_SESSION").is_empty() { return .Truecolor }
+    let says = var("COLORTERM")
+    if says == "truecolor" || says == "24bit" { return .Truecolor }
+    if var("TERM").contains("256color") { .C256 } else { .C16 }
+}
+
+/// An unchanged stretch this short is written again rather than skipped with a move of the cursor.
+const GAP: u64 = 4
+
+/// A cell at or above this holds an index into `clusters`: see `cells`.
+const CLUSTER: u32 = 0x80000000
+
+const CUBE: [i64; 6] = [0, 95, 135, 175, 215, 255]
+
+const BASIC: [i64; 16] = [
+    0x000000, 0x800000, 0x008000, 0x808000, 0x000080, 0x800080, 0x008080, 0xc0c0c0,
+    0x808080, 0xff0000, 0x00ff00, 0xffff00, 0x0000ff, 0xff00ff, 0x00ffff, 0xffffff,
+]
+
+priv fn square(v: i64) -> i64 { v * v }
+
+/// How far apart two colors are.
+priv fn apart(a: i64, b: i64) -> i64 {
+    square(a / 65536 - b / 65536) + square(a / 256 % 256 - b / 256 % 256) + square(a % 256 - b % 256)
+}
+
+priv fn nearest_level(value: i64) -> u64 {
+    let best: u64 = 0
+    for i in 1u64..6 {
+        if square(CUBE[i] - value) < square(CUBE[best] - value) { best = i }
+    }
+    best
+}
+
+/// The place in the palette of 256 that is nearest to a color.
+priv fn to_256(rgb: i64) -> i64 {
+    let r = nearest_level(rgb / 65536)
+    let g = nearest_level(rgb / 256 % 256)
+    let b = nearest_level(rgb % 256)
+    let cube: i64 = CUBE[r] * 65536 + CUBE[g] * 256 + CUBE[b]
+    let sum: i64 = rgb / 65536 + rgb / 256 % 256 + rgb % 256
+    // Rounded to the nearest of the 24 grays, 10 apart from 8.
+    let gray: i64 = if sum < 24 { 0 } else { std.num.min(23, (sum - 24 + 15) / 30) }
+    let level: i64 = 8 + gray * 10
+    if apart(level * 65793, rgb) < apart(cube, rgb) { 232 + gray } else { 16 + 36 * r.to_i64() + 6 * g.to_i64() + b.to_i64() }
+}
+
+/// The color at a place in the palette of 256.
+priv fn of_256(index: i64) -> i64 {
+    if index < 16 { return BASIC[index.to_u64()] }
+    if index >= 232 { return (8 + (index - 232) * 10) * 65793 }
+    let v: i64 = index - 16
+    CUBE[(v / 36).to_u64()] * 65536 + CUBE[(v / 6 % 6).to_u64()] * 256 + CUBE[(v % 6).to_u64()]
+}
+
+priv fn to_16(rgb: i64) -> i64 {
+    let best: i64 = 0
+    for i in 1i64..16 {
+        if apart(BASIC[i.to_u64()], rgb) < apart(BASIC[best.to_u64()], rgb) { best = i }
+    }
+    best
+}
+
+/// Turns frames into what the terminal needs to show them: after the first, only the cells that
+/// changed, inside a synchronized update so that a frame never shows half drawn. `out` has the
+/// bytes of the last one.
+struct Painter {
+    depth: Depth
+    out: std.bytes.Bytes = std.bytes.Bytes.new()
+    /// The frame that is on screen, while `known`.
+    known: bool = false
+    columns: i64 = 0
+    rows: i64 = 0
+    chars: Vec<u32> = []
+    styles: Vec<i64> = []
+    widths: Vec<u8> = []
+    clusters: Vec<str> = []
+    /// How many styles there were: fewer means that the table started over, and its numbers with it.
+    named: u64 = 0
+    style: i64 = -1
+    /// The link that the text written now is in, or "".
+    link: str = ""
+    x: i64 = -1
+    y: i64 = -1
+    /// Whether the cursor is where `x` and `y` say: a wide character or a cluster may have been
+    /// drawn in a width of the terminal's own.
+    placed: bool = false
+    /// Where the last frame left the cursor.
+    cursor: Option<frame.Point> = .None
+}
+
+/// Draws everything next time.
+fn Painter.forget(mut p: Painter) { p.known = false }
+
+priv fn Painter.number(mut p: Painter, before: str, value: i64) {
+    p.out.push_str(before)
+    p.out.push_i64(value)
+}
+
+priv fn Painter.point(mut p: Painter, point: u32) {
+    let bad = glyph.is_control(point) || !is_point(point.to_i64())
+    let _ = p.out.push_scalar(if bad { 0xfffd } else { point })
+}
+
+priv fn Painter.text(mut p: Painter, s: str) {
+    let at: u64 = 0
+    while at < s.len() {
+        let (point, after): (u32, u64) = glyph.point_at(s, at)
+        p.point(point)
+        at = after
+    }
+}
+
+priv fn Painter.move_to(mut p: Painter, x: i64, y: i64) {
+    let column: i64 = std.num.max(0, std.num.min(x, p.columns - 1))
+    let line: i64 = std.num.max(0, std.num.min(y, p.rows - 1))
+    if p.placed && column == p.x && line == p.y { return }
+    p.number("\u{1b}[", line + 1)
+    p.number(";", column + 1)
+    p.out.push_str("H")
+    p.x = column
+    p.y = line
+    p.placed = true
+}
+
+priv fn Painter.color(mut p: Painter, value: i64, ground: bool) {
+    if value < 0 || p.depth is .Nothing { return }
+    let is_rgb = value >= ink.RGB
+    let rgb: i64 = if is_rgb { value - ink.RGB } else { of_256(std.num.min(value, 255)) }
+    if p.depth is .C16 {
+        let index: i64 = if is_rgb || value >= 16 { to_16(rgb) } else { value }
+        let base: i64 = if ground { 40 } else { 30 }
+        p.number(";", base + (if index < 8 { index } else { 52 + index }))
+        return
+    }
+    if is_rgb && p.depth is .Truecolor {
+        p.number(if ground { ";48;2;" } else { ";38;2;" }, rgb / 65536)
+        p.number(";", rgb / 256 % 256)
+        p.number(";", rgb % 256)
+        return
+    }
+    p.number(if ground { ";48;5;" } else { ";38;5;" }, if is_rgb { to_256(rgb) } else { value })
+}
+
+/// Starts a link, or ends the one there is where `link` is "".
+priv fn Painter.set_link(mut p: Painter, link: str) {
+    if link == p.link { return }
+    p.out.push_str("\u{1b}]8;;")
+    let at: u64 = 0
+    while at < link.len() {
+        let (point, after): (u32, u64) = glyph.point_at(link, at)
+        // A control character would end the sequence early.
+        if !glyph.is_control(point) { p.point(point) }
+        at = after
+    }
+    p.out.push_str(ST)
+    p.link = link.clone()
+}
+
+priv fn Painter.set_style(mut p: Painter, styles: ink.Styles, id: i64) {
+    p.style = id
+    p.out.push_str("\u{1b}[0")
+    let traits: i64 = styles.all[id.to_u64()].traits
+    if traits & ink.BOLD != 0 { p.out.push_str(";1") }
+    if traits & ink.DIM != 0 { p.out.push_str(";2") }
+    if traits & ink.ITALIC != 0 { p.out.push_str(";3") }
+    if traits & ink.UNDERLINE != 0 { p.out.push_str(";4") }
+    if traits & ink.INVERSE != 0 { p.out.push_str(";7") }
+    if traits & ink.STRIKE != 0 { p.out.push_str(";9") }
+    p.color(styles.all[id.to_u64()].fg, false)
+    p.color(styles.all[id.to_u64()].bg, true)
+    p.out.push_str("m")
+    p.set_link(styles.all[id.to_u64()].link)
+}
+
+/// Whether the cell at `at` is as it is on screen.
+priv fn Painter.kept(p: Painter, next: cells.Cells, at: u64) -> bool {
+    let now = next.chars[at]
+    let old = p.chars[at]
+    if next.styles[at] != p.styles[at] || next.widths[at] != p.widths[at] { return false }
+    if now >= CLUSTER && old >= CLUSTER {
+        return next.clusters[(now - CLUSTER).to_u64()] == p.clusters[(old - CLUSTER).to_u64()]
+    }
+    now == old
+}
+
+/// Draws the cells of a row that changed. On a cleared screen a blank cell is there already, so it is
+/// left out, which also keeps each line as long as what is on it, for a terminal that wraps lines
+/// again when its size changes.
+priv fn Painter.row(mut p: Painter, f: frame.Frame, y: i64) {
+    let columns: u64 = p.columns.to_u64()
+    let start: u64 = y.to_u64() * columns
+    let x: u64 = 0
+    while x < columns {
+        if p.known && p.kept(f.cells, start + x) {
+            x += 1
+            continue
+        }
+        if f.cells.widths[start + x] == 0 && x > 0 { x -= 1 }
+        while x < columns {
+            let at: u64 = start + x
+            let width: u8 = f.cells.widths[at]
+            let char: u32 = f.cells.chars[at]
+            let style: i64 = f.cells.styles[at]
+            if !p.known && char == 0x20 && style == 0 {
+                let blank: u64 = 1
+                while x + blank < columns && f.cells.chars[at + blank] == 0x20 && f.cells.styles[at + blank] == 0 { blank += 1 }
+                // The space between two words is written: a move of the cursor is longer.
+                if blank >= GAP || x + blank >= columns || p.y != y || p.x != x.to_i64() || !p.placed {
+                    x += blank
+                    continue
+                }
+            }
+            if width != 0 {
+                p.move_to(x.to_i64(), y)
+                if style != p.style { p.set_style(f.styles, style) }
+                if char >= CLUSTER {
+                    p.text(f.cells.clusters[(char - CLUSTER).to_u64()])
+                } else {
+                    p.point(char)
+                }
+                p.x += width.to_i64()
+                if width == 2 || char >= CLUSTER { p.placed = false }
+            }
+            x += std.num.max(1, width.to_u64())
+            if !p.known { continue }
+            let ahead: u64 = 0
+            while ahead < GAP && x + ahead < columns && p.kept(f.cells, start + x + ahead) { ahead += 1 }
+            if ahead == GAP || x + ahead >= columns {
+                x += ahead
+                break
+            }
+        }
+    }
+}
+
+/// Makes the bytes in `out` that turn the terminal's screen into `f`, with its cursor shown or hidden.
+fn Painter.paint(mut p: Painter, f: frame.Frame) {
+    p.out.clear()
+    p.out.push_str("\u{1b}[?2026h\u{1b}[?25l")
+    if f.styles.all.len() < p.named || p.columns != f.cells.columns || p.rows != f.cells.rows { p.known = false }
+    p.named = f.styles.all.len()
+    p.columns = f.cells.columns
+    p.rows = f.cells.rows
+    if !p.known {
+        p.style = -1
+        p.placed = false
+        p.out.push_str("\u{1b}[0m\u{1b}[2J")
+    }
+    let start = p.out.len()
+    for y in 0..p.rows { p.row(f, y) }
+    // A frame that is the same as the last one writes nothing.
+    if p.known && p.out.len() == start && f.cursor == p.cursor {
+        p.out.clear()
+        return
+    }
+    p.cursor = f.cursor
+    if !p.link.is_empty() {
+        p.set_link("")
+        // The style written next writes its link again.
+        p.style = -1
+    }
+    if f.cursor is .Some(at) {
+        p.move_to(at.x, at.y)
+        p.out.push_str("\u{1b}[?25h")
+    }
+    p.out.push_str("\u{1b}[?2026l")
+    p.chars.clear()
+    p.chars.append_copy(f.cells.chars)
+    p.styles.clear()
+    p.styles.append_copy(f.cells.styles)
+    p.widths.clear()
+    p.widths.append_copy(f.cells.widths)
+    p.clusters = f.cells.clusters.clone()
+    p.known = true
+}
+
+// The terminal
+
+const MOUSE_ON: str = "\u{1b}[?1003h\u{1b}[?1006h"
+const MOUSE_OFF: str = "\u{1b}[?1006l\u{1b}[?1003l"
+/// Without the mouse, the wheel arrives as the up and down keys.
+const WHEEL_ON: str = "\u{1b}[?1007h"
+const WHEEL_OFF: str = "\u{1b}[?1007l"
+const ASK_BACKGROUND: str = "\u{1b}]11;?\u{1b}\\"
+const POINTER_OFF: str = "\u{1b}]22;default\u{1b}\\"
+const TITLE_OFF: str = "\u{1b}]0;\u{7}"
+
+/// How long to wait at a time where another task cannot wake this one, as on Windows.
+const POLL_NS: u64 = 10_000_000
+
+const MS: u64 = 1_000_000
+
+/// What one `Host.read` got.
+pub struct Read {
+    pub inputs: Vec<Input> = []
+    /// Another task woke it. Where none can, it is set every 10 ms, so look then for what tasks left.
+    pub woken: bool = false
+    /// The terminal is gone: close the host and leave.
+    pub gone: bool = false
+}
+
+/// The terminal, while t3tui has it.
+pub struct Host {
+    term: terminal.Host
+    /// False while another program has the terminal.
+    here: bool = true
+    wake: terminal.WakeChannel
+    reader: Reader = Reader {}
+    painter: Painter
+    pub depth: Depth
+    pub columns: i64 = 80
+    pub rows: i64 = 24
+    /// Whether the terminal has said anything of the mouse.
+    pub heard: bool = false
+    mouse: bool
+    pointer: str = "default"
+    /// The Linux console shows what it does not know.
+    simple: bool
+    /// Whether the way back from each of these is kept with the terminal, for any end.
+    mouse_kept: bool = false
+    wheel_kept: bool = false
+    pointer_kept: bool = false
+    /// What to write as the terminal is given back, where nothing else keeps it.
+    after: str = ""
+    /// Whether the terminal itself said the size there is now.
+    told: bool = false
+    /// When what the reader holds is due, or 0.
+    due: u64 = 0
+    buffer: Vec<u8>
+}
+
+priv fn options(mouse: bool) -> terminal.HostOptions { terminal.HostOptions { mouse, kitty: true, probes: false } }
+
+/// Takes the terminal: the other screen, raw keys, framed pastes, focus reports, and the mouse if
+/// `mouse`. `Host.status` says whether it could.
+pub fn Host.open(mouse: bool) -> Host needs { terminal.HostSys, terminal.TermWakeCtlSys, std.os.Libc, std.os.ExitCleanup, std.sys.Env } {
+    let depth = depth_of(std.os.target() is .Windows, { name => std.sys.Env.var(name) ?? "" })
+    let h = Host {
+        term: terminal.Host.open_options(options(mouse))
+        wake: terminal.WakeChannel.open()
+        painter: Painter { depth }
+        depth
+        mouse
+        simple: (std.sys.Env.var("TERM") ?? "") == "linux"
+        buffer: Vec.filled(65536, 0)
+    }
+    h.dress()
+    h
+}
+
+/// 0 while the terminal is ours, or else why not: an errno, `std.os.ENOTTY` where there is none.
+pub fn Host.status(h: Host) -> i64 {
+    if h.is_on() { 0 } else { std.num.max(1, h.term.status().to_i64()) }
+}
+
+priv fn Host.is_on(h: Host) -> bool { h.here && h.term.is_tty() }
+
+/// What wakes `Host.read` from another task. It can be copied to as many as there are.
+pub fn Host.waker(h: Host) -> terminal.Waker { h.wake.waker() }
+
+/// Writes `on`, and has `off` written when the terminal is given back, whatever ends the program.
+priv fn Host.keep(mut h: Host, on: str, off: str) -> bool needs { terminal.HostSys, std.os.Libc, std.os.ExitCleanup } {
+    if std.os.target() is .Windows {
+        h.after.push(off)
+        return h.write(on)
+    }
+    std.os.term_exit_step_for(1, 1, on, off) == 0
+}
+
+/// Asks for what `terminal.Host` does not by itself.
+priv fn Host.dress(mut h: Host) needs { terminal.HostSys, std.os.Libc, std.os.ExitCleanup } {
+    if !h.is_on() { return }
+    // The kitty keyboard protocol's first level: shift+enter and Esc arrive as keys of their own.
+    let modes = terminal.Modes { want: 1, kitty: 1, mouse: false }
+    let _ = h.term.apply(mut modes)
+    h.mouse_kept = h.mouse
+    h.wheel_kept = false
+    h.pointer_kept = false
+    h.after = ""
+    // `terminal.Host` has asked for the mouse already.
+    if h.mouse { let _ = h.write(WHEEL_OFF) } else { h.show_mouse() }
+    h.show_pointer()
+    if !h.simple { let _ = h.write(ASK_BACKGROUND) }
+    let _ = h.measure()
+    h.painter.forget()
+}
+
+/// Asks for the mouse, or for the wheel as keys.
+priv fn Host.show_mouse(mut h: Host) needs { terminal.HostSys, std.os.Libc, std.os.ExitCleanup } {
+    if h.mouse {
+        let _ = h.write(WHEEL_OFF)
+        if h.mouse_kept {
+            let _ = h.write(MOUSE_ON)
+        } else {
+            h.mouse_kept = h.keep(MOUSE_ON, MOUSE_OFF)
+        }
+    } else {
+        if h.mouse_kept { let _ = h.write(MOUSE_OFF) }
+        if h.wheel_kept {
+            let _ = h.write(WHEEL_ON)
+        } else {
+            h.wheel_kept = h.keep(WHEEL_ON, WHEEL_OFF)
+        }
+    }
+}
+
+/// Takes the mouse from the terminal, or leaves it to it, as to select text.
+pub fn Host.set_mouse(mut h: Host, on: bool) needs { terminal.HostSys, std.os.Libc, std.os.ExitCleanup } {
+    if h.mouse == on { return }
+    h.mouse = on
+    if h.is_on() { h.show_mouse() }
+}
+
+priv fn Host.show_pointer(mut h: Host) needs { terminal.HostSys, std.os.Libc, std.os.ExitCleanup } {
+    if h.pointer == "default" && !h.pointer_kept { return }
+    let shape = "\u{1b}]22;${h.pointer}\u{1b}\\"
+    if h.pointer_kept {
+        let _ = h.write(shape)
+    } else {
+        h.pointer_kept = h.keep(shape, POINTER_OFF)
+    }
+}
+
+/// Has the mouse look like `shape`, a CSS cursor name, in the terminals that can. The rest ignore it.
+pub fn Host.point(mut h: Host, shape: str) needs { terminal.HostSys, std.os.Libc, std.os.ExitCleanup } {
+    if h.simple || shape == h.pointer { return }
+    h.pointer = shape.clone()
+    if h.is_on() { h.show_pointer() }
+}
+
+/// Takes the size, and returns whether it is another one.
+priv fn Host.measure(mut h: Host) -> bool needs { terminal.HostSys, std.os.Libc } {
+    let size = h.term.size()
+    let columns: i64 = size.ws_col.to_i64()
+    let rows: i64 = size.ws_row.to_i64()
+    let changed = columns != h.columns || rows != h.rows
+    h.columns = columns
+    h.rows = rows
+    changed
+}
+
+/// The system says that the size changed. `resumed` is that the program was stopped and goes on.
+priv fn Host.resized(mut h: Host, mut out: Read, resumed: bool) needs { terminal.HostSys, std.os.Libc, std.os.ExitCleanup } {
+    let changed = h.measure()
+    // The terminal said the same a moment ago.
+    if !changed && !resumed && h.told {
+        h.told = false
+        return
+    }
+    h.told = false
+    if resumed {
+        // What was asked for first is asked for again by now, and may have changed since.
+        h.show_mouse()
+        h.show_pointer()
+    }
+    h.painter.forget()
+    out.inputs.push(.Resize { columns: h.columns, rows: h.rows })
+}
+
+priv fn Host.hear(mut h: Host, mut out: Read, move said: Vec<Said>) needs { terminal.HostSys, std.os.Libc, std.os.ExitCleanup } {
+    for each in move said {
+        match each.kind {
+            .Key => {
+                if each.key.name is .Mouse && !h.heard {
+                    h.heard = true
+                    out.inputs.push(.Heard)
+                }
+                out.inputs.push(.Key(each.key))
+            }
+            .Reply => {
+                let color = background_of(each.key.text)
+                if color >= 0 { out.inputs.push(.Background(color)) }
+            }
+            .Focus => { out.inputs.push(.Focus(true)) }
+            .Blur => { out.inputs.push(.Focus(false)) }
+            .Size => {
+                if h.measure() {
+                    h.told = true
+                    h.painter.forget()
+                    out.inputs.push(.Resize { columns: h.columns, rows: h.rows })
+                }
+            }
+        }
+    }
+}
+
+/// Reads once, until `until` at most. Returns false when nothing came.
+priv fn Host.take(mut h: Host, mut out: Read, until: u64) -> bool needs { terminal.HostSys, std.os.Libc, std.os.ExitCleanup } {
+    let count = h.term.read(until, mut h.buffer)
+    if count < 0 { out.gone = true }
+    if count <= 0 { return false }
+    let end = count.to_u64()
+    if h.term.last_read_was_report() {
+        // `CSI = 48 ..` is a new size, and `CSI = 49 ..` that the program goes on.
+        let resumed = end > 4 && h.buffer[4] == '9'
+        h.resized(mut out, resumed)
+        return true
+    }
+    let said = h.reader.read(h.buffer.view_of()[0..end])
+    h.hear(mut out, said)
+    let delay = h.reader.delay()
+    h.due = if delay > 0 { std.perf.now_ns() + delay.to_u64() * MS } else { 0 }
+    true
+}
+
+/// Waits for what the terminal says, or for another task, `ms` at most, or for ever below 0. Every
+/// key of one read comes at once.
+pub fn Host.read(mut h: Host, ms: i64) -> Read needs { terminal.HostSys, terminal.TermWakeCtlSys, std.os.Libc, std.os.ExitCleanup } {
+    let out = Read {}
+    let end: u64 = if ms < 0 { std.u64.MAX } else { std.perf.now_ns() + ms.to_u64() * MS }
+    loop {
+        if !h.is_on() {
+            out.gone = true
+            break
+        }
+        let until: u64 = if h.due > 0 { std.num.min(end, h.due) } else { end }
+        let now = std.perf.now_ns()
+        if h.wake.is_open() {
+            let left: i64 = if until == std.u64.MAX { -1 } else if until > now { (until - now).to_i64() } else { 0 }
+            let ready = h.wake.wait_host(mut h.term, -1, left)
+            if ready < 0 {
+                out.gone = true
+                break
+            }
+            if ready & terminal.WAIT_RESIZE != 0 { h.resized(mut out, ready & terminal.WAIT_RESUMED != 0) }
+            if ready & terminal.WAIT_WAKE != 0 { out.woken = true }
+            // Now, and not at 0, which is for ever.
+            if ready & terminal.WAIT_INPUT != 0 { let _ = h.take(mut out, 1) }
+        } else {
+            let soon: u64 = std.num.min(until, now + POLL_NS)
+            if !h.take(mut out, soon) { out.woken = true }
+        }
+        let after = std.perf.now_ns()
+        if h.due > 0 && after >= h.due {
+            h.due = 0
+            let said = h.reader.flush()
+            h.hear(mut out, said)
+        }
+        if out.inputs.len() > 0 || out.woken || out.gone || after >= end { break }
+    }
+    out
+}
+
+/// Shows a frame: only what changed is written. Returns false when the terminal is gone.
+pub fn Host.show(mut h: Host, f: frame.Frame) -> bool needs { terminal.HostSys, std.os.Libc, std.os.ExitCleanup } {
+    h.painter.paint(f)
+    h.painter.out.len() == 0 || h.term.write(h.painter.out.view_of())
+}
+
+/// Writes a control sequence as it is, such as the window's title or the bell.
+pub fn Host.write(mut h: Host, sequence: str) -> bool needs { terminal.HostSys, std.os.Libc, std.os.ExitCleanup } {
+    h.term.write(sequence)
+}
+
+/// Puts text on the clipboard through the terminal, which works over SSH too. Some terminals ask
+/// first, or need it turned on. Returns false for more than 16 MB, which is not written.
+pub fn Host.clip(mut h: Host, text: str) -> bool needs { terminal.HostSys, std.os.Libc, std.os.ExitCleanup } {
+    let sequence = terminal.clip_seq(text)
+    !sequence.is_empty() && h.write(sequence)
+}
+
+/// Gives the terminal back for a while, for another program to have. `Host.resume` takes it again.
+pub fn Host.suspend(mut h: Host) needs { terminal.HostSys, std.os.Libc, std.os.ExitCleanup } {
+    if !h.after.is_empty() {
+        let _ = h.term.write(h.after)
+        h.after = ""
+    }
+    let had = std.mem.replace(mut h.term, terminal.Host.from_fds(-1, -1))
+    let _ = terminal.Host.close(move had)
+    h.here = false
+    h.reader = Reader {}
+    h.due = 0
+}
+
+/// Takes the terminal again. Everything has to be drawn, at the size there is now. Returns false
+/// when it could not.
+pub fn Host.resume(mut h: Host) -> bool needs { terminal.HostSys, std.os.Libc, std.os.ExitCleanup } {
+    let had = std.mem.replace(mut h.term, terminal.Host.open_options(options(h.mouse)))
+    let _ = terminal.Host.close(move had)
+    h.here = true
+    h.dress()
+    h.is_on()
+}
+
+/// Stops the program as the shell's ctrl+z does, until it is continued. The next `Host.read` then
+/// has a `.Resize`. Windows has nothing of the kind.
+pub fn Host.stop(mut h: Host) needs { std.sys.Process } {
+    if std.os.target() is .Windows || !h.is_on() { return }
+    try { std.sys.Process.kill(std.sys.Process.pid().to_u64(), std.os.SIGTSTP)? } catch { std.os.Errno { .. } => () }
+    // It goes on, with a cleared screen.
+    h.painter.forget()
+}
+
+/// Gives the terminal back for good.
+pub fn Host.close(move h: Host) needs { terminal.HostSys, terminal.TermWakeCtlSys, std.os.Libc, std.os.ExitCleanup } {
+    if h.is_on() { let _ = h.write(TITLE_OFF) }
+    h.suspend()
+    match move h {
+        Host { term, wake, .. } => {
+            let _ = terminal.Host.close(move term)
+            terminal.WakeChannel.close(move wake)
+        }
+    }
+}
+
+/// Runs another program in this terminal, and waits for it. Returns its exit status, 128 and the
+/// signal that ended it, or -1 when it did not start. `Host.suspend` goes before it.
+pub fn run(argv: Vec<str>) -> i64 needs { std.sys.Process } {
+    let words: Vec<std.bytes.Bytes> = []
+    for each in argv {
+        let word = std.bytes.Bytes.new()
+        word.push_str(each)
+        words.push(word)
+    }
+    let all = std.sys.SpawnOptions { stdin: .Inherit, stdout: .Inherit, stderr: .Inherit, own_group: false, reset_sigpipe: true }
+    let ended = std.sys.run_raw_inherit(std.sys.RawCommand.new(words), all) catch { _ => return -1 }
+    match ended {
+        .Code { code } => code.to_i64()
+        .Signal { number } => 128 + number.to_i64()
+        .Unknown => 1
+    }
+}

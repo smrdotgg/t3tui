@@ -15,8 +15,7 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 24
-          cache: npm
-      - run: npm ci
+      - run: npm ci --prefix scripts --ignore-scripts
       - run: |
           node scripts/window.mjs windows window/windows
           node scripts/window.mjs macos window/macos
@@ -28,56 +27,61 @@ jobs:
           path: window
           if-no-files-found: error
 
-  build:
-    needs: window
+  # The program as LLVM's own language, for every platform.
+  emit:
     runs-on: ubuntu-24.04
     strategy:
       matrix:
-        include:
-          - { name: linux-x64, target: x86_64-linux-musl, runtime: linux-x64-musl }
-          - { name: linux-arm64, target: aarch64-linux-musl, runtime: linux-arm64-musl }
-          - { name: macos-arm64, target: aarch64-macos, runtime: darwin-arm64, window: macos/arm64 }
-          - { name: macos-x64, target: x86_64-macos, runtime: darwin-x64, window: macos/x64 }
-          - { name: windows-x64, target: x86_64-windows-gnu, runtime: win32-x64-msvc, window: windows }
+        name: [linux-x64, linux-arm64, macos-arm64, macos-x64, windows-x64]
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          cache: npm
       - name: The tag matches the version
         if: github.ref_type == 'tag'
         run: |
-          test "$GITHUB_REF_NAME" = "v$(node -p 'require("./package.json").version')"
-          grep -q "\"${GITHUB_REF_NAME#v}\"" src/version.ts
-      - name: Install Zig
+          grep -q "version: \"${GITHUB_REF_NAME#v}\"" package.blood
+          grep -q "\"${GITHUB_REF_NAME#v}\"" src/version.blood
+      - name: Install Blood
         run: |
-          curl -fsSL --retry 3 -o /tmp/zig.tar.xz https://ziglang.org/download/0.17.1/zig-x86_64-linux-0.17.1.tar.xz
-          echo "3581863e3cbcfd0fce0efc682ce7e9e93da96668a977791d356a26d2a7e9b17a  /tmp/zig.tar.xz" | sha256sum -c
-          mkdir -p "$RUNNER_TEMP/zig"
-          tar -xJf /tmp/zig.tar.xz -C "$RUNNER_TEMP/zig" --strip-components=1
-          echo "$RUNNER_TEMP/zig" >> "$GITHUB_PATH"
-      - run: npm ci
-      - run: npm i --no-save --force "@scriptc/runtime-${{ matrix.runtime }}@0.6.0"
+          sh scripts/get-blood.sh "$RUNNER_TEMP/blood"
+          echo "$RUNNER_TEMP/blood" >> "$GITHUB_PATH"
+      - run: sh scripts/emit.sh ${{ matrix.name }} emitted
+      - uses: actions/upload-artifact@v7
+        with:
+          name: emitted-${{ matrix.name }}
+          path: emitted
+          if-no-files-found: error
+
+  build:
+    needs: [window, emit]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: linux-x64, os: ubuntu-24.04 }
+          - { name: linux-arm64, os: ubuntu-24.04-arm }
+          - { name: macos-arm64, os: macos-15, window: macos/arm64 }
+          - { name: macos-x64, os: macos-15, window: macos/x64 }
+          - { name: windows-x64, os: windows-2025, window: windows }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: emitted-${{ matrix.name }}
+          path: emitted
       - uses: actions/download-artifact@v8
         if: matrix.window
         with:
           name: window
           path: window
       - name: Build
-        env:
-          SCRIPTC_TARGET: ${{ matrix.target }}
+        if: runner.os != 'Windows'
         run: |
-          mkdir -p out dist
-          if [ "${{ matrix.name }}" = windows-x64 ]; then
-            zig cc -target x86_64-windows-gnu -O2 -c native/console.c -o dist/console.o
-            npx scriptc build src/windows.ts --ffi native/console.json -o out/t3tui.exe
-            cp -R window/windows out/window
-            (cd out && zip -r ../t3tui-windows-x64.zip t3tui.exe window)
-            exit
-          fi
-          npx scriptc build src/main.ts -o out/t3tui
-          chmod 755 out/t3tui
+          if [ "$RUNNER_OS" = Linux ]; then sudo apt-get update >/dev/null; sudo apt-get install -y musl-tools >/dev/null; fi
+          clang --version
+          mkdir out
+          sh scripts/link.sh emitted out/t3tui
+          ls -l out/t3tui
           files=t3tui
           if [ -n "${{ matrix.window }}" ]; then
             files="t3tui window"
@@ -85,6 +89,17 @@ jobs:
             chmod 755 out/window/alacritty
           fi
           tar -C out -czf "t3tui-${{ matrix.name }}.tar.gz" $files
+      - name: Build
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          clang --version
+          New-Item -ItemType Directory out | Out-Null
+          scripts/link.ps1 emitted out\t3tui.exe
+          & "$(Split-Path (Get-Command clang).Source)\llvm-readobj.exe" --coff-imports out\t3tui.exe | Select-String "^  Name:"
+          Copy-Item -Recurse window\windows out\window
+          Compress-Archive out\* t3tui-windows-x64.zip
+          Get-ChildItem out, *.zip
       - uses: actions/upload-artifact@v7
         with:
           name: t3tui-${{ matrix.name }}
@@ -141,11 +156,9 @@ jobs:
       - name: Install node-pty
         shell: bash
         run: |
-          mkdir -p "$RUNNER_TEMP/pty" node_modules
-          npm i --prefix "$RUNNER_TEMP/pty" node-pty@1.1.0 "tui@$(node -p 'require("./package-lock.json").packages["node_modules/tui"].version')"
-          cp -R "$RUNNER_TEMP/pty/node_modules/." node_modules/
+          npm ci --prefix scripts
           # Its package leaves this without the right to run.
-          chmod +x node_modules/node-pty/prebuilds/darwin-*/spawn-helper
+          chmod +x scripts/node_modules/node-pty/prebuilds/darwin-*/spawn-helper
       - name: Install and run
         if: runner.os != 'Windows'
         run: |

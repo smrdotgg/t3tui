@@ -1,0 +1,207 @@
+/// One question to a web server and its answer, over HTTP/1.1.
+namespace fetch
+
+/// How many times a server may send a question elsewhere.
+const HOPS: i64 = 5
+const HEAD: u64 = 65_536
+
+pub struct Ask {
+    pub method: str = "GET"
+    pub url: str
+    pub headers: Vec<(str, str)> = []
+    pub body: Vec<u8> = []
+}
+
+pub struct Answer {
+    pub status: i64
+    pub body: std.bytes.Bytes
+}
+
+/// How the end of an answer's body is found.
+priv enum Ends {
+    /// After so many bytes.
+    After(u64)
+    /// Where its last chunk says so.
+    Chunked
+    /// When the server ends the connection.
+    Closed
+}
+
+/// Reads an answer from however the network splits it.
+pub struct Reader {
+    /// The head, until it is whole.
+    held: std.bytes.Bytes = std.bytes.Bytes.new()
+    ends: Ends = .Closed
+    chunks: http.ChunkedDecoder = http.ChunkedDecoder.new()
+    pub headed: bool = false
+    pub done: bool = false
+    pub status: i64 = 0
+    /// Where the answer is instead, or "".
+    pub location: str = ""
+    pub body: std.bytes.Bytes = std.bytes.Bytes.new()
+}
+
+priv fn odd() -> socket.Fault { .Failed("the answer is not HTTP") }
+
+pub fn Reader.push(mut r: Reader, bytes: [u8]) fails { socket.Fault } {
+    if r.done { return }
+    if r.headed {
+        r.take(bytes)?
+        return
+    }
+    r.held.push_bytes(bytes)
+    loop {
+        let end = blank(r.held)
+        if end is .Some(at) {
+            let whole = std.mem.replace(mut r.held, std.bytes.Bytes.new())
+            let head = std.text.from_utf8_lossy(whole.view_range(0, at))
+            r.head(head)?
+            let rest = whole.view_range(at + 4, whole.len())
+            if r.headed {
+                r.take(rest)?
+                return
+            }
+            // That one only said to go on waiting.
+            r.held.push_bytes(rest)
+        } else {
+            if r.held.len() > HEAD { fail odd() }
+            return
+        }
+    }
+}
+
+/// Where the empty line after a head is.
+priv fn blank(bytes: [u8]) -> Option<u64> {
+    let at: u64 = 0
+    while at + 4 <= bytes.len() {
+        at = std.bytes.find_byte(bytes, at, bytes.len(), '\r')
+        if at + 4 > bytes.len() { return .None }
+        if bytes[at + 1] == '\n' && bytes[at + 2] == '\r' && bytes[at + 3] == '\n' { return .Some(at) }
+        at += 1
+    }
+    .None
+}
+
+priv fn Reader.head(mut r: Reader, head: str) fails { socket.Fault } {
+    let lines = head.split("\r\n")
+    let first = lines[0]
+    if !first.starts_with("HTTP/1.") || first.len() < 12 || first.byte(8) != ' ' { fail odd() }
+    let code = std.bytes.of_str(first)[9..12]
+    let status: i64 = 0
+    for each in code {
+        if each < '0' || each > '9' { fail odd() }
+        status = status * 10 + (each - '0').to_i64()
+    }
+    if status >= 100 && status < 200 { return }
+    r.status = status
+    r.headed = true
+    for i in 1..lines.len() {
+        let line = lines[i]
+        let colon = line.find(":") ?? continue
+        let name = line[..colon].lower()
+        let value = line[colon + 1..].trim()
+        if name == "content-length" && !(r.ends is .Chunked) {
+            r.ends = .After(std.num.parse_u64(value) ?? fail odd())
+        } else if name == "transfer-encoding" && value.lower().ends_with("chunked") {
+            r.ends = .Chunked
+        } else if name == "location" {
+            r.location = value.clone()
+        }
+    }
+    if status == 204 || status == 304 { r.ends = .After(0) }
+    if r.ends is .After(size) && size > socket.MOST_BYTES { fail .Failed("the answer is too large") }
+}
+
+/// Takes a part of the body.
+priv fn Reader.take(mut r: Reader, bytes: [u8]) fails { socket.Fault } {
+    match r.ends {
+        .After(size) => {
+            let left = size - r.body.len()
+            r.body.push_bytes(bytes[..std.num.min<u64>(left, bytes.len())])
+            r.done = r.body.len() == size
+        }
+        .Chunked => {
+            let _ = r.chunks.feed(bytes, mut r.body) catch { _ => fail odd() }
+            r.done = r.chunks.is_done()
+        }
+        .Closed => r.body.push_bytes(bytes)
+    }
+    if r.body.len() > socket.MOST_BYTES { fail .Failed("the answer is too large") }
+}
+
+/// The server ended the connection.
+pub fn Reader.end(mut r: Reader) fails { socket.Fault } {
+    if r.done { return }
+    if !r.headed || !(r.ends is .Closed) { fail .Failed("the server ended the connection early") }
+    r.done = true
+}
+
+/// The text of a request, with its body.
+pub fn wire(a: Ask, at: socket.Address) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.with_capacity(a.body.len() + 512)
+    out.push_str("${a.method} ${at.path} HTTP/1.1\r\nhost: ${at.shown}\r\nconnection: close\r\naccept: */*\r\nuser-agent: t3tui\r\n")
+    for each in a.headers {
+        let (name, value): (str, str) = each
+        out.push_str("$name: ${plain(value)}\r\n")
+    }
+    if a.method != "GET" { out.push_str("content-length: ${a.body.len()}\r\n") }
+    out.push_str("\r\n")
+    out.push_bytes(a.body)
+    out
+}
+
+/// A header's value without what would end it.
+priv fn plain(value: str) -> str { value.replace("\r", "").replace("\n", "") }
+
+/// Asks, and follows where the server sends the question, all within `ms`.
+pub fn send(mut w: socket.Watch, move a: Ask, ms: u64) -> Answer
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.Dns, std.sys.TlsRoots } fails { socket.Fault } {
+    let until = socket.after(ms)
+    let hops: i64 = 0
+    loop {
+        let .Some(at) = socket.address(a.url) else { fail .Failed("Invalid URL") }
+        let r = once(mut w, a, at, until)?
+        let moved = r.status >= 301 && r.status <= 308 && r.status != 304 && r.location != "" && a.method == "GET"
+        if !moved {
+            let Reader { status, body, .. } = move r
+            return Answer { status, body }
+        }
+        hops += 1
+        if hops > HOPS { fail .Failed("too many redirects") }
+        a.url = follow(at, r.location)
+        // What proves who asks is for the server that was asked.
+        let next = socket.address(a.url)
+        if !(next is .Some(to) && to.shown == at.shown && to.secure == at.secure) { a.headers = [] }
+    }
+}
+
+/// The URL that a `location` means, seen from where it was given.
+pub fn follow(from: socket.Address, location: str) -> str {
+    let scheme = if from.secure { "https" } else { "http" }
+    if location.starts_with("//") { return "$scheme:$location" }
+    if location.starts_with("/") { return "$scheme://${from.shown}$location" }
+    if location.contains("://") { return location.clone() }
+    let path = from.path[..from.path.find("?") ?? from.path.len()]
+    let slash = path.rfind("/") ?? 0
+    "$scheme://${from.shown}${path[..slash]}/$location"
+}
+
+priv fn once(mut w: socket.Watch, a: Ask, at: socket.Address, until: u64) -> Reader
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.Dns, std.sys.TlsRoots } fails { socket.Fault } {
+    let line = socket.Line.open(mut w, at, until)?
+    line.put(wire(a, at))
+    let got = try hear(mut line, mut w, until)
+    line.close(mut w)
+    match move got { .Ok(r) => r, .Err(e) => fail e }
+}
+
+priv fn hear(mut line: socket.Line, mut w: socket.Watch, until: u64) -> Reader
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { socket.Fault } {
+    let r = Reader {}
+    let came = std.bytes.Bytes.new()
+    while !r.done {
+        came.clear()
+        if line.next(mut w, mut came, until)? is .End { r.end()? } else { r.push(came)? }
+    }
+    r
+}
