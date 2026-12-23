@@ -166,11 +166,11 @@ priv fn Run.start_work(mut r: Run, id: i64, move job: fx.Job) {
 /// The path an image is put at to be opened, as `clip.Shelf` names it.
 priv fn shelved(name: str, bytes: [u8]) -> str {
     let mark = std.enc.hex_str(std.crypto.sha256(bytes))
-    let dot = name.rfind(".") ?? name.len()
     let plain = ""
-    for c in name[0..dot].chars() {
-        let kept = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-'
-        plain.push_char(std.text.Char(if kept { c } else { '_' }))
+    for i in 0..name.rfind(".") ?? name.len() {
+        let c = name.byte(i)
+        let kept = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_'
+        if kept { plain.push_byte(c) } else if !plain.ends_with("-") { plain.push("-") }
     }
     "$SHELF/${mark[0..8]}-$plain.png"
 }
