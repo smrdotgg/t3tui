@@ -2,7 +2,7 @@
 // It needs node-pty.
 import assert from "node:assert/strict"
 import { spawn, spawnSync } from "node:child_process"
-import { chmodSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs"
+import { chmodSync, existsSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs"
 import { homedir, tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -84,18 +84,31 @@ async function updatesItself() {
   const terminal = pty.spawn(program, [], { name: "xterm-256color", cols: 100, rows: 30, env: { ...env, T3TUI_HOME: join(work, "home") }, cwd: process.cwd() })
   let raw = ""
   terminal.onData((data) => (raw += data))
+  let ended = false
+  terminal.onExit(() => (ended = true))
+  const until = async (what, check, seconds) => {
+    const end = Date.now() + seconds * 1000
+    while (!check()) {
+      if (Date.now() > end) {
+        terminal.kill()
+        assert.fail(`${what}\n${JSON.stringify(raw.slice(-2000))}`)
+      }
+      await new Promise((done) => setTimeout(done, 200))
+    }
+  }
   await new Promise((done) => setTimeout(done, 1500))
   // It is open, and has not heard of a newer version yet. Something else takes its place, as a program that does not run.
   renameSync(program, `${program}.old-try`)
   writeFileSync(program, "nothing\n")
   chmodSync(program, 0o755)
-  const end = Date.now() + 45_000
-  while (!same(whole)) {
-    assert.ok(Date.now() < end, `It did not update by itself.\n${JSON.stringify(raw.slice(-2000))}`)
-    await new Promise((done) => setTimeout(done, 200))
-  }
+  await until("It did not update by itself.", () => same(whole), 45)
+  // The new one is there a moment before the installer is done.
+  await until("The installer did not let go of the folder.", () => !existsSync(join(dir, ".t3tui.lock")), 20)
   assert.ok(!/Downloading|install/i.test(raw), raw)
-  terminal.kill()
+  terminal.write("\x03")
+  await new Promise((done) => setTimeout(done, 200))
+  terminal.write("\x03")
+  await until("It did not quit.", () => ended, 10)
   console.log("ok  t3tui updates by itself")
 }
 
@@ -116,17 +129,17 @@ try {
     console.log(`--- ${shell} with no terminal\n${plain.stdout}${plain.stderr}`)
     assert.equal(plain.status, 0)
     assert.ok(!plain.stdout.includes("%") && !plain.stdout.includes("\x1b"), plain.stdout)
-    rmSync(dir, { recursive: true, force: true })
+    rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 200 })
     // Too narrow for a bar, so this is how long all the rest takes.
     const narrow = await watch(shell, command, {}, 45)
     assert.equal(narrow.exitCode, 0, narrow.raw)
     assert.ok(!narrow.raw.includes("%"), narrow.raw)
     console.log(`--- ${shell} with no room for a bar: ${narrow.spent} ms`)
-    rmSync(dir, { recursive: true, force: true })
+    rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 200 })
     let seen = await check(`a first install in ${shell}`, "Installing t3tui", shell, command, windows && shell === "pwsh.exe" ? { WT_SESSION: "made-up" } : {})
     if (seen >= narrow.spent + 1000) {
       // A busy machine can hold up one of them. A bar that takes time does so again.
-      rmSync(dir, { recursive: true, force: true })
+      rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 200 })
       seen = await check(`a first install in ${shell}, again`, "Installing t3tui", shell, command, {})
     }
     assert.ok(seen < narrow.spent + 1000, `The bar takes time of its own: ${seen} ms with it, and ${narrow.spent} ms without.`)
@@ -134,10 +147,10 @@ try {
       await check("t3tui update", "Updating t3tui", program, ["update"])
       await updatesItself()
     }
-    rmSync(dir, { recursive: true, force: true })
+    rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 200 })
   }
   console.log("ok  the installers show their own bar, and no other")
 } finally {
-  rmSync(work, { recursive: true, force: true })
+  rmSync(work, { recursive: true, force: true, maxRetries: 20, retryDelay: 200 })
 }
 process.exit(0)

@@ -167,6 +167,7 @@ jobs:
           Stop-Process $server
           exit $code
       - name: Watch it install and update
+        timeout-minutes: 4
         run: node scripts/try-install.mjs release
       - name: Open it as an app
         if: runner.os != 'Windows'
