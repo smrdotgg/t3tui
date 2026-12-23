@@ -1,0 +1,373 @@
+namespace pane_tests
+
+priv fn made(data: str, columns: i64, rows: i64) -> pane.Terminal {
+    let t = pane.Terminal.open("t1", "term-1", columns, rows, "")
+    let _ = t.feed(data)
+    t
+}
+
+priv fn view_of(t: pane.Terminal) -> Vec<str> {
+    let out: Vec<str> = []
+    for row in 0..t.rows() { out.push(t.text(row)) }
+    out
+}
+
+priv fn shown(data: str) -> Vec<str> { view_of(made(data, 10, 4)) }
+
+/// What is chosen by a drag from one cell to another.
+priv fn dragged(mut t: pane.Terminal, from: (i64, i64), to: (i64, i64)) -> str {
+    t.begin(from.0, from.1)
+    t.extend(to.0, to.1)
+    t.selected()
+}
+
+priv fn area(columns: i64, rows: i64) -> cells.Rect { cells.Rect { x: 0, y: 0, columns, rows } }
+
+priv fn point(action: keys.Action, x: i64, y: i64) -> keys.Mouse { keys.Mouse { action, button: .Left, x, y } }
+
+priv fn said(kind: str, more: Vec<(str, std.json.Value)>) -> std.json.Value {
+    let out = js.object([("type", js.s(kind))])
+    for (name, value) in more { js.set(mut out, name, value.clone()) }
+    out
+}
+
+priv fn snapshot(more: str) -> std.json.Value { said("snapshot", [("snapshot", js.parse(more))]) }
+
+priv fn drawn(t: pane.Terminal, columns: i64, rows: i64) -> frame.Frame {
+    let f = frame.Frame.new(columns, rows)
+    f.begin()
+    let chosen = f.styles.plain(1, ink.BOLD)
+    t.draw(mut f, area(columns, rows), chosen, true)
+    f
+}
+
+/// The style of a cell.
+priv fn look(f: frame.Frame, x: i64, y: i64) -> ink.Style {
+    f.styles.all[f.cells.styles[(y * f.cells.columns + x).to_u64()].to_u64()].clone()
+}
+
+priv fn wheel(action: keys.Action) -> keys.Mouse { keys.Mouse { action, button: .Nothing, x: 0, y: 0 } }
+
+// The emulator
+
+test "writes, wraps, and scrolls lines into the history" {
+    let t = made("one\r\ntwo\r\n0123456789ab\r\nend", 10, 4)
+    assert view_of(t) == ["two", "0123456789", "ab", "end"]
+    assert t.past() == 1
+    let f = drawn(t, 10, 4)
+    assert f.cursor == .Some(frame.Point { x: 3, y: 3 })
+    // A line that was only wrapped is copied as one.
+    assert dragged(mut t, (8, 1), (1, 2)) == "89ab"
+    assert dragged(mut t, (1, 3), (0, 0)) == "two\n0123456789ab\nen"
+    t.scroll(9)
+    assert t.back == 1
+    assert t.text(0) == "one"
+}
+
+test "reads escapes and characters that arrive in pieces" {
+    let t = made("", 10, 4)
+    for piece in ["\x1b", "[3", "1mre", "d\x1b[0", "m \x1b]0;a ti", "tle\x07ok"] { let _ = t.feed(piece) }
+    assert t.text(0) == "red ok"
+    assert t.title() == "a title"
+    let f = drawn(t, 10, 4)
+    assert f.styles.all[f.cells.styles[0].to_u64()].fg == 1
+    assert f.cells.styles[4] == 0
+}
+
+test "a full-screen program gets its own screen, and leaves the old one as it was" {
+    let t = made("before\r\n", 10, 4)
+    let _ = t.feed("\x1b[?1049h\x1b[2J\x1b[H\x1b[?1h\x1b[?25l\x1b[?1002h\x1b[?1006h\x1b[2;3Hinside")
+    assert view_of(t) == ["", "  inside", "", ""]
+    assert t.full_screen() && t.modes().app_cursor && t.wants_mouse()
+    assert pane.mouse_mode(t.modes()) == 1002
+    assert drawn(t, 10, 4).cursor.is_none()
+    let _ = t.feed("\x1b[?1002l\x1b[?1l\x1b[?25h\x1b[?1049l")
+    assert view_of(t) == ["before", "", "", ""]
+    assert !t.full_screen() && !t.modes().app_cursor && !t.wants_mouse()
+    assert drawn(t, 10, 4).cursor == .Some(frame.Point { x: 0, y: 1 })
+}
+
+test "scrolls inside a region, and inserts and deletes lines and characters" {
+    assert shown("a\r\nb\r\nc\r\nd\x1b[2;3r\x1b[3;1H\nx") == ["a", "c", "x", "d"]
+    assert shown("a\r\nb\r\nc\x1b[1;1H\x1b[L") == ["", "a", "b", "c"]
+    assert shown("abcdef\x1b[1;2H\x1b[2P\x1b[@") == ["a def", "", "", ""]
+    let f = drawn(made("\x1b[38:5mx\x1b[48:2:1mx", 10, 4), 10, 4)
+    assert f.cells.styles[0] == 0
+}
+
+test "keeps wide characters whole" {
+    let t = made("漢字", 10, 4)
+    let f = drawn(t, 10, 4)
+    assert f.cells.text_at(0) == "漢" && f.cells.text_at(1) == "" && f.cells.text_at(2) == "字"
+    assert f.cursor == .Some(frame.Point { x: 4, y: 0 })
+    let _ = t.feed("\x1b[1;2Hx")
+    assert t.text(0) == " x字"
+}
+
+test "a character of several parts stays in its cells" {
+    let t = made("❤\u{fe0f}| e\u{301}| 👩\u{200d}🚀|", 14, 2)
+    let f = drawn(t, 14, 2)
+    // Each part takes the columns that the program counted for it.
+    assert f.cells.text_at(1) == "|"
+    assert f.cells.text_at(0) == "❤"
+    assert f.cells.text_at(3) == "e\u{301}"
+    assert f.cells.text_at(6) == "👩"
+    assert f.cells.text_at(8) == "🚀"
+    assert f.cells.text_at(10) == "|"
+}
+
+test "answers what a program asks, as far as this terminal can" {
+    let t = made("", 10, 4)
+    assert t.feed("ab\x1b[6n") == "\x1b[1;3R"
+    assert t.feed("\x1b[5n") == "\x1b[0n"
+    assert t.feed("\x1b[c") == "\x1b[?62;22c"
+    assert t.feed("\x1b[>c") == "\x1b[>0;0;0c"
+    assert t.feed("\x1b[?25$$p") == "\x1b[?25;1$$y"
+    assert t.feed("\x1b[?2004$$p") == "\x1b[?2004;2$$y"
+    // Known to `vt`, and nothing that keys or drawing here go by.
+    assert t.feed("\x1b[?2026$$p\x1b[?2027$$p") == "\x1b[?2026;0$$y\x1b[?2027;0$$y"
+    assert t.feed("\x1b[?u\x1b]11;?\x07\x1b[>q") == ""
+}
+
+test "survives any size and any bytes" {
+    let t = made("", 10, 4)
+    let seed: i64 = 7
+    let parts = ["\x1b[", "\x1b", "H", "J", "K", "m", "38;5;", "9999999", ";", "r", "L", "M", "P", "@", "S", "T", "漢", "é", "\n", "\r", "\x08", "\t", "?1049h", "?1049l", "x", "X", "b", "A", "\u{9b}", "\0", "c", "👩\u{200d}🚀", "https://a.b/", "48;5;3m"]
+    let columns: i64 = 10
+    let rows: i64 = 4
+    for round in 0..4000 {
+        seed = (seed * 1103515245 + 12345) % 2147483648
+        let _ = t.feed(parts[(seed / 7 % parts.len().to_i64()).to_u64()])
+        if round % 50 == 0 {
+            columns = 2 + seed / 11 % 30
+            rows = 1 + seed / 13 % 12
+            let _ = t.take(said("activity", [("cols", js.n(columns)), ("rows", js.n(rows))]))
+            assert t.columns() == columns && t.rows() == rows
+        }
+        if round % 10 == 0 {
+            t.scroll(seed / 17 % 9 - 4)
+            let f = drawn(t, 1 + seed / 19 % 30, 1 + seed / 23 % 12)
+            assert f.cells.rows > 0
+            for link in t.links(rows) { assert link.x >= 0 && link.x + link.columns <= columns && link.y >= 0 && link.y < rows }
+            t.choose(seed / 29 % columns, seed / 31 % rows, round % 20 == 0)
+            let _ = dragged(mut t, (0, 0), (columns - 1, rows - 1))
+        }
+        assert t.back >= 0 && t.back <= t.past()
+    }
+}
+
+// Keys
+
+priv fn sent(name: keys.Name, modes: vt.Modes) -> str { pane.key_bytes(keys.Key { name }, modes) }
+
+test "keys become what a terminal sends" {
+    let t = made("", 10, 4)
+    let modes = t.modes()
+    assert pane.key_bytes(keys.char("é"), modes) == "é"
+    assert pane.key_bytes(keys.Key { name: .Char, text: "c", ctrl: true }, modes) == "\x03"
+    assert pane.key_bytes(keys.Key { name: .Char, text: " ", ctrl: true }, modes) == "\0"
+    assert pane.key_bytes(keys.Key { name: .Char, text: "/", ctrl: true }, modes) == "\x1f"
+    assert pane.key_bytes(keys.Key { name: .Char, text: "b", alt: true }, modes) == "\x1bb"
+    assert sent(.Enter, modes) == "\r"
+    assert sent(.Escape, modes) == "\x1b"
+    assert sent(.Backspace, modes) == "\x7f"
+    assert sent(.Up, modes) == "\x1b[A"
+    assert sent(.F(1), modes) == "\x1bOP"
+    assert sent(.F(5), modes) == "\x1b[15~"
+    assert sent(.F(12), modes) == "\x1b[24~"
+    assert sent(.Mouse, modes) == ""
+    assert pane.key_bytes(keys.Key { name: .Tab, shift: true }, modes) == "\x1b[Z"
+    assert pane.key_bytes(keys.Key { name: .Right, ctrl: true }, modes) == "\x1b[1;5C"
+    assert sent(.Delete, modes) == "\x1b[3~"
+    assert pane.key_bytes(keys.Key { name: .Paste, text: "a\nb" }, modes) == "a\rb"
+    let _ = t.feed("\x1b[?1h\x1b[?2004h")
+    assert sent(.Up, t.modes()) == "\x1bOA"
+    assert pane.key_bytes(keys.Key { name: .Paste, text: "a\x1b[201~b" }, t.modes()) == "\x1b[200~ab\x1b[201~"
+}
+
+test "a program hears as much of the mouse as it asked for" {
+    let t = made("", 300, 4)
+    assert pane.mouse_bytes(point(.Press, 0, 0), 0, 0, t.modes()) == ""
+    let _ = t.feed("\x1b[?1000h")
+    assert pane.mouse_bytes(point(.Press, 0, 0), 1, 2, t.modes()) == "\x1b[M \"#"
+    assert pane.mouse_bytes(point(.Release, 0, 0), 1, 2, t.modes()) == "\x1b[M#\"#"
+    assert pane.mouse_bytes(point(.Press, 0, 0), 230, 2, t.modes()) == ""
+    assert pane.mouse_bytes(point(.Drag, 0, 0), 1, 2, t.modes()) == ""
+    let _ = t.feed("\x1b[?1003h\x1b[?1006h")
+    assert pane.mouse_bytes(point(.Drag, 0, 0), 230, 2, t.modes()) == "\x1b[<32;231;3M"
+    assert pane.mouse_bytes(keys.Mouse { action: .Move, button: .Nothing, x: 0, y: 0 }, 0, 0, t.modes()) == "\x1b[<35;1;1M"
+    assert pane.mouse_bytes(keys.Mouse { action: .ScrollDown, button: .Nothing, x: 0, y: 0 }, 0, 0, t.modes()) == "\x1b[<65;1;1M"
+}
+
+test "names a terminal by what runs in it" {
+    let row = pane.read_terminal(js.parse("{\"threadId\":\"t\",\"terminalId\":\"term-2\",\"label\":\"term-2\"}"))
+    assert row.label == "Terminal 2" && !row.ended && !row.busy
+    let other = pane.read_terminal(js.parse("{\"threadId\":\"t\",\"terminalId\":\"term-2\",\"label\":\"\\u001b[1mvim\",\"hasRunningSubprocess\":true,\"status\":\"exited\",\"exitCode\":3}"))
+    assert other.label == "vim" && other.ended && other.busy && other.exit_code == 3
+    assert pane.read_terminal(js.parse("{\"terminalId\":\"term-x\",\"label\":\"\"}")).label == "term-x"
+}
+
+test "cleans text from a program" {
+    assert pane.clean("\x1b[1;31mred\x1b[0m\r\nnext\tx") == "red\nnext  x"
+    assert pane.clean("10%\r50%\r100%\nab\rc") == "100%\nc"
+    assert pane.clean("\x1b]0;title\x07a\x1b]8;;http://x\x1b\\b\x1b(Bc\u{9b}1mé\0\x7f") == "abcé"
+    assert pane.clean("a\x1b") == "a"
+    assert pane.clean("a\x1b]0;never ends") == "a"
+}
+
+// With a server
+
+test "is ready with its past, and types what it was opened for once" {
+    let t = pane.Terminal.open("t1", "term-1", 60, 20, " npm run dev\r")
+    let heard = t.take(snapshot("{\"status\":\"running\",\"history\":\"$$ \\u001b[6n\",\"cols\":70,\"rows\":18}"))
+    assert heard.ready && heard.send == " npm run dev\r"
+    // What was asked in the past was answered then.
+    assert heard.reply == "" && !heard.settle
+    assert t.ready && t.columns() == 70 && t.rows() == 18 && t.text(0) == "$$"
+    assert t.take(snapshot("{\"status\":\"running\",\"history\":\"\"}")).send == ""
+    assert t.columns() == 60
+    let gone = t.take(said("exited", [("exitCode", js.n(2))]))
+    assert gone.ended && t.ended && t.exit_code == 2
+    let _ = t.take(snapshot("{\"status\":\"exited\",\"exitCode\":1,\"history\":\"it broke\",\"error\":\"why\"}"))
+    assert t.ended && t.exit_code == 1 && t.problem == "why" && t.text(0) == "it broke"
+}
+
+test "takes the size it is drawn at, a moment after it changed" {
+    let t = pane.Terminal.open("t1", "term-1", 60, 20, "")
+    assert !t.fit(80, 24)
+    assert t.take(snapshot("{\"status\":\"running\",\"history\":\"\"}")).settle
+    assert !t.fit(90, 30)
+    assert t.settle() == vt.GridSize { rows: 30, cols: 90 }
+    assert !t.fit(90, 30)
+    assert !t.fit(1, 30)
+    // The server says which size it took: another screen may show the same terminal, and be smaller.
+    let _ = t.take(said("activity", [("cols", js.n(70)), ("rows", js.n(18))]))
+    assert t.columns() == 70 && t.rows() == 18
+    assert !t.fit(90, 30)
+    assert t.fit(91, 30)
+}
+
+test "looks back through what scrolled away, and holds its place there" {
+    let t = made("", 20, 5)
+    for index in 0..200 { let _ = t.feed("line $index\r\n") }
+    assert t.text(3) == "line 199"
+    t.scroll(10)
+    let before = t.text(0)
+    assert before == "line 186"
+    let _ = t.feed("more\r\nmore\r\n")
+    assert t.text(0) == before && t.back == 12
+    assert drawn(t, 20, 5).cursor.is_none()
+    assert t.key(keys.char("x")) == "x"
+    assert t.back == 0 && t.text(3) == "more"
+}
+
+test "holds its place and what is chosen while the oldest rows go" {
+    let t = made("", 100, 5)
+    for index in 0..20_000 { let _ = t.feed("line $index\r\n") }
+    t.scroll(1000)
+    let before = t.text(0)
+    assert dragged(mut t, (0, 0), (3, 0)) == "line"
+    for index in 0..3_000 { let _ = t.feed("more $index\r\n") }
+    assert t.text(0) == before
+    assert t.selected() == "line"
+    assert t.past() >= 5_000 && t.past() < 12_000
+}
+
+test "a long paste is cut between characters" {
+    let parts = pane.parts("${"a".repeat(59_999)}🚀b")
+    assert parts.len() == 2 && parts[0].len() == 59_999 && parts[1] == "🚀b"
+    assert pane.parts("").is_empty()
+}
+
+// The mouse
+
+test "a drag copies, unless the program wants the mouse" {
+    let t = made("copy this", 20, 4)
+    let place = cells.Rect { x: 5, y: 2, columns: 20, rows: 4 }
+    assert t.mouse(place, point(.Press, 5, 2), 0).took && t.holds()
+    assert t.mouse(place, point(.Drag, 8, 2), 10).took
+    let end = t.mouse(place, point(.Release, 8, 2), 20)
+    assert end.done && end.chosen == "copy" && end.send == "" && !t.holds()
+    assert !t.mouse(place, point(.Move, 8, 2), 30).took
+    let _ = t.feed("\x1b[?1002h\x1b[?1006h")
+    assert t.mouse(place, point(.Press, 5, 2), 1000).send == "\x1b[<0;1;1M"
+    // It hears where the button is let go, also outside of it.
+    let up = t.mouse(place, point(.Release, 0, 0), 1010)
+    assert up.done && up.send == "\x1b[<0;1;1m" && up.chosen == ""
+}
+
+test "two clicks choose a word and three a line, also where they wrap" {
+    let t = made("say (hello) to\r\nnext", 7, 4)
+    let screen = area(7, 4)
+    assert view_of(t) == ["say (he", "llo) to", "next", ""]
+    for index in 0..3 {
+        let at: i64 = index.to_i64()
+        let _ = t.mouse(screen, point(.Press, 6, 0), at * 100)
+        // A hand shakes.
+        if at == 1 { let _ = t.mouse(screen, point(.Drag, 6, 0), at * 100) }
+        let end = t.mouse(screen, point(.Release, 6, 0), at * 100 + 10)
+        assert end.chosen == ["", "hello", "say (hello) to"][index]
+    }
+    let _ = t.mouse(screen, point(.Press, 6, 0), 5000)
+    assert t.mouse(screen, point(.Release, 6, 0), 5010).chosen == ""
+}
+
+test "the wheel looks back, or moves a pager, or is the program's" {
+    let t = made("a\r\n".repeat(20), 10, 4)
+    let screen = area(10, 4)
+    assert t.mouse(screen, wheel(.ScrollUp), 0).send == "" && t.back == 3
+    let _ = t.mouse(screen, wheel(.ScrollDown), 0)
+    assert t.back == 0
+    let _ = t.feed("\x1b[?1049h")
+    assert t.mouse(screen, wheel(.ScrollUp), 0).send == "\x1b[A\x1b[A\x1b[A"
+    let _ = t.feed("\x1b[?1h")
+    assert t.mouse(screen, wheel(.ScrollDown), 0).send == "\x1bOB\x1bOB\x1bOB"
+    let _ = t.feed("\x1b[?1000h\x1b[?1006h")
+    assert t.mouse(screen, wheel(.ScrollUp), 0).send == "\x1b[<64;1;1M"
+}
+
+test "finds web addresses, also where they wrap or start above the view" {
+    let t = made("see (https://a.dev/x_(1)), or\r\nHTTP://b.c/d.\r\nhttps:///no", 40, 4)
+    assert t.links(4) == [
+        pane.Link { x: 5, y: 0, columns: 19, url: "https://a.dev/x_(1)" }
+        pane.Link { x: 0, y: 1, columns: 12, url: "HTTP://b.c/d" }
+    ]
+    let long = made("漢 https://a.dev/long/path end", 10, 2)
+    // Its first rows are above the view.
+    assert view_of(long) == ["/a.dev/lon", "g/path end"]
+    assert long.links(2) == [
+        pane.Link { x: 0, y: 0, columns: 10, url: "https://a.dev/long/path" }
+        pane.Link { x: 0, y: 1, columns: 6, url: "https://a.dev/long/path" }
+    ]
+    let screen = area(10, 2)
+    let _ = long.mouse(screen, point(.Press, 3, 0), 0)
+    assert long.mouse(screen, point(.Release, 3, 0), 10).link == "https://a.dev/long/path"
+}
+
+// Drawing
+
+test "draws in the terminal's colors, and what is chosen in its own" {
+    let t = made("\x1b[1;4;32mok\x1b[0m \x1b[48;5;200mhi\x1b[0m\x1b[38;2;1;2;3;7mz\x1b[0m\r\n\x1b[44m\x1b[K", 10, 4)
+    t.begin(3, 0)
+    t.extend(4, 0)
+    let f = frame.Frame.new(12, 5)
+    f.begin()
+    let chosen = f.styles.plain(9, 0)
+    t.draw(mut f, cells.Rect { x: 1, y: 1, columns: 8, rows: 4 }, chosen, false)
+    assert look(f, 1, 1) == ink.Style { fg: 2, traits: ink.BOLD | ink.UNDERLINE }
+    assert f.cells.styles[12 + 4] == chosen && f.cells.styles[12 + 5] == chosen
+    assert look(f, 6, 1) == ink.Style { fg: ink.rgb(1, 2, 3), traits: ink.INVERSE }
+    assert look(f, 8, 2) == ink.Style { bg: 4 }
+    // Nothing outside its place, and no cursor without the focus.
+    assert f.cells.styles[2 * 12 + 9] == 0
+    assert f.cursor.is_none()
+}
+
+test "fits any window" {
+    let sizes: Vec<(i64, i64)> = [(80, 24), (30, 8), (12, 4), (3, 2), (1, 1), (200, 60)]
+    for (columns, rows) in sizes {
+        let t = made("\x1b[7m漢字漢字漢字漢字\x1b[0m\r\n".repeat(80), 60, 20)
+        let f = drawn(t, columns, rows)
+        assert f.cells.chars.len() == (columns * rows).to_u64()
+    }
+}
