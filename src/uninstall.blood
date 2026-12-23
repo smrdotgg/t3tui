@@ -143,7 +143,7 @@ try {
 /// Whether nothing of anybody else's was in the folder.
 priv fn remove_on_windows(program: str) -> bool needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process } fails { disk.Failed } {
     let dir = disk.dirname(program)
-    let id = "${std.sys.Clock.wall()}-${std.sys.Process.pid()}"
+    let id = "${when.now()}-${std.sys.Process.pid()}"
     let files = shortcut.window_files(program)
     files.push(program.clone())
     for file in files {

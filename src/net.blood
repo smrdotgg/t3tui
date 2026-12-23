@@ -154,15 +154,30 @@ priv fn Desk.pass_on(d: Desk, mut r: rpc.Rpc, bell: terminal.Waker) needs { term
 priv fn session(d: Desk, mut w: socket.Watch, bell: terminal.Waker, mut todo: Vec<Ask>, epoch: i64, server: config.Server) -> Option<Event>
     needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.Dns, std.sys.TlsRoots, std.sys.Process, terminal.TermWakeSys } {
     if w.stopped() { return .None }
-    if server.ssh == "" { return through(d, mut w, bell, mut todo, epoch, server, server.base) }
-    let way = tunnel.open(w, server.ssh, server.base) catch { e => return .Some(.Lost { epoch, reason: e.text.clone() }) }
-    let ended = through(d, mut w, bell, mut todo, epoch, server, way.base)
-    tunnel.close(move way)
+    let ways: Vec<tunnel.Tunnel> = []
+    let base = server.base.clone()
+    let problem = ""
+    if server.ssh != "" {
+        let opened = try tunnel.open(w, server.ssh, server.base)
+        match move opened {
+            .Ok(way) => {
+                base = way.base.clone()
+                ways.push(way)
+            }
+            .Err(e) => problem = e.text
+        }
+    }
+    let ended = if problem == "" {
+        through(d, mut w, bell, mut todo, epoch, server, base, mut ways)
+    } else {
+        .Some(.Lost { epoch, reason: problem })
+    }
+    for each in move ways { tunnel.close(move each) }
     ended
 }
 
-/// The same, for a server that answers at `base`.
-priv fn through(d: Desk, mut w: socket.Watch, bell: terminal.Waker, mut todo: Vec<Ask>, epoch: i64, server: config.Server, base: str) -> Option<Event>
+/// The same, for a server that answers at `base`, by the way there if it needs one.
+priv fn through(d: Desk, mut w: socket.Watch, bell: terminal.Waker, mut todo: Vec<Ask>, epoch: i64, server: config.Server, base: str, mut ways: Vec<tunnel.Tunnel>) -> Option<Event>
     needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.Dns, std.sys.TlsRoots, terminal.TermWakeSys } {
     let about = api.describe(mut w, base) catch { e => return .Some(refused(epoch, e)) }
     if unfit(about, server) is .Some(problem) { return .Some(.Blocked { epoch, problem: problem.clone() }) }
@@ -170,7 +185,7 @@ priv fn through(d: Desk, mut w: socket.Watch, bell: terminal.Waker, mut todo: Ve
     let s = socket.TextSocket.open(mut w, url, socket.after(15_000)) catch { e => return .Some(.Lost { epoch, reason: said(e) }) }
     d.tell(.Opened { epoch, base: base.clone() }, bell)
     let r = rpc.Rpc.new(when.now())
-    let reason = serve(d, mut w, bell, mut todo, mut s, mut r)
+    let reason = serve(d, mut w, bell, mut todo, mut s, mut r, mut ways)
     s.close(mut w)
     r.fail(reason ?? "Closed.")
     d.pass_on(mut r, bell)
@@ -201,7 +216,7 @@ priv fn said(e: socket.Fault) -> str {
 
 /// Sends and hears until the connection ends. Gives the reason, or `.None` when the app asked for
 /// something else: that is then still in `todo`.
-priv fn serve(d: Desk, mut w: socket.Watch, bell: terminal.Waker, mut todo: Vec<Ask>, mut s: socket.TextSocket, mut r: rpc.Rpc) -> Option<str>
+priv fn serve(d: Desk, mut w: socket.Watch, bell: terminal.Waker, mut todo: Vec<Ask>, mut s: socket.TextSocket, mut r: rpc.Rpc, mut ways: Vec<tunnel.Tunnel>) -> Option<str>
     needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, terminal.TermWakeSys } {
     let look = socket.after(LOOK)
     let heard: Vec<str> = []
@@ -227,6 +242,7 @@ priv fn serve(d: Desk, mut w: socket.Watch, bell: terminal.Waker, mut todo: Vec<
             // By the machine's own time, which goes on while it sleeps: a connection that did not
             // outlive that is then found lost at once.
             r.check(when.now())
+            for i in 0..ways.len() { let _ = ways[i].alive() }
             look = socket.after(LOOK)
         }
         for text in move std.mem.replace(mut r.out, []) { s.send(text) }

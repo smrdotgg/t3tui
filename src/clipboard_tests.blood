@@ -160,6 +160,8 @@ priv fn fake(folder: str, name: str, script: str) needs { std.sys.Fs } fails { d
 }
 
 test "the clipboard of a Linux desktop is read through its own tool" {
+    // Another system has its own ways for this.
+    if disk.os() != .Linux { return }
     provide { std.sys.SystemFs, std.sys.SystemProcess, std.sys.Env.Test } {
         let t = std.r#test.TempDir.new_in("/tmp", "t3tui-clip-")?
         defer std.r#test.TempDir.close_quiet(move t)

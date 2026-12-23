@@ -90,12 +90,12 @@ pub fn open(w: socket.Watch, target: str, base: str) -> Tunnel
             fail api.problem("ssh $target stopped: ${if said == "" { "no reason given" } else { said }}")
         }
         if w.stopped() {
-            child.abort()
+            stop(move child)
             fail api.problem("Closed.")
         }
         if answers(port) { return Tunnel { base: "http://127.0.0.1:$port", child } }
     }
-    child.abort()
+    stop(move child)
     fail api.problem("ssh $target did not connect in time.")
 }
 
@@ -106,13 +106,25 @@ priv fn tail(out: std.sys.Output) -> str {
     said[from..].trim().clone()
 }
 
-/// Whether ssh still runs.
+/// Whether ssh still runs. This also reads what it said meanwhile, so it is to be asked now and then:
+/// an ssh whose words nobody takes stops in the end.
 pub fn Tunnel.alive(mut t: Tunnel) -> bool {
-    let ended = t.child.wait_within(0) catch { std.sys.IoError { .. } => .Some(std.sys.Exit.Unknown) }
+    let ended = t.child.wait_within(1_000_000) catch { std.sys.IoError { .. } => .Some(std.sys.Exit.Unknown) }
     ended is .None
 }
 
 pub fn close(move t: Tunnel) needs { std.sys.Process } {
     let Tunnel { child, .. } = move t
+    stop(move child)
+}
+
+const TERM: i32 = 15
+
+/// Ends ssh. It is asked first, since it may have helpers of its own to end, as a jump host has.
+priv fn stop(move child: std.sys.IoChild) needs { std.sys.Process } {
+    if disk.os() != .Windows && child.pid() != 0 {
+        std.sys.Process.kill(child.pid().to_u64(), TERM) catch { std.os.Errno { .. } => {} }
+        let _ = child.wait_within(1_000_000_000) catch { std.sys.IoError { .. } => .None }
+    }
     child.abort()
 }

@@ -56,6 +56,9 @@ priv fn minutes_of(time: str) -> i64 {
     if count == 1 { total * 60 } else { total }
 }
 
+/// The longest that a thread is put off for, a hundred years.
+const MOST_MINUTES: i64 = 52_560_000
+
 /// The times a person can pick from, which T3 Code's settings can change, the soonest first.
 pub fn snoozes(settings: std.json.Value, now: i64, here: zone.Local) -> Vec<Snooze> {
     let own = js.list(settings, "snoozePresets")
@@ -63,7 +66,7 @@ pub fn snoozes(settings: std.json.Value, now: i64, here: zone.Local) -> Vec<Snoo
     let today: i64 = std.i64.div_floor(here.clock(now), when.DAY)
     for preset in if own.len() > 0 { own } else { usual() } {
         let kind = js.str(preset, "kind")
-        let minutes = js.int(preset, "minutes")
+        let minutes = std.num.min(MOST_MINUTES, js.int(preset, "minutes"))
         let label: str = ""
         let until: i64 = 0
         if kind == "after" && minutes > 0 {

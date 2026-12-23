@@ -17,6 +17,11 @@ case "$target" in
   x86_64-apple-darwin) flags="$flags -flto=full" ;;
 esac
 objects=$(mktemp -d)
+case "$target" in
+  # Blood calls these by names that on an Intel Mac are still those of before 2007, which fill in
+  # less than what it reads.
+  x86_64-apple-darwin) perl -pi -e 's/\@(fstat|fstatat|lstat|stat)(?=\()/\@"$1\$INODE64"/g' "$folder"/*.ll ;;
+esac
 export CC flags folder objects
 sed -n 's/^\([0-9]*-[^ ]*\.ll\) [0-9].*/\1/p' "$manifest" |
   xargs -P "$(getconf _NPROCESSORS_ONLN)" -I {} sh -c '$CC -c $flags "$folder/$1" -o "$objects/$1.o"' _ {}

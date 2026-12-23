@@ -21,7 +21,7 @@ Windows, in PowerShell:
 irm https://github.com/smrdotgg/t3tui/releases/latest/download/install.ps1 | iex; t3tui
 ```
 
-There is nothing else to install. t3tui itself is one file: 8 to 13 MB. The scripts check the download against the release's checksums, install to `~/.local/bin` or `%LOCALAPPDATA%\Programs\t3tui`, and add that folder to your PATH. [install.sh](install.sh) and [install.ps1](install.ps1) list the settings that change this.
+There is nothing else to install. t3tui itself is one file: 5 to 7 MB. The scripts check the download against the release's checksums, install to `~/.local/bin` or `%LOCALAPPDATA%\Programs\t3tui`, and add that folder to your PATH. [install.sh](install.sh) and [install.ps1](install.ps1) list the settings that change this.
 
 **Updates.** While t3tui is open it asks GitHub once an hour for a newer version, and installs it without a word. `Restart to update` then shows in the bottom right corner. Click it, and the new version opens in the same place: the same thread, with everything you had written and attached. Each open t3tui downloads to a folder of its own, checks the download, and only then takes its turn to replace the installed one, if that is still older. So any number of them can be open, and one that crashes or loses its network leaves the installed one as it was. To update by hand, turn this off in `/settings` and run `t3tui update`.
 

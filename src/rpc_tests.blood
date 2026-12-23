@@ -108,3 +108,15 @@ test "all that goes on fails with the connection" {
     r.fail("Again.")
     assert shown(mut r) == "1 no The connection closed. null|2 ended The connection closed."
 }
+
+test "what a message that cannot be read was about fails" {
+    let r = rpc.Rpc.new(0)
+    r.call(1, "a", js.empty())
+    r.stream(2, "b", js.empty())
+    let _ = said(mut r)
+    let deep = "${"[".repeat(300)}${"]".repeat(300)}"
+    r.receive("{\"_tag\":\"Exit\",\"requestId\":\"1\",\"exit\":{\"_tag\":\"Success\",\"value\":$deep}}", 1)
+    r.receive("{\"_tag\":\"Chunk\",\"requestId\":\"3\",\"values\":$deep}", 1)
+    assert shown(mut r) == "1 no The server's answer could not be read. null"
+    assert r.broken == ""
+}

@@ -334,7 +334,14 @@ priv fn Shop.do_ways(s: Shop, bell: terminal.Waker)
         .Ok(w) => {
             let ways: Vec<Way> = []
             loop {
-                let order = s.ways.recv() catch { _ => break }
+                let order = match move s.ways.recv_timeout(LOOK * MS) {
+                    .Ok(next) => next
+                    .Err(.Timeout) => {
+                        for i in 0..ways.len() { let _ = ways[i].tunnel.alive() }
+                        continue
+                    }
+                    .Err(.Closed) => break
+                }
                 if s.is_over() { continue }
                 if move order is .Job { id, job, .. } {
                     if job is .Tunnel { host, port } {

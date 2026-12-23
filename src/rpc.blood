@@ -114,12 +114,30 @@ pub fn Rpc.cancel(mut r: Rpc, id: i64) {
 pub fn Rpc.receive(mut r: Rpc, source: str, now: i64) {
     r.heard = now
     r.pinged = false
-    let value = js.parse(source)
+    let value = std.json.Value.parse(source) catch {
+        std.json.Bad { .. } => {
+            r.give_up(source)
+            return
+        }
+    }
     if value.is_array() {
         for each in move items_of(value) { r.take(each) }
     } else {
         r.take(value)
     }
+}
+
+/// Fails what a message that cannot be read was about, which would wait for it without an end. JSON
+/// that is nested over a hundred deep is such a message.
+priv fn Rpc.give_up(mut r: Rpc, source: str) {
+    let mark = "\"requestId\":\""
+    let at = source.find(mark) ?? return
+    let from = at + mark.len()
+    let end = source.find_from("\"", from) ?? return
+    let id = std.num.parse_i64(source[from..end]) ?? return
+    let .Some(stream) = r.pending.lookup(id) else { return }
+    r.cancel(id)
+    r.news.push(failed(id, stream, "The server's answer could not be read."))
 }
 
 priv fn Rpc.take(mut r: Rpc, move message: std.json.Value) {

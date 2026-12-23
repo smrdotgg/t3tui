@@ -260,8 +260,12 @@ pub fn launch(what: Run) -> bool needs { std.sys.Env, std.sys.Fs, std.sys.Proces
     true
 }
 
-/// How a program is started that outlives this one.
+/// How a program is started that outlives this one. Windows gives one that is detached no console at
+/// all, and what it starts would each open a window for one. This way it has one that is not seen.
 pub fn alone() -> std.sys.SpawnOptions {
+    if os() == .Windows {
+        return std.sys.SpawnOptions { stdin: .Null, stdout: .Null, stderr: .Null, own_group: false, reset_sigpipe: true }
+    }
     std.sys.SpawnOptions { stdin: .Null, stdout: .Null, stderr: .Null, own_group: true, reset_sigpipe: true, detached: true }
 }
 

@@ -10,6 +10,7 @@ const SECOND_NS: u64 = 1_000_000_000
 const TRY_NS: u64 = 2_000_000_000
 /// How much of what came is taken at a time.
 const TAKE: u64 = 262_144
+const HEX: str = "0123456789ABCDEF"
 const LINE: std.sys.Token = std.sys.Token { raw: 1 }
 
 /// Why something on the network did not work out.
@@ -60,7 +61,23 @@ pub fn address(url: str) -> Option<Address> {
     let hash = rest.find("#") ?? rest.len()
     let path = rest[end..std.num.max<u64>(end, hash)].clone()
     if !path.starts_with("/") { path = "/$path" }
-    .Some(Address { secure, host, port: port.to_u16(), shown, path })
+    .Some(Address { secure, host, port: port.to_u16(), shown, path: sendable(path) })
+}
+
+/// A path as a request can have it: what would end it, or is not ASCII, as `%20` and such.
+priv fn sendable(path: str) -> str {
+    let out: Vec<u8> = []
+    for i in 0..path.len() {
+        let b = path.byte(i)
+        if b > ' ' && b < 127 {
+            out.push(b)
+            continue
+        }
+        out.push('%')
+        out.push(HEX.byte((b >> 4).to_u64()))
+        out.push(HEX.byte((b & 15).to_u64()))
+    }
+    std.text.from_utf8_lossy(out)
 }
 
 // Waiting.

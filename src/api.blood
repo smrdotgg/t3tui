@@ -129,6 +129,9 @@ pub fn encoded(text: str) -> str {
     out
 }
 
+/// No token is taken to last longer than this many seconds, ten years.
+const LONGEST: i64 = 315_360_000
+
 /// Trades a one-time pairing code for an access token, and names the server it came from.
 pub fn pair(mut w: socket.Watch, base: str, code: str, ssh: str) -> config.Server
     needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.Dns, std.sys.TlsRoots, std.sys.Env } fails { Problem } {
@@ -151,7 +154,7 @@ pub fn pair(mut w: socket.Watch, base: str, code: str, ssh: str) -> config.Serve
         name: about.label.clone()
         base: base.clone()
         token
-        expires_at: when.now() + js.int(value, "expires_in") * 1000
+        expires_at: when.now() + std.num.max(0, std.num.min(LONGEST, js.int(value, "expires_in"))) * 1000
         ssh: ssh.clone()
     }
 }

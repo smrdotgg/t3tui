@@ -445,9 +445,12 @@ pub fn Terminal.feed(mut t: Terminal, data: str) -> str {
     out
 }
 
+/// A size the server gives, which is never one that no screen has.
+priv fn cells(v: std.json.Value, key: str) -> i64 { std.num.min(2_000, js.int(v, key)) }
+
 priv fn Terminal.restart(mut t: Terminal, snapshot: std.json.Value) -> Heard {
     let size = t.wanted
-    let (columns, rows): (i64, i64) = (js.int(snapshot, "cols"), js.int(snapshot, "rows"))
+    let (columns, rows): (i64, i64) = (cells(snapshot, "cols"), cells(snapshot, "rows"))
     t.reset()
     t.resize(if columns > 0 { columns } else { size.cols.to_i64() }, if rows > 0 { rows } else { size.rows.to_i64() })
     // What a program asked in the past was answered then.
@@ -468,7 +471,7 @@ pub fn Terminal.take(mut t: Terminal, item: std.json.Value) -> Heard {
         "snapshot" | "restarted" => t.restart(js.get(item, "snapshot"))
         "output" => Heard { reply: t.feed(js.str(item, "data")) }
         "activity" => {
-            let (columns, rows): (i64, i64) = (js.int(item, "cols"), js.int(item, "rows"))
+            let (columns, rows): (i64, i64) = (cells(item, "cols"), cells(item, "rows"))
             if columns > 0 && rows > 0 { t.resize(columns, rows) }
             Heard {}
         }
