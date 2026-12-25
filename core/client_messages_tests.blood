@@ -128,3 +128,33 @@ test "there is no fork while the server is away" {
     c.pick_fork()
     assert c.toast.text == "There is no message to fork from yet."
 }
+
+test "a queued message is written again with its files, or stays queued" {
+    let files = "[{\"type\":\"image\",\"id\":\"att-1\",\"name\":\"cat.png\",\"mimeType\":\"image/png\"},{\"type\":\"file\",\"id\":\"att-2\",\"name\":\"a.txt\",\"mimeType\":\"text/plain\"}]"
+    let runs = "[{\"id\":\"r1\",\"status\":\"running\"},{\"id\":\"r2\",\"status\":\"queued\"}]"
+    let queued = "[${row("user_message", "u2", "r2", ",\"inputIntent\":\"queued_turn\",\"text\":\"Look\",\"attachments\":$files")}]"
+    for works in [false, true] {
+        let c = start()
+        talk(mut c, queued, runs)
+        c.edit_queued("r2", "Look")
+        let first = asked(mut c)
+        // It is not taken back before they are here.
+        assert first.len() == 2 && first[0].text.contains("att-1") && first[1].text.contains("att-2")
+        c.replied(first[0].id, act.Reply { json: js.parse("{\"relativeUrl\":\"/a/1\"}") })
+        c.replied(asked(mut c)[0].id, act.Reply { bytes: [1, 2] })
+        assert asked(mut c).len() == 0
+        if !works {
+            c.replied(first[1].id, act.failure("Gone."))
+            assert asked(mut c).len() == 0 && c.toast.bad && c.attached.is_empty()
+            continue
+        }
+        c.replied(first[1].id, act.Reply { json: js.parse("{\"relativeUrl\":\"/a/2\"}") })
+        c.replied(asked(mut c)[0].id, act.Reply { bytes: [3] })
+        let cancel = asked(mut c)
+        assert cancel.len() == 1 && cancel[0].text.contains("queued-run.cancel")
+        c.replied(cancel[0].id, act.Reply {})
+        assert c.text() == "Look" && c.file_count() == 2
+        let there: view clip.Attached = c.attached[0].files[0]
+        assert there.name == "cat.png" && there.image && there.bytes == [1, 2] && there.id > 0
+    }
+}

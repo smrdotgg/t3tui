@@ -110,7 +110,7 @@ priv fn new_app(s: Start, program: str) -> app.App needs { std.sys.Env, std.sys.
     a.client.updating = a.installed
     a.client.keep_zone(now)
     let _ = a.client.every(when.SECOND, act.own("limits", ""))
-    if s.mouse { a.client.work(.Own("tmux"), act.back("tmux")) }
+    if s.mouse { a.client.work(.Own { name: "tmux" }, act.back("tmux", "")) }
     a.client.begin(s.server, s.left)
     a.heed()
     a.settle_ready()
@@ -423,7 +423,7 @@ priv fn play(start: Start, program: str, move h: host.Host, move desk: net.Desk)
         std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, std.sys.Process,
         std.os.Libc, std.os.ExitCleanup, std.tasks.Tasks, terminal.HostSys, terminal.TermWakeSys, terminal.TermWakeCtlSys, console.ConsoleSys, zone.ZoneSys, http.Client
     } {
-    let shop = worker.open("t3tui", if disk.is_installed(program) { program } else { "" }, start.config)
+    let shop = worker.open("t3tui", if disk.is_installed(program) { program } else { "" }, start.config, 1)
     let bell = h.waker()
     let f = frame.Frame.new(h.columns, h.rows)
     f.truecolor = h.depth is .Truecolor

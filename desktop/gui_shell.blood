@@ -1,0 +1,451 @@
+/// The drawer with a terminal of the server: where its parts are, the keys and the pointer in it, and
+/// what its buttons do. What it shows is the client's own terminal: see `pane`.
+namespace gui
+
+/// The size of its text, and how high a line of that is: as high as the font draws lines from one row to
+/// the next.
+pub const SHELL: f32 = 13.0
+pub const SHELL_HIGH: f32 = 17.0
+/// The list of the thread's terminals at its right, where there is more than one.
+const SHELL_LIST: f32 = 152.0
+pub const SHELL_HEAD: f32 = 32.0
+pub const SHELL_ROW: f32 = 26.0
+/// The strip at its foot that says what became of the shell.
+const SHELL_NOTE: f32 = 44.0
+/// How often it moves on while a selection is pulled over its edge, in ns.
+const PULL: u64 = 40_000_000
+
+/// No cell at all.
+const NO_CELL: pane.Spot = pane.Spot { x: -1, y: -1 }
+
+pub struct Shell {
+    /// Where its cells are, how wide each is, and how many there is room for.
+    pub at: ui.Rect = NOWHERE
+    pub wide: f32 = 8.0
+    pub columns: i64 = 0
+    pub rows: i64 = 0
+    /// How many rows at the top are left out, while it has more than there is room for.
+    pub skip: i64 = 0
+    /// The thread's terminals, and where their list is, or else the buttons.
+    pub tabs: Vec<pane.TerminalRow> = []
+    pub list: ui.Rect = NOWHERE
+    pub tray: ui.Rect = NOWHERE
+    /// The strip that says what became of the shell.
+    pub note: ui.Rect = NOWHERE
+    /// The thumb of its bar.
+    pub thumb: ui.Rect = NOWHERE
+    /// The buttons over what is selected, and how wide the first is.
+    pub tools: ui.Rect = NOWHERE
+    pub copies: f32 = 0.0
+    /// The web address under the pointer, and where it is.
+    pub link: str = ""
+    pub links: Vec<pane.Link> = []
+    /// The cell the pointer was in last.
+    cell: pane.Spot = NO_CELL
+    /// What the wheel turned that is not a whole row yet.
+    turned: f32 = 0.0
+    /// How far down its thumb is held.
+    held: f32 = 0.0
+    /// When it moved on last because a selection was pulled over its edge.
+    pulled: u64 = 0
+    /// The threads whose drawer is open, and whether one opens again without taking the keys.
+    open_in: Vec<str> = []
+    quiet: bool = false
+}
+
+/// How high the drawer is in this window when it is open.
+fn App.drawer_high(a: App) -> f32 { std.f32.min(a.prefs.drawer_tall.to_f32(), std.f32.max(120.0, a.tall - a.strip - 240.0)) }
+
+fn App.lay_shell(mut a: App) needs { rule.Meter } {
+    a.shell.at = NOWHERE
+    a.shell.list = NOWHERE
+    a.shell.tray = NOWHERE
+    a.shell.note = NOWHERE
+    a.shell.thumb = NOWHERE
+    a.shell.tools = NOWHERE
+    a.shell.tabs = a.shell_tabs()
+    a.shell.wide = a.ruler.width("0000000000", SHELL, faces.CODE) / 10.0
+    if a.shell.wide < 1.0 { a.shell.wide = SHELL * 0.6 }
+    let on = a.plan.drawer.h > 0.0
+    // Its size is told also while it is closed, so that a shell starts in the right one.
+    let d = if on { a.plan.drawer } else { ui.Rect.new(a.plan.main.x, a.tall - a.drawer_high(), a.plan.main.w, a.drawer_high()) }
+    let list = if a.shell.tabs.len() > 1 && d.w >= 440.0 { SHELL_LIST } else { 0.0 }
+    let ended = on && (a.client.terminal.ended || a.client.terminal.problem != "")
+    let foot = if ended { SHELL_NOTE } else { 6.0 }
+    let at = ui.Rect.new(d.x + 14.0, d.y + 9.0, std.f32.max(0.0, d.w - list - 14.0 - 14.0), std.f32.max(0.0, d.h - 9.0 - foot))
+    a.shell.columns = std.num.max(2, std.f32.floor(at.w / a.shell.wide).to_i64())
+    a.shell.rows = std.num.max(1, std.f32.floor(at.h / SHELL_HIGH).to_i64())
+    // An ended shell keeps its size: there is nobody to tell.
+    let high: i64 = std.num.max(1, std.f32.floor((d.h - 15.0) / SHELL_HIGH).to_i64())
+    a.client.fit_terminal(a.shell.columns, high)
+    if !on { return }
+    a.shell.at = at
+    let (text, back): (u32, u32) = skin.plain_colors(a.skin.dark)
+    a.client.terminal.set_colors(vt_color(text), vt_color(back), a.skin.dark)
+    if list > 0.0 { a.shell.list = ui.Rect.new(d.x + d.w - list, d.y + 1.0, list, d.h - 1.0) } else { a.shell.tray = ui.Rect.new(d.x + d.w - 12.0 - 86.0, d.y + 8.0, 86.0, 28.0) }
+    if ended { a.shell.note = ui.Rect.new(d.x, d.y + d.h - SHELL_NOTE, d.w - list, SHELL_NOTE) }
+    a.shell.skip = a.shell_skip()
+    let past = a.client.terminal.past().to_f32()
+    if past > 0.0 {
+        let rows = a.shell.rows.to_f32()
+        let tall = std.f32.max(24.0, at.h * rows / (past + rows))
+        let top = (at.h - tall) * (past - a.client.terminal.back.to_f32()) / past
+        a.shell.thumb = ui.Rect.new(at.x + at.w + 3.0, at.y + top, 6.0, tall)
+    }
+    a.lay_shell_tools()
+}
+
+priv fn vt_color(c: u32) -> vt.Rgb { vt.Rgb { r: (c >> 16 & 255).to_u8(), g: (c >> 8 & 255).to_u8(), b: (c & 255).to_u8() } }
+
+/// The thread's terminals, also one that the server does not list yet.
+fn App.shell_tabs(a: App) -> Vec<pane.TerminalRow> {
+    let out = around.own_terminals(a.client)
+    if !a.client.terminal.on { return out }
+    let known = false
+    for each in out {
+        if each.id == a.client.terminal.id { known = true }
+    }
+    if !known { out.push(pane.TerminalRow { thread_id: a.client.terminal.thread_id.clone(), id: a.client.terminal.id.clone(), label: "" }) }
+    out
+}
+
+/// What a terminal is called.
+pub fn tab_name(row: pane.TerminalRow) -> str {
+    let label = format.one_line(row.label)
+    if label != "" { return label }
+    if row.id.starts_with("term-") { "Terminal ${row.id[5..]}" } else { "Terminal" }
+}
+
+/// How many rows at the top are left out. The rows that something is written in, and the cursor's, are
+/// what has to be seen, which are fewer than there are in a new shell.
+fn App.shell_skip(a: App) -> i64 {
+    let t: view pane.Terminal = a.client.terminal
+    let more = t.rows() - a.shell.rows
+    if more <= 0 { return 0 }
+    let used: i64 = if t.cursor() is .Some(at) { at.y + 1 } else { 0 }
+    let top = t.top()
+    let row = t.rows() - 1
+    while row >= used {
+        if t.line(top + row) is .Some(line) && line.size > 0 { used = row + 1 }
+        row -= 1
+    }
+    std.num.clamp(used - a.shell.rows, 0, more)
+}
+
+fn App.lay_shell_tools(mut a: App) needs { rule.Meter } {
+    if a.grab is .Terminal { return }
+    let top = a.client.terminal.top() + a.shell.skip
+    for row in 0..a.shell.rows {
+        let (from, to): (i64, i64) = a.client.terminal.chosen_in(top + row, a.shell.columns)
+        if to <= from { continue }
+        a.shell.copies = 37.0 + std.f32.ceil(a.ruler.width("Copy", 12.0, faces.MEDIUM))
+        let w = a.shell.copies + 8.0 + (if a.client.read_only() { 0.0 } else { 39.0 + std.f32.ceil(a.ruler.width("Quote", 12.0, faces.MEDIUM)) })
+        let at = a.shell.at
+        let y = std.f32.max(a.plan.drawer.y + 4.0, at.y + row.to_f32() * SHELL_HIGH - 36.0)
+        a.shell.tools = ui.Rect.new(lay.within(std.f32.floor(at.x + from.to_f32() * a.shell.wide), at.x, std.f32.max(at.x, at.x + at.w - w)), std.f32.floor(y), w, 32.0)
+        return
+    }
+}
+
+/// Opens the drawer again that a thread had open. The message keeps the keys.
+fn App.open_shell_again(mut a: App) {
+    let open = false
+    for each in a.shell.open_in {
+        if each == a.client.thread { open = true }
+    }
+    if !open || a.client.terminal.on { return }
+    let live = false
+    for each in around.own_terminals(a.client) {
+        if !each.ended { live = true }
+    }
+    if !live { return }
+    a.shell.quiet = true
+    a.client.toggle_terminal()
+}
+
+/// Notes that this thread's drawer is open, or that it is not.
+fn App.keep_shell(mut a: App, open: bool) {
+    let thread = a.client.thread.clone()
+    a.shell.open_in.retain(|each| each != thread)
+    if open && thread != "" { a.shell.open_in.push(thread) }
+}
+
+fn App.toggle_shell(mut a: App) {
+    let had = a.client.terminal.on
+    a.client.toggle_terminal()
+    a.keep_shell(!had)
+    if had { a.place = .Message }
+}
+
+/// Starts the shell anew that ended.
+fn App.restart_shell(mut a: App) {
+    let id = a.client.terminal.id.clone()
+    a.client.hide_terminal()
+    a.client.open_terminal(id, "", true)
+}
+
+// The keys.
+
+/// How the keys are written that do something with the terminal while it has them.
+pub fn shell_key_of(letter: str) -> str { if disk.os() == .Mac { "⌘${letter.upper()}" } else { "Ctrl+Shift+${letter.upper()}" } }
+
+/// What a key is for a program in a terminal.
+priv fn named_key(key: ui.KeyIn) -> keys.Name {
+    match key {
+        .Enter => .Enter
+        .Tab => .Tab
+        .Backspace => .Backspace
+        .Escape => .Escape
+        .Delete => .Delete
+        .Up => .Up
+        .Down => .Down
+        .Left => .Left
+        .Right => .Right
+        .Home => .Home
+        .End => .End
+        .PageUp => .PageUp
+        .PageDown => .PageDown
+        .F { n } => .F(n.to_i64())
+        _ => .Char
+    }
+}
+
+/// Types something in it, as if it came from the keys.
+fn App.type_shell(mut a: App, key: keys.Key) {
+    if a.client.terminal.ended { return }
+    let data = a.client.terminal.key(key)
+    if data != "" { a.client.send_terminal(data, false) }
+}
+
+/// A key while the terminal has them: all but a few are for its program. False for a letter, which comes
+/// again as text.
+fn App.shell_key(mut a: App, key: ui.KeyIn, mods: ui.Mods) -> bool {
+    let mac = disk.os() == .Mac
+    // The window's own keys here: with command on a Mac, and with shift and control elsewhere, as control
+    // alone is the program's.
+    if mods.cmd && (mac || mods.shift) && key is .Char { ch } {
+        match ch {
+            'c' => {
+                a.copy_shell()
+                return true
+            }
+            'v' => {
+                a.out.push(.Paste)
+                return true
+            }
+            'n' => {
+                a.client.new_terminal("")
+                return true
+            }
+            'w' => {
+                a.client.close_terminal(a.client.terminal.id.clone())
+                return true
+            }
+            _ => {}
+        }
+    }
+    let page = std.num.max(1, a.shell.rows - 2)
+    if mods.cmd && (key is .PageUp | .PageDown) {
+        a.client.step_terminal(if key is .PageUp { -1 } else { 1 })
+        return true
+    }
+    if mods.shift && !mods.cmd && !a.client.terminal.full_screen() {
+        let by: i64 = match key {
+            .PageUp => page
+            .PageDown => 0 - page
+            .Home => a.client.terminal.past()
+            .End => 0 - a.client.terminal.past()
+            _ => 0
+        }
+        if by != 0 {
+            a.client.terminal.scroll(by)
+            return true
+        }
+    }
+    if a.client.terminal.ended {
+        if key is .Enter { a.restart_shell() }
+        if key is .Escape { a.client.end_terminal(a.client.terminal.id.clone(), a.client.terminal.thread_id.clone()) }
+        return true
+    }
+    let ctrl = if mac { mods.ctrl } else { mods.cmd }
+    let text: str = ""
+    match key {
+        .Char { ch } => {
+            if !ctrl && !mods.opt { return false }
+            // On a Mac what is not for a program by control is for the system.
+            if mac && !ctrl { return false }
+            text.push_char(std.text.Char(ch))
+        }
+        .Space => text.push(" ")
+        .Hotkey { .. } => return false
+        _ => {}
+    }
+    a.type_shell(keys.Key { name: named_key(key), text, ctrl, alt: mods.opt, shift: mods.shift })
+    true
+}
+
+/// A letter that was typed with alt, which programs know as escape and the letter.
+pub fn App.alted(mut a: App, letter: str) {
+    a.type_shell(keys.Key { name: .Char, text: letter.clone(), alt: true })
+    a.redraw()
+}
+
+fn App.copy_shell(mut a: App) {
+    let text = a.client.terminal.selected()
+    if text != "" { a.out.push(.Copy(text)) }
+}
+
+/// Lines without the empty ones before and after them.
+priv fn filled(text: str) -> str {
+    let lines: Vec<str> = []
+    let end: u64 = 0
+    for line in text.split("\n") {
+        let blank = format.trimmed(line) == ""
+        if blank && lines.len() == 0 { continue }
+        lines.push(line.clone())
+        if !blank { end = lines.len() }
+    }
+    lines.truncate(end)
+    std.text.join(lines, "\n")
+}
+
+/// Puts what is selected in the message, as a block of its own.
+fn App.quote_shell(mut a: App) {
+    let text = filled(a.client.terminal.selected())
+    if text == "" { return }
+    // It is chosen no more.
+    a.client.terminal.begin(0, 0)
+    let before = if a.message.text == "" || a.message.text.ends_with("\n") { "" } else { "\n\n" }
+    a.message.end()
+    a.message.write("$before```\n$text\n```\n", a.now)
+    a.typed(.Message)
+    a.place = .Message
+}
+
+// The pointer.
+
+/// Whether a place is over the cells, or beside them where a press is still for them.
+fn App.on_shell(a: App, x: f32, y: f32) -> bool {
+    a.shell.at.w > 0.0 && within(a.plan.drawer, x, y) && !within(a.shell.list, x, y) && !within(a.shell.tray, x, y) && !within(a.shell.note, x, y) && !within(a.shell.tools, x, y) && !a.under()
+}
+
+/// Whether the pointer is on text of a terminal that can be selected.
+fn App.on_cells(a: App) -> bool { !a.client.terminal.wants_mouse() && ((a.grab is .Terminal) || ((a.grab is .Nothing) && a.on_shell(a.x, a.y) && within(a.shell.at, a.x, a.y))) }
+
+/// The cell at a place, as the emulator counts them.
+fn App.cell_at(a: App, x: f32, y: f32) -> pane.Spot {
+    let column = std.f32.floor((x - a.shell.at.x) / a.shell.wide).to_i64()
+    let row = std.f32.floor((y - a.shell.at.y) / SHELL_HIGH).to_i64()
+    pane.Spot { x: std.num.clamp(column, 0, std.num.max(0, a.shell.columns - 1)), y: std.num.clamp(row, 0, std.num.max(0, a.shell.rows - 1)) + a.shell.skip }
+}
+
+/// Gives the emulator what the pointer does, and does what comes of it.
+fn App.point_terminal(mut a: App, action: keys.Action, x: f32, y: f32) {
+    let cell = a.cell_at(x, y)
+    let button: keys.Button = if action is .Move { .Nothing } else { .Left }
+    let columns = a.client.terminal.columns()
+    let rows = a.client.terminal.rows()
+    let done = a.client.terminal.mouse(columns, rows, keys.Mouse { action, button, x: cell.x, y: cell.y }, a.client.now)
+    if done.send != "" { a.client.send_terminal(done.send, false) }
+    if done.done && done.link != "" { around.visit(mut a.client, done.link) }
+}
+
+/// Takes a press over the drawer. False where it is for one of its buttons.
+fn App.press_shell(mut a: App, x: f32, y: f32) -> bool {
+    if a.plan.drawer.h <= 0.0 || !within(a.plan.drawer, x, y) {
+        // A press elsewhere gives the keys back to the message.
+        if a.place is .Terminal { a.place = .Message }
+        return false
+    }
+    a.place = .Terminal
+    a.redraw()
+    if !a.on_shell(x, y) { return false }
+    let thumb = a.shell.thumb
+    if thumb.h > 0.0 && x >= thumb.x - 4.0 {
+        a.shell.held = if y >= thumb.y && y < thumb.y + thumb.h { y - thumb.y } else { thumb.h / 2.0 }
+        a.grab = .ShellBar
+        a.pull_shell(y)
+        return true
+    }
+    a.point_terminal(.Press, x, y)
+    a.shell.cell = a.cell_at(x, y)
+    a.grab = .Terminal
+    true
+}
+
+/// Moves it so that its thumb is where the pointer holds it.
+fn App.pull_shell(mut a: App, y: f32) {
+    let (at, thumb): (ui.Rect, ui.Rect) = (a.shell.at, a.shell.thumb)
+    let room = at.h - thumb.h
+    if room <= 0.0 { return }
+    let part = lay.within((y - a.shell.held - at.y) / room, 0.0, 1.0)
+    let past = a.client.terminal.past()
+    let back = past - std.f32.round(part * past.to_f32()).to_i64()
+    a.client.terminal.scroll(back - a.client.terminal.back)
+}
+
+/// The pointer holds the end of a selection, or a program follows it.
+fn App.drag_shell(mut a: App, x: f32, y: f32) {
+    let cell = a.cell_at(x, y)
+    if cell == a.shell.cell { return }
+    a.shell.cell = cell
+    a.point_terminal(.Drag, x, y)
+}
+
+/// Moves on while a selection is pulled over the edge.
+fn App.creep_shell(mut a: App) {
+    if a.shell_creeps() == 0 || a.now < a.shell.pulled + PULL { return }
+    a.shell.pulled = a.now
+    let (x, y): (f32, f32) = (a.x, a.y)
+    a.client.terminal.scroll(if y < a.shell.at.y { 1 } else { -1 })
+    a.point_terminal(.Drag, x, y)
+    a.redraw()
+}
+
+/// When it moves on next because a selection is pulled over its edge, or 0.
+fn App.shell_creeps(a: App) -> u64 {
+    if !(a.grab is .Terminal) || a.client.terminal.wants_mouse() { return 0 }
+    let above = a.y < a.shell.at.y && a.client.terminal.back < a.client.terminal.past()
+    let below = a.y > a.shell.at.y + a.shell.at.h && a.client.terminal.back > 0
+    if above || below { std.num.max(1, a.shell.pulled + PULL) } else { 0 }
+}
+
+/// Looks what the pointer is on: a web address, or the program if it follows the pointer.
+fn App.point_shell(mut a: App) {
+    let (x, y): (f32, f32) = (a.x, a.y)
+    let over = a.on_shell(x, y) && (a.grab is .Nothing) && within(a.shell.at, x, y)
+    let had = a.shell.link.clone()
+    a.shell.link = ""
+    if over {
+        let cell = a.cell_at(x, y)
+        if cell != a.shell.cell {
+            a.shell.cell = cell
+            if a.client.terminal.wants_mouse() { a.point_terminal(.Move, x, y) }
+        }
+        if !a.client.terminal.wants_mouse() { a.shell.link = a.client.terminal.link_at(cell.x, cell.y) }
+        if a.shell.link != "" { a.shell.links = a.client.terminal.links(a.client.terminal.rows()) }
+    } else if a.grab is .Nothing {
+        a.shell.cell = NO_CELL
+    }
+    if had != a.shell.link { a.redraw() }
+}
+
+/// The wheel over the drawer: for the program if it wants that, and else to look back.
+fn App.wheel_shell(mut a: App, by: f32, precise: bool) -> bool {
+    if a.shell.at.w <= 0.0 { return false }
+    a.shell.turned += if precise { by / SHELL_HIGH } else { by * 3.0 }
+    let whole = a.shell.turned.to_i64()
+    if whole == 0 { return false }
+    if a.client.terminal.wants_mouse() || a.client.terminal.full_screen() {
+        // Programs count in notches, of three rows each.
+        let notches = whole / 3
+        if notches == 0 { return false }
+        a.shell.turned -= (notches * 3).to_f32()
+        let (x, y): (f32, f32) = (a.x, a.y)
+        for _ in 0..std.num.min(20, notches.abs()) { a.point_terminal(if notches < 0 { .ScrollUp } else { .ScrollDown }, x, y) }
+        return true
+    }
+    a.shell.turned -= whole.to_f32()
+    a.client.terminal.scroll(0 - whole)
+    true
+}

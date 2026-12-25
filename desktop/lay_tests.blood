@@ -1,0 +1,181 @@
+namespace lay
+
+priv fn bit(text: str) -> Bit { Bit { text: text.clone(), size: 10.0, face: 16, ink: ui.Color.clear() } }
+
+/// A page's lines, as they are read.
+priv fn read(page: Page) -> Vec<str> {
+    let out: Vec<str> = []
+    let y: f32 = -1.0
+    for run in page.runs {
+        if run.y == y {
+            let last = out.len() - 1
+            out[last] = "${out[last]}${if run.before is .Space { " " } else { "" }}${run.text}"
+        } else {
+            out.push(run.text.clone())
+        }
+        y = run.y
+    }
+    out
+}
+
+test "breaks lines at spaces, and puts what is of one style together" {
+    provide { rule.Meter.Even } {
+        let page = Page {}
+        let r = rule.Ruler.new()
+        // Every letter is 5 wide, so there are ten in a line.
+        let high = flow(mut page, mut r, [bit("the quick brown fox")], 0.0, 0.0, 50.0, 20.0, .Nothing)
+        assert read(page) == ["the quick", "brown fox"]
+        assert page.runs.len() == 2
+        assert high == 40.0
+        assert page.runs[1].y == 20.0 && page.runs[1].x == 0.0 && page.runs[1].w == 45.0
+    }
+}
+
+test "does not break between styles without a space" {
+    provide { rule.Meter.Even } {
+        let page = Page {}
+        let r = rule.Ruler.new()
+        let _ = flow(mut page, mut r, [bit("one two"), bit("three")], 0.0, 0.0, 50.0, 20.0, .Nothing)
+        assert read(page) == ["one", "twothree"]
+    }
+}
+
+test "breaks a word that is longer than a line" {
+    provide { rule.Meter.Even } {
+        let page = Page {}
+        let r = rule.Ruler.new()
+        let _ = flow(mut page, mut r, [bit("a abcdefghijklmnopqrstuvwxyz b")], 0.0, 0.0, 50.0, 20.0, .Nothing)
+        assert read(page) == ["a", "abcdefghij", "klmnopqrst", "uvwxyz b"]
+    }
+}
+
+test "rows of plain text keep every byte" {
+    provide { rule.Meter.Even } {
+        let r = rule.Ruler.new()
+        let text = "the quick brown fox\n\njumps"
+        let all = rows(text, mut r, 10.0, 16, 50.0)
+        let said: Vec<str> = []
+        for row in all { said.push(text[row.from..row.to].clone()) }
+        assert said == ["the quick ", "brown fox", "", "jumps"]
+        assert row_of(all, 10) == 1
+        assert row_of(all, 9) == 0
+        assert rows("", mut r, 10.0, 16, 50.0).len() == 1
+    }
+}
+
+test "a row breaks in a long word" {
+    provide { rule.Meter.Even } {
+        let r = rule.Ruler.new()
+        let text = "ab abcdefghijklmnopqrstuvwxyz"
+        let said: Vec<str> = []
+        for row in rows(text, mut r, 10.0, 16, 50.0) { said.push(text[row.from..row.to].clone()) }
+        assert said == ["ab ", "abcdefghij", "klmnopqrst", "uvwxyz"]
+    }
+}
+
+test "cuts what does not fit" {
+    provide { rule.Meter.Even } {
+        let r = rule.Ruler.new()
+        assert cut("hello", mut r, 10.0, 16, 50.0) == "hello"
+        assert cut("hello there you", mut r, 10.0, 16, 50.0) == "hello the…"
+    }
+}
+
+/// Counts how many bytes are measured.
+struct Measured { bytes: u64 = 0 }
+
+/// Every letter is 5 wide, and every one that is measured is counted.
+layer Meter.Counting(count: std.sync.Shared<std.sync.Mutex<Measured>>): rule.Meter {
+    fn width(text: str, _size: f32, _face: u8) -> f32 {
+        std.sync.Shared.with_mutex<Measured, ()>(count, |mut c: Measured| { c.bytes += text.len() })
+        text.len().to_f32() * 5.0
+    }
+}
+
+test "a word as long as a file is no slower than its length" {
+    let count = std.sync.Shared.new_mutex<Measured>(Measured {})
+    provide { Meter.Counting(count) } {
+        let word = std.text.repeat("abcdefghij", 10_000)
+        let r = rule.Ruler.new()
+        let all = rows(word, mut r, 10.0, 16, 500.0)
+        assert all.len() == 1000
+        for i in 0..all.len() { assert all[i].from == i * 100 && all[i].to == i * 100 + 100 && all[i].w == 500.0 }
+        let page = Page {}
+        let _ = flow(mut page, mut r, [bit(word)], 0.0, 0.0, 500.0, 20.0, .Nothing)
+        assert page.runs.len() == 1000
+    }
+    let first = std.sync.Shared.with_mutex<Measured, u64>(count, |mut c: Measured| std.mem.replace(mut c.bytes, 0))
+    // Without care it is thousands of times the length, as all that is left is measured for each row.
+    assert first < 10_000_000
+    provide { Meter.Counting(count) } {
+        // One more letter in the middle of it, and then one after a line break.
+        let word = std.text.repeat("abcdefghij", 10_000)
+        let r = rule.Ruler.new()
+        let had: Vec<Row> = []
+        for i in 0..1000 { had.push(Row { from: i * 100, to: i * 100 + 100, w: 500.0 }) }
+        let more = "${word[..50_000]}\n${word[50_000..]}"
+        let all = mend(had, word, more, mut r, 10.0, 16, 500.0)
+        assert all.len() == 1000 && all[499].to == 50_000 && all[500].from == 50_001 && all[999].to == 100_001
+    }
+    let second = std.sync.Shared.with_mutex<Measured, u64>(count, |mut c: Measured| c.bytes)
+    std.sync.Shared.release_mutex(count)
+    assert second < 40_000
+}
+
+test "mending rows after an edit gives what laying out anew does" {
+    provide { rule.Meter.Even } {
+        let r = rule.Ruler.new()
+        // Words of all lengths, line breaks, long runs of spaces, and letters that take more than a byte.
+        let parts: Vec<str> = ["a", "to", "word", " ", " ", " ", "  ", "\n", "\n\n", "-", "längere", "日本語", "👩‍👩‍👧", "e\u{301}", "abcdefghijklmnopqrstuvwxyz", "/srv/app/main.ts:12"]
+        let seed: u64 = 7
+        let text = ""
+        let had: Vec<Row> = [Row { from: 0, to: 0, w: 0.0 }]
+        for _ in 0..1500 {
+            let was = text.clone()
+            let dice: Vec<u64> = []
+            for _ in 0..4 {
+                seed = (seed * 48_271) % 2_147_483_647
+                dice.push(seed)
+            }
+            let from = glyph.boundary(text, dice[0] % (text.len() + 1))
+            let to = if dice[1] % 6 == 0 { glyph.boundary(text, std.num.min(text.len(), from + dice[1] % 20)) } else { from }
+            let more = if dice[2] % 8 == 0 { "" } else { parts[dice[3] % parts.len()].clone() }
+            text = "${was[..from]}$more${was[to..]}"
+            had = mend(had, was, text, mut r, 10.0, 16, 60.0)
+            assert had == rows(text, mut r, 10.0, 16, 60.0)
+        }
+        assert text.len() > 1000
+    }
+}
+
+/// Letters of very different widths, as fonts have them.
+layer Meter.Uneven: rule.Meter {
+    fn width(text: str, size: f32, _face: u8) -> f32 {
+        let out: f32 = 0.0
+        for b in std.bytes.of_str(text) { out += if b == 'i' { 0.2 } else if b == 'W' { 1.0 } else if b < 0x80 { 0.55 } else { 0.35 } }
+        out * size
+    }
+}
+
+test "the byte at a place is the one that is nearest" {
+    provide { Meter.Uneven } {
+        let r = rule.Ruler.new()
+        for text in ["iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiWWWWWWWWWWWWWWWWWWWWWWWWWWW", "a", "längere Wörter in 日本語 iiii WWWW", "${std.text.repeat("i", 700)}${std.text.repeat("W", 300)}"] {
+            // The nearest of all places, found the slow way.
+            let ends: Vec<u64> = [0]
+            let last: u64 = 0
+            while last < text.len() {
+                last = glyph.after(text, last)
+                ends.push(last)
+            }
+            let all = r.width(text, 10.0, 16)
+            for i in 0..60 {
+                let x = all * i.to_f32() / 57.0 + 0.3
+                let off = x
+                for each in ends { off = std.f32.min(off, std.f32.abs(r.width(text[..each], 10.0, 16) - x)) }
+                let got = r.byte_at(text, 10.0, 16, x)
+                assert std.f32.abs(std.f32.abs(r.width(text[..got], 10.0, 16) - x) - off) < 0.01
+            }
+        }
+    }
+}

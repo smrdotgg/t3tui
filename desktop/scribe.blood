@@ -1,0 +1,360 @@
+/// Sets Markdown and code in a page, as T3 Code does in a thread.
+namespace scribe
+
+/// The size of the text, how high its lines are, and the same for code.
+pub const SIZE: f32 = 14.0
+pub const HIGH: f32 = 22.75
+pub const CODE_SIZE: f32 = 13.0
+pub const CODE_HIGH: f32 = 18.0
+/// The room between two blocks, and between the items of a list.
+const GAP: f32 = 10.0
+const NEAR: f32 = 4.0
+/// How far in the items of a list are.
+const INDENT: f32 = 20.0
+/// The room at both sides of a table's cell, and above and below its text.
+const CELL: f32 = 12.0
+const CELL_TALL: f32 = 7.0
+/// The widest a table's column wants to be.
+const WIDEST: f32 = 384.0
+
+/// What a text is written with.
+@derive(Copy)
+pub struct Hand {
+    pub skin: skin.Skin
+    pub ink: ui.Color
+    /// What is behind it.
+    pub back: ui.Color
+}
+
+/// Sets a text from a place on, at most `wide` wide. Gives how high it is.
+pub fn set(mut page: lay.Page, mut r: rule.Ruler, h: Hand, source: str, x: f32, y: f32, wide: f32) -> f32 needs { rule.Meter } {
+    stack(mut page, mut r, h, prose.read(source), x, y, wide, 0)
+}
+
+/// A person's own text with its line breaks: in Markdown they would only be spaces.
+pub fn with_breaks(source: str) -> str {
+    let out: str = ""
+    let code = false
+    let first = true
+    for line in source.split("\n") {
+        if !first { out.push("\n") }
+        first = false
+        out.push(line)
+        let trimmed = format.trimmed(line)
+        if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
+            code = !code
+        } else if !code && trimmed != "" {
+            out.push("  ")
+        }
+    }
+    out
+}
+
+/// The room a block wants over and under it.
+priv fn room_of(block: prose.Block) -> (f32, f32) {
+    match block.kind {
+        .Heading => (20.0, 8.0)
+        .Rule => (18.0, 18.0)
+        _ => (GAP, GAP)
+    }
+}
+
+priv fn stack(mut page: lay.Page, mut r: rule.Ruler, h: Hand, all: Vec<prose.Block>, x: f32, y: f32, wide: f32, depth: i64) -> f32 needs { rule.Meter } {
+    let at = y
+    let below: f32 = 0.0
+    for i in 0..all.len() {
+        let block: view prose.Block = all[i]
+        let (over, under): (f32, f32) = room_of(block)
+        if i > 0 { at += if block.apart { std.f32.max(below, over) } else { NEAR } }
+        at += one(mut page, mut r, h, block, x, at, wide, depth)
+        below = under
+    }
+    at - y
+}
+
+priv fn one(mut page: lay.Page, mut r: rule.Ruler, h: Hand, block: prose.Block, x: f32, y: f32, wide: f32, depth: i64) -> f32 needs { rule.Meter } {
+    match block.kind {
+        .Text | .Html => lines(mut page, mut r, h, block.parts, x, y, wide, SIZE, HIGH, false)
+        .Heading => {
+            let size: f32 = match block.level {
+                1 => 20.0
+                2 => 18.0
+                3 => 16.0
+                _ => SIZE
+            }
+            lines(mut page, mut r, Hand { ink: if block.level > 5 { h.skin.muted } else { h.skin.text }, ..h }, block.parts, x, y, wide, size, std.f32.round(size * 1.35), true)
+        }
+        .Code => code(mut page, mut r, h.skin, block.name, block.lines, x, y, wide)
+        .Rule => {
+            page.marks.push(lay.Mark { x, y, w: wide, h: 1.0, fill: h.skin.line })
+            1.0
+        }
+        .Quote => {
+            let at = page.marks.len()
+            page.marks.push(lay.Mark { x, y, w: 2.0, h: 0.0, fill: skin.over(h.back, h.ink, 0.35) })
+            let tall = stack(mut page, mut r, h, block.blocks, x + 15.0, y, wide - 15.0, depth)
+            page.marks[at].h = tall
+            tall
+        }
+        .List => list(mut page, mut r, h, block.entries, x, y, wide, depth)
+        .Table => table(mut page, mut r, h, block, x, y, wide)
+    }
+}
+
+/// Sets lines, each broken where it does not fit.
+priv fn lines(mut page: lay.Page, mut r: rule.Ruler, h: Hand, parts: Vec<Vec<prose.Piece>>, x: f32, y: f32, wide: f32, size: f32, high: f32, strong: bool) -> f32 needs { rule.Meter } {
+    let at = y
+    for part in parts { at += lay.flow(mut page, mut r, bits_of(h, part, size, strong), x, at, wide, high, .Line) }
+    at - y
+}
+
+priv fn bits_of(h: Hand, pieces: Vec<prose.Piece>, size: f32, strong: bool) -> Vec<lay.Bit> {
+    let out: Vec<lay.Bit> = []
+    for each in pieces {
+        // The address after a link is for a terminal: here it is said under the pointer.
+        if each.flags & prose.MUTED != 0 { continue }
+        let code = each.flags & prose.CODE != 0
+        let heavy = strong || each.flags & (prose.STRONG | prose.HEADING) != 0
+        let face = if code { if heavy { faces.CODE_BOLD } else { faces.CODE } } else if strong || each.flags & prose.HEADING != 0 { faces.STRONG } else if heavy { faces.BOLD } else if each.flags & prose.EMPHASIS != 0 { faces.SLANTED } else { faces.TEXT }
+        out.push(lay.Bit {
+            text: each.text.clone()
+            size: if code { size * 0.88 } else { size }
+            face
+            ink: if each.url != "" { h.skin.info_text } else if each.flags & prose.STRONG != 0 && !strong { h.skin.text } else { h.ink }
+            url: each.url.clone()
+            fill: if code { .Some(skin.over(h.back, h.skin.text, 0.1)) } else { .None }
+            struck: each.flags & prose.STRIKE != 0
+        })
+    }
+    out
+}
+
+priv fn list(mut page: lay.Page, mut r: rule.Ruler, h: Hand, entries: Vec<prose.Entry>, x: f32, y: f32, wide: f32, depth: i64) -> f32 needs { rule.Meter } {
+    let across = INDENT
+    for each in entries {
+        if each.number != "" { across = std.f32.max(across, std.f32.ceil(r.width(each.number, SIZE, faces.TEXT)) + 8.0) }
+    }
+    let at = y
+    for i in 0..entries.len() {
+        let each: view prose.Entry = entries[i]
+        if i > 0 { at += if entries[i - 1].blocks.len() > 1 && entries[i - 1].blocks[1].apart { GAP } else { NEAR } }
+        let mid = at + HIGH / 2.0
+        if each.task {
+            let box = lay.Mark { x: x + 1.0, y: std.f32.round(mid - 7.0), w: 14.0, h: 14.0, fill: if each.done { h.skin.primary } else { ui.Color.clear() }, radius: 4.0, edge: if each.done { h.skin.primary } else { skin.over(h.back, h.ink, 0.45) }, edge_w: 1.0 }
+            page.marks.push(box)
+            if each.done { page.icon(sign.CHECK, box.x + 2.0, box.y + 2.0, 10.0, h.skin.on_primary) }
+        } else if each.number != "" {
+            let w = r.width(each.number, SIZE, faces.TEXT)
+            page.runs.push(lay.Run { x: x + across - 7.0 - w, y: at, w, h: HIGH, text: each.number.clone(), size: SIZE, face: faces.TEXT, ink: skin.over(h.back, h.ink, 0.7), apart: true })
+        } else {
+            let ink = skin.over(h.back, h.ink, 0.8)
+            page.marks.push(match depth {
+                0 => lay.Mark { x: x + 7.0, y: mid - 2.0, w: 5.0, h: 5.0, fill: ink, radius: 2.5 }
+                1 => lay.Mark { x: x + 7.0, y: mid - 2.0, w: 5.0, h: 5.0, fill: ui.Color.clear(), radius: 2.5, edge: ink, edge_w: 1.0 }
+                _ => lay.Mark { x: x + 7.0, y: mid - 2.0, w: 4.0, h: 4.0, fill: ink }
+            })
+        }
+        at += std.f32.max(HIGH, stack(mut page, mut r, h, each.blocks, x + across, at, wide - across, depth + 1))
+    }
+    at - y
+}
+
+/// How wide each column gets: what it wants where that fits, and else the wide ones share what is left.
+priv fn shares(want: Vec<f32>, room: f32) -> Vec<f32> {
+    let sum: f32 = 0.0
+    for each in want { sum += each }
+    let out: Vec<f32> = []
+    if sum <= room {
+        for each in want { out.push(if sum > 0.0 { each * room / sum } else { room / want.len().to_f32() }) }
+        return out
+    }
+    let left = room
+    let open = want.len().to_f32()
+    let done: Vec<bool> = []
+    for _ in want {
+        out.push(0.0)
+        done.push(false)
+    }
+    loop {
+        let more = false
+        let each = left / std.f32.max(1.0, open)
+        for i in 0..want.len() {
+            if !done[i] && want[i] <= each {
+                done[i] = true
+                out[i] = want[i]
+                left -= want[i]
+                open -= 1.0
+                more = true
+            }
+        }
+        if !more { break }
+    }
+    for i in 0..want.len() {
+        if !done[i] { out[i] = left / std.f32.max(1.0, open) }
+    }
+    out
+}
+
+/// Moves each line of a cell to the middle or the end of its column.
+priv fn aside(mut page: lay.Page, wide: f32, side: i64) {
+    if side < 0 { return }
+    let ends: Vec<(f32, f32)> = []
+    for run in page.runs {
+        let last = ends.len()
+        let foot = run.x + run.w
+        if last > 0 && ends[last - 1].0 == run.y { ends[last - 1].1 = std.f32.max(ends[last - 1].1, foot) } else { ends.push((run.y, foot)) }
+    }
+    for (y, end) in ends {
+        let by = std.f32.max(0.0, if side == 0 { (wide - end) / 2.0 } else { wide - end })
+        for run in mut page.runs { if run.y == y { run.x += by } }
+        for mark in mut page.marks { if mark.y >= y && mark.y < y + HIGH { mark.x += by } }
+    }
+}
+
+priv fn table(mut page: lay.Page, mut r: rule.Ruler, h: Hand, block: prose.Block, x: f32, y: f32, wide: f32) -> f32 needs { rule.Meter } {
+    if block.rows.len() == 0 || block.rows[0].len() == 0 { return 0.0 }
+    let count = block.rows[0].len()
+    let want: Vec<f32> = []
+    for column in 0..count {
+        let most: f32 = 24.0
+        for row in block.rows {
+            let w: f32 = 0.0
+            for bit in bits_of(h, row[column], SIZE, false) { w += r.width(bit.text, bit.size, bit.face) + (if bit.fill is .Some(_) { 8.0 } else { 0.0 }) }
+            most = std.f32.max(most, std.f32.ceil(w) + 1.0)
+        }
+        want.push(std.f32.min(most, WIDEST))
+    }
+    let widths = shares(want, wide - CELL * 2.0 * (count - 1).to_f32())
+    let at = y
+    for i in 0..block.rows.len() {
+        let pad = if i == 0 { 9.0 } else { CELL_TALL }
+        let left = x
+        let tall = HIGH
+        for column in 0..count {
+            let cell = lay.Page {}
+            let bits = bits_of(h, block.rows[i][column], SIZE, i == 0)
+            tall = std.f32.max(tall, lay.flow(mut cell, mut r, bits, 0.0, 0.0, widths[column], HIGH, if column == 0 { .Line } else { .Tab }))
+            aside(mut cell, widths[column], if column < block.sides.len() { block.sides[column] } else { -1 })
+            page.take(cell, left, at + pad)
+            left += widths[column] + CELL * 2.0
+        }
+        at += tall + pad * 2.0
+        if i + 1 < block.rows.len() { page.marks.push(lay.Mark { x, y: std.f32.round(at) - 1.0, w: wide, h: 1.0, fill: skin.over(h.back, h.skin.line, if i == 0 { 1.0 } else { 0.6 }) }) }
+    }
+    page.spots.push(lay.Spot { x: x + wide - 24.0, y: at, w: 24.0, h: 24.0, does: "copy", with: source_of(block), tip: "Copy table", lit: true, sign: sign.COPY, size: 12.0, shy: true })
+    at - y + 24.0
+}
+
+/// A table as it is written in Markdown.
+priv fn source_of(block: prose.Block) -> str {
+    let out: str = ""
+    for i in 0..block.rows.len() {
+        out.push("|")
+        for cell in block.rows[i] {
+            out.push(" ")
+            for each in cell { out.push(if each.flags & prose.CODE != 0 { "`${each.text}`" } else { each.text.clone() }) }
+            out.push(" |")
+        }
+        out.push("\n")
+        if i > 0 { continue }
+        out.push("|")
+        for side in block.sides { out.push(if side < 0 { " --- |" } else if side == 0 { " :-: |" } else { " --: |" }) }
+        out.push("\n")
+    }
+    out
+}
+
+// Code.
+
+/// What is behind code, and the line around that.
+pub fn code_back(s: skin.Skin) -> ui.Color { if s.dark { skin.over(s.canvas, skin.rgb(0xffffff), 0.055) } else { skin.rgb(0xf7f7f8) } }
+pub fn code_edge(s: skin.Skin) -> ui.Color { if s.dark { ui.Color.clear() } else { skin.over(s.canvas, s.line, 0.8) } }
+
+/// A block of code: what it is written in, a button to copy it, and its lines.
+priv fn code(mut page: lay.Page, mut r: rule.Ruler, s: skin.Skin, name: str, source: Vec<str>, x: f32, y: f32, wide: f32) -> f32 needs { rule.Meter } {
+    let at = page.marks.len()
+    page.marks.push(lay.Mark { x, y, w: wide, h: 0.0, fill: code_back(s), radius: 8.0, edge: code_edge(s), edge_w: 1.0 })
+    let _ = page.line(mut r, if name == "" { "text" } else { name.lower() }, 11.0, faces.CODE, s.muted, x + 14.0, y + 7.0, wide - 60.0, 20.0)
+    page.spots.push(lay.Spot { x: x + wide - 30.0, y: y + 5.0, w: 24.0, h: 24.0, does: "copy", with: std.text.join(source, "\n"), tip: "Copy code", lit: true, sign: sign.COPY, size: 12.0 })
+    let tall = 30.0 + written(mut page, mut r, s, name, source, x + 14.0, y + 30.0, wide - 28.0) + 12.0
+    page.marks[at].h = tall
+    tall
+}
+
+/// Sets lines of code in its colors, without anything around them. Gives how high they are.
+pub fn written(mut page: lay.Page, mut r: rule.Ruler, s: skin.Skin, language: str, source: Vec<str>, x: f32, y: f32, wide: f32) -> f32 needs { rule.Meter } {
+    let lexer = syntax.start(language)
+    let at = y
+    for each in source {
+        let line = each.replace("\t", "    ")
+        let spans: Vec<syntax.Span> = []
+        syntax.lex_line(mut lexer, line, mut spans)
+        at += colored(mut page, mut r, s, line, spans, x, at, wide)
+    }
+    at - y
+}
+
+/// Sets one line in the colors of its parts, broken where it does not fit.
+pub fn colored(mut page: lay.Page, mut r: rule.Ruler, s: skin.Skin, line: str, spans: Vec<syntax.Span>, x: f32, y: f32, wide: f32) -> f32 needs { rule.Meter } {
+    let rows = lay.rows(line, mut r, CODE_SIZE, faces.CODE, wide)
+    let span: u64 = 0
+    let line_y = y
+    for i in 0..rows.len() {
+        let row = rows[i]
+        let left = x
+        let from = row.from
+        let at = row.from
+        let before: lay.Join = if i == 0 { .Line } else { .Nothing }
+        while at < row.to {
+            while span < spans.len() && spans[span].end <= at { span += 1 }
+            let to = row.to
+            let tone: syntax.Tone = .Plain
+            if span < spans.len() {
+                if spans[span].start > at {
+                    to = std.num.min(to, spans[span].start)
+                } else {
+                    to = std.num.min(to, spans[span].end)
+                    tone = spans[span].tone
+                }
+            }
+            // Spaces go with what comes after them.
+            if format.trimmed(line[at..to]) == "" && to < row.to {
+                at = to
+                continue
+            }
+            let w = r.width(line[from..to], CODE_SIZE, faces.CODE)
+            page.runs.push(lay.Run { x: left, y: line_y, w, h: CODE_HIGH, text: line[from..to].clone(), size: CODE_SIZE, face: faces.CODE, ink: ink_of(s.code, tone), before })
+            before = .Nothing
+            left += w
+            from = to
+            at = to
+        }
+        if row.from == row.to { page.runs.push(lay.Run { x, y: line_y, w: 0.0, h: CODE_HIGH, text: "", size: CODE_SIZE, face: faces.CODE, ink: s.code.text, before }) }
+        page.wide = std.f32.max(page.wide, left)
+        line_y += CODE_HIGH
+    }
+    rows.len().to_f32() * CODE_HIGH
+}
+
+pub fn ink_of(c: skin.Code, tone: syntax.Tone) -> ui.Color {
+    match tone {
+        .Keyword => c.keyword
+        .StringLit | .Addition => c.string
+        .Comment | .Info => c.comment
+        .Number | .Constant => c.number
+        .Type => c.kind
+        .Function => c.function
+        .Property | .Parameter => c.name
+        .Operator => c.sign
+        .Punctuation => c.dim
+        .Deletion => c.keyword
+        _ => c.text
+    }
+}
+
+/// The language of a file, by its name.
+pub fn language_of(path: str) -> str {
+    let name = format.base_name(path)
+    let dot: u64 = name.rfind(".") catch { std.NotFound => return "" }
+    name[dot + 1..].clone()
+}

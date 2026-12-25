@@ -1,0 +1,620 @@
+/// What the window shows of the client and how, as plain state, and what each key, click and message
+/// does to it. The client in it knows the rest: see `client`. It does nothing to the world: it leaves
+/// what it wants done in `out`, as the client does in its own. `win` runs it, and the `*_view` files show
+/// it. The other files of this namespace have the rest of what it does.
+namespace gui
+
+/// What the app wants done with its window.
+pub enum Want {
+    Quit
+    /// Puts text on the clipboard.
+    Copy(str)
+    /// Asks what is on the clipboard, for the field that has the keys.
+    Paste
+    Title(str)
+    /// Writes the window's own settings.
+    Keep
+    /// The colors or the size of everything changed.
+    Theme
+    Zoom
+    /// Tells a screen reader something.
+    Say(str)
+    /// Gives the window the pixels of a picture, and takes one from it.
+    Upload { key: str, w: i64, h: i64, pixels: Vec<u8> }
+    Forget(ui.ImageId)
+}
+
+/// What gets what is typed.
+@derive(Copy, Eq, Show)
+pub enum Place {
+    Nothing
+    Message
+    /// The search above the threads.
+    Search
+    /// The search in an open list, or the text it asks for.
+    Query
+    /// The folder in the folder browser.
+    Path
+    /// The address of a server.
+    Link
+    /// A thread's name, where it is changed in the header.
+    Name
+    /// An answer in the person's own words.
+    Answer
+    Terminal
+    /// The search in the settings, and in the thread.
+    Find
+    Seek
+}
+
+/// A number of its own for each.
+pub fn Place.number(p: Place) -> u64 {
+    match p {
+        .Nothing => 0
+        .Message => 1
+        .Search => 2
+        .Query => 3
+        .Path => 4
+        .Link => 5
+        .Name => 6
+        .Answer => 7
+        .Terminal => 8
+        .Find => 9
+        .Seek => 10
+    }
+}
+
+/// Something that is dragged.
+@derive(Copy, Eq, Show)
+pub enum Grab {
+    Nothing
+    /// The edge between two parts of the window.
+    SideEdge
+    PanelEdge
+    DrawerEdge
+    /// The thumb of a bar: of the threads, the thread, the open list, or the panel.
+    SideBar
+    CardBar
+    FeedBar
+    ListBar
+    PanelBar
+    ShellBar
+    PaperBar
+    AskBar
+    OfferBar
+    /// The end of a selection: in a field, in the thread, in the changes, or in a terminal.
+    Field(Place)
+    Feed
+    Diff
+    Terminal
+    /// A thread that is moved in the sidebar.
+    Thread
+}
+
+/// What a control of the window does.
+@derive(Copy, Eq, Show)
+pub enum Do {
+    Nothing
+    // The window.
+    Side, Details, Drawer, Panel, Widen, Palette, Close, Quit
+    // The sidebar. `with` is the thread, or the project.
+    Open, New, Menu, Settle, Wake, SnoozeMenu, Unpin, Shelf, ClearSearch, Settings, Usage, Leave
+    // The header.
+    TitleMenu, Rename, Project, Parent
+    // The card.
+    Editor, PickEditor, Changes, Branch, Git, Script, Request, Server, StopServer, SideChat, Agent
+    // A line of the card, and the button at its end. `n` is the line.
+    Fact, FactOther
+    // The thread.
+    Latest, Act, Link, CopyChosen, QuoteChosen
+    // Finds in the thread: the one before or the next one, or closes that with 0.
+    Seek
+    // The composer.
+    Send, Queue, Stop, Attach, Detach, Model, Mode, Options, Complete, Plan, Note
+    // How a new thread is set up.
+    PickProject, PickServer, Worktree
+    // What the agent asks.
+    More, Option, Previous, Answer, Dismiss
+    // Lists and menus. `n` is the row.
+    Choose, Pick
+    // The settings: a chapter, a setting that was found, and what one is for. `with` is its name.
+    Section, Found, Set
+    // The usage page.
+    Metric, Period, ByTime, Refresh, Allow, AllowOne
+    // Connecting.
+    Connect, UseServer, Forget
+    // The panel.
+    Tab, Leaf, Scope, Reread, Leaves
+    // The drawer. `with` is the terminal.
+    Shell, NewShell, EndShell, ShellAgain
+    // Folders.
+    Folder, Rise, Make
+    // What is said for a while.
+    Hush
+}
+
+/// What a control sends. A stored function would tie it to the app, so it only says what to do.
+pub enum Msg {
+    Do { what: Do, with: str, n: i64 }
+    /// A row of a list or a menu came under the pointer.
+    Over { what: Do, n: i64 }
+}
+
+pub fn msg(what: Do) -> Msg { .Do { what, with: "", n: 0 } }
+pub fn about(what: Do, with: str) -> Msg { .Do { what, with: with.clone(), n: 0 } }
+pub fn at(what: Do, n: i64) -> Msg { .Do { what, with: "", n } }
+
+/// A line of a menu.
+pub struct Item {
+    pub label: str
+    pub sign: str = ""
+    pub key: str = ""
+    /// Said under the label.
+    pub detail: str = ""
+    /// Cannot be undone.
+    pub bad: bool = false
+    /// Whether it is chosen now, where that can be said.
+    pub chosen: bool = false
+    /// Whether a line is drawn above it.
+    pub apart: bool = false
+    /// Only a heading.
+    pub head: bool = false
+    pub run: act.Act
+}
+
+/// A menu, and the corner it grows from.
+pub struct Menu {
+    pub on: bool = false
+    pub x: f32 = 0.0
+    pub y: f32 = 0.0
+    pub wide: f32 = 224.0
+    /// Whether it grows up and to the left of the corner.
+    pub up: bool = false
+    pub left: bool = false
+    pub at: i64 = -1
+    pub items: Vec<Item> = []
+    /// What opened it, so that the same press closes it.
+    pub from: Do = .Nothing
+    pub about: str = ""
+}
+
+/// What the main part of the window shows.
+@derive(Copy, Eq, Show)
+pub enum Page { Thread, Settings, Usage }
+
+/// What the panel on the right shows.
+@derive(Copy, Eq, Show)
+pub enum Tab { Changes, Agent, Nothing }
+
+/// Something said under the pointer.
+pub struct Tip {
+    /// What the pointer rests on, by any number that tells it from others, and since when.
+    pub of: u64 = 0
+    pub since: u64 = 0
+    pub text: str = ""
+    pub at: ui.Rect = ui.Rect.new(0.0, 0.0, 0.0, 0.0)
+    /// Whether it may show: not after a press.
+    pub open: bool = false
+}
+
+/// The last press of the button.
+@derive(Copy)
+pub struct Pressed {
+    pub x: f32 = -100.0
+    pub y: f32 = -100.0
+    pub at: u64 = 0
+    pub clicks: i64 = 0
+    /// When the button was let go of.
+    pub gone: u64 = 0
+}
+
+pub struct App {
+    pub client: client.Client
+    pub prefs: prefs.Prefs
+    pub skin: skin.Skin
+    pub faces: faces.Faces = faces.Faces {}
+    pub ruler: rule.Ruler = rule.Ruler.new()
+    pub out: Vec<Want> = []
+    /// What the controls said, until it is done.
+    pub said: Vec<Msg> = []
+    /// Whether the system wants windows dark.
+    pub night: bool = true
+    /// The size of the window, in points, and what all of it is laid out as.
+    pub wide: f32 = 1240.0
+    pub tall: f32 = 820.0
+    pub plan: Plan = Plan {}
+    /// How many points the system's own buttons take at the left of the first strip.
+    pub lights: f32 = 0.0
+    /// The height of the strip at the top of each part.
+    pub strip: f32 = 44.0
+    /// The time by a clock that never jumps, in ns.
+    pub now: u64 = 0
+    /// Where the pointer is.
+    pub x: f32 = -1.0
+    pub y: f32 = -1.0
+    pub pressed: Pressed = Pressed {}
+    pub grab: Grab = .Nothing
+    pub shape: ui.PointerCursor = .Default
+    pub tip: Tip = Tip {}
+
+    /// What has the keys where nothing is open over it.
+    pub place: Place = .Message
+    pub message: pen.Pen = pen.Pen.new(true)
+    pub search: pen.Pen = pen.Pen.new(false)
+    pub query: pen.Pen = pen.Pen.new(false)
+    pub path: pen.Pen = pen.Pen.new(false)
+    pub link: pen.Pen = pen.Pen.new(false)
+    pub name: pen.Pen = pen.Pen.new(false)
+    pub answer: pen.Pen = pen.Pen.new(true)
+    pub find: pen.Pen = pen.Pen.new(false)
+    pub sought: pen.Pen = pen.Pen.new(false)
+    /// Where each field is on screen, for the pointer.
+    pub fields: Vec<Field> = []
+    /// The thread whose name is changed in the header, or "".
+    pub renaming: str = ""
+
+    pub page: Page = .Thread
+    pub menu: Menu = Menu {}
+    /// Where an open list belongs, when it was opened from a control: its corner, from which it grows up.
+    pub anchor: Option<Corner> = .None
+    /// How high its field for searching is, or 0 for one of so few lines that it needs none.
+    pub ask: f32 = 0.0
+    pub choices: Vec<client.Choice> = []
+    pub slots: Vec<Slot> = []
+    pub list: roll.Roll = roll.Roll {}
+    /// The row that was brought into view last, so that it is done once.
+    pub list_at: i64 = -1
+    /// The page over the window, the chapter of the settings that is open, and what is in both pages.
+    pub paper: Paper = Paper {}
+    pub section: i64 = 0
+    pub options: Options = Options {}
+    pub figures: Figures = Figures {}
+    /// The folder that the settings are kept in.
+    pub folder: str = ""
+    /// How the text of an error, and what is said for a while, are broken into lines.
+    pub error_rows: Vec<lay.Row> = []
+    pub toast_rows: Vec<lay.Row> = []
+
+    pub side: Side = Side {}
+    pub head: Head = Head {}
+    /// Whether the card of details is open where it does not fit beside the thread.
+    pub popped: bool = false
+    /// The lines of that card, how far it is scrolled, and the lists in it that show all they have.
+    pub facts: Vec<Fact> = []
+    pub card: roll.Roll = roll.Roll {}
+    pub card_open: Vec<str> = []
+    /// Whether the panel on the right is open, what it shows, and whether it takes all the room.
+    pub panel: bool = false
+    pub tab: Tab = .Nothing
+    pub widened: bool = false
+    pub book: Book = Book {}
+    /// Whose changes were asked for last.
+    pub scope: client.Changes = .Thread
+    /// Whether changes were asked for before it was known whether the thread has any.
+    guessed: bool = false
+    /// The composer, the question in it, and how far that and what is offered are scrolled.
+    pub composer: Composer = Composer {}
+    pub asked: Asked = Asked {}
+    pub asking: roll.Roll = roll.Roll {}
+    pub offers: roll.Roll = roll.Roll {}
+    /// The row of what is offered that was brought into view last.
+    pub offered_at: i64 = 0
+    /// When something was sent last.
+    sent: u64 = 0
+    /// What was pasted in messages and is still read, and the messages that were sent before that is done.
+    pasting: Vec<Pasting> = []
+    held: Vec<Held> = []
+    /// Whether the window closes when nothing is on its way any more.
+    closing: bool = false
+    /// When what was written has to be written down again, or 0, and by what it was the last time.
+    pub keeps_at: u64 = 0
+    kept: u64 = 0
+    /// Whether the dialog to choose files is open.
+    attaching: bool = false
+    pub pictures: Vec<Picture> = []
+    /// The size of each picture that is here, and how often one came.
+    pub sizes: Map<str, entry.Size> = std.Map.new()
+    pub sized: i64 = 0
+    pub feed: Feed = Feed {}
+    pub seek: Seek = Seek {}
+    /// The drawer with a terminal.
+    pub shell: Shell = Shell {}
+    /// Whether something on screen turns, and when all was laid out last, in ns.
+    pub spins: bool = false
+    pub drawn: u64 = 0
+}
+
+/// Files or a picture that go with the message of a thread once they are read. `text` was pasted for them
+/// meanwhile, where there was any, and `at` is where it is in the message.
+struct Pasting { id: i64, key: str, text: str, at: u64 = 0 }
+
+/// A message that waits for what was pasted in it: its thread, which new thread where it begins one, and
+/// whether it waits for the turn too.
+struct Held { key: str, draft: i64, queue: bool }
+
+@derive(Copy)
+pub struct Corner { pub x: f32, pub y: f32, pub wide: f32 }
+
+/// A field on screen: its text's place, and how it is set.
+@derive(Copy)
+pub struct Field {
+    pub place: Place
+    /// What can be pressed, and where the text begins in it.
+    pub at: ui.Rect
+    pub x: f32
+    pub y: f32
+    pub size: f32
+    pub face: u8
+    pub high: f32
+}
+
+pub fn App.new(move settings: config.Config, move kept: prefs.Prefs, now: i64, seed: u64) -> App {
+    let c = client.Client.new(settings, now, seed)
+    c.name = NAME
+    c.apart = true
+    App { client: c, prefs: kept, skin: skin.of(true) }
+}
+
+/// What the app calls itself.
+pub const NAME: str = "T3 Desk"
+/// How long after something was sent its button stops nothing, in ns.
+const SENT: u64 = 600_000_000
+/// How soon after a change what was written is written down, in ns.
+const KEEPS: u64 = 1_500_000_000
+
+pub fn App.redraw(mut a: App) { a.client.dirty = true }
+
+/// Whether the colors are dark ones.
+pub fn App.dark(a: App) -> bool {
+    match a.prefs.theme {
+        .System => a.night
+        .Dark => true
+        .Light => false
+    }
+}
+
+/// Takes on the colors that are asked for now.
+pub fn App.paint(mut a: App) {
+    a.skin = skin.of(a.dark())
+    a.out.push(.Theme)
+    a.redraw()
+}
+
+/// Writes the window's settings, as one of them changed.
+pub fn App.keep(mut a: App) {
+    a.out.push(.Keep)
+    a.redraw()
+}
+
+/// Has what was written be written down again before long.
+pub fn App.keep_soon(mut a: App) { if a.keeps_at == 0 { a.keeps_at = a.now + KEEPS } }
+
+// What the client says.
+
+/// Takes in what the client says after each call to it.
+pub fn App.heed(mut a: App) {
+    a.choose_again()
+    while a.client.told.len() > 0 || a.send_held() {
+        for each in move std.mem.replace(mut a.client.told, []) { a.hear(each) }
+    }
+    if a.message.text != a.client.text() {
+        a.shift_pasting(a.client.draft_key(), a.message.text.clone(), a.client.text())
+        a.message.set(a.client.text())
+    }
+    if a.link.text != a.client.connect.typed { a.link.set(a.client.connect.typed) }
+    if a.answer.text != a.client.panel.custom { a.answer.set(a.client.panel.custom) }
+    if a.path.text != a.client.browser.typed { a.path.set(a.client.browser.typed) }
+    if a.query.text != a.client.picker.typed { a.renew(.Query) }
+    a.close_sent()
+    let mark = a.client.left_mark()
+    if mark != a.kept {
+        a.kept = mark
+        a.keep_soon()
+    }
+}
+
+/// A field starts anew with what the client has for it.
+fn App.renew(mut a: App, place: client.Place) {
+    match place {
+        .Message => a.message.set(a.client.text())
+        .Path => a.path.set(a.client.browser.typed)
+        .Query => {
+            a.query.set(a.client.picker.typed)
+            if a.client.picker.edits { a.query.select_all() }
+        }
+    }
+}
+
+fn App.hear(mut a: App, move told: client.Told) {
+    match move told {
+        .Served => {
+            a.side = Side {}
+            a.page = .Thread
+        }
+        .Opened => a.opened()
+        .Latest => a.latest()
+        .Row(id) => {
+            a.page = .Thread
+            a.feed.show = id
+        }
+        .Write(text) => {
+            a.message.write(text, a.now)
+            a.typed(.Message)
+        }
+        .Text(place) => a.renew(place)
+        .Compose => {
+            a.page = .Thread
+            a.place = .Message
+        }
+        .Changes => {
+            a.page = .Thread
+            a.panel = true
+            a.tab = .Changes
+            if !a.early() { a.scope = a.client.viewer.what }
+        }
+        .Terminal { asked } => {
+            // Whoever writes a message goes on with that when a shell ends and the next one shows.
+            if a.shell.quiet { a.shell.quiet = false } else if asked { a.place = .Terminal }
+            a.shell.turned = 0.0
+            a.keep_shell(true)
+        }
+        .Usage => a.show(.Usage)
+        .Settings => a.show(.Settings)
+        .Rename(id) => a.rename(id)
+        .Snooze(id) => a.snooze_menu(id)
+        .Ring(id) => a.notify(id)
+        .Do { name, with } => a.own(name, with)
+    }
+    a.redraw()
+}
+
+/// Another thread is on screen.
+fn App.opened(mut a: App) {
+    a.page = .Thread
+    a.place = .Message
+    a.renaming = ""
+    a.seek = Seek {}
+    a.menu = Menu {}
+    a.message.set(a.client.text())
+    a.book = Book { sheet: sheet.Sheet { roll: roll.Roll {} } }
+    if a.panel && a.tab is .Changes { a.show_changes() }
+    a.side.reveal = a.client.thread.clone()
+    a.open_shell_again()
+    a.out.push(.Title(a.title()))
+}
+
+/// The title of the window.
+pub fn App.title(a: App) -> str {
+    let name = if a.client.thread == "" { "" } else { format.one_line(a.client.thread_title()) }
+    if name == "" { NAME.clone() } else { "$name - $NAME" }
+}
+
+/// Has the system say what became of a thread, where the person wants that and does not look here.
+fn App.notify(mut a: App, id: str) {
+    if !a.prefs.notify || a.client.focused { return }
+    let .Some(row) = a.client.session.shell.row(id) else { return }
+    let said = match row.attention() {
+        .Approval => "Asks for your approval"
+        .Input => "Waits for your answer"
+        .Failed => "Failed"
+        .Done => "Is done"
+        _ => return
+    }
+    let title = format.one_line(row.title())
+    a.tell(if title == "" { NAME.clone() } else { title }, said)
+}
+
+/// Says something with the system's own notifications.
+fn App.tell(mut a: App, title: str, said: str) { a.client.work(.Own { name: "notify", bytes: std.bytes.of_str("$title\n$said").clone() }, act.back("notified", "")) }
+
+/// Text in a field changed by a key or a paste.
+pub fn App.typed(mut a: App, place: Place) {
+    match place {
+        .Message => {
+            let had = a.client.text()
+            a.shift_pasting(a.client.draft_key(), had, a.message.text.clone())
+            a.client.typed(a.message.text.clone())
+        }
+        .Search => a.side.roll.jump(0.0)
+        .Query => {
+            a.client.picker.typed = a.query.text.clone()
+            a.client.picker.at = 0
+            a.list.jump(0.0)
+        }
+        .Path => {
+            let end = a.path.caret == a.path.text.len()
+            browse.typed(mut a.client, a.path.text.clone(), end)
+        }
+        .Link => a.client.connect.typed = a.link.text.clone()
+        .Answer => a.client.panel.custom = a.answer.text.clone()
+        .Find => a.options.at = 0
+        _ => {}
+    }
+    a.redraw()
+}
+
+/// Has the client go on until nothing more is ready.
+pub fn App.settle_ready(mut a: App) {
+    while a.client.settle_one() { a.heed() }
+}
+
+/// Runs what is due at `now`, in milliseconds since 1970.
+pub fn App.tick(mut a: App, now: i64) {
+    while a.client.tick(now) {
+        a.heed()
+        a.settle_ready()
+    }
+}
+
+/// Takes the answer to a call or a job, or the end of a stream.
+pub fn App.replied(mut a: App, id: i64, move reply: act.Reply) {
+    a.client.replied(id, reply)
+    a.heed()
+}
+
+/// Takes what the connection said.
+pub fn App.told_by(mut a: App, move event: net.Event) {
+    a.client.hear(event)
+    a.heed()
+    a.settle_ready()
+}
+
+/// The window got the keys of its computer, or lost them.
+pub fn App.set_focused(mut a: App, on: bool) {
+    a.client.set_focused(on)
+    a.grab = .Nothing
+    a.heed()
+    a.redraw()
+}
+
+/// What has the keys now: what is open over the rest comes first.
+pub fn App.typing(a: App) -> Place {
+    if a.menu.on { return .Nothing }
+    if a.client.picker.on { return .Query }
+    if a.client.browser.on { return .Path }
+    if a.client.connect.on { return .Link }
+    if a.page is .Settings { return .Find }
+    if a.page is .Usage { return .Nothing }
+    if a.renaming != "" { return .Name }
+    if a.place is .Search { return .Search }
+    if a.place is .Seek && a.seek.on { return .Seek }
+    if a.place is .Terminal && a.client.terminal.on { return .Terminal }
+    if a.asked_here() { .Answer } else { .Message }
+}
+
+/// The window got another size.
+pub fn App.resized(mut a: App, wide: f32, tall: f32) {
+    if a.wide == wide && a.tall == tall { return }
+    a.wide = wide
+    a.tall = tall
+    a.redraw()
+}
+
+/// When the next thing on screen changes by itself: the cursor, a bar that fades, or a row that says how
+/// long something takes.
+pub fn App.moves_at(a: App) -> Option<u64> {
+    let out: u64 = std.u64.MAX
+    let place = a.typing()
+    if a.client.focused && !(place is .Nothing | .Terminal) && a.field_at(place) is .Some(_) { out = a.pen(place).blinks(a.now) }
+    for each in [a.side.roll.wakes(a.now), a.list.wakes(a.now), a.card.wakes(a.now), a.asking.wakes(a.now), a.offers.wakes(a.now), a.feed.sheet.roll.wakes(a.now), a.book.sheet.roll.wakes(a.now), a.paper.roll.wakes(a.now)] {
+        if each != 0 { out = std.num.min(out, each) }
+    }
+    let feed = a.feed_wakes()
+    if feed != 0 { out = std.num.min(out, feed) }
+    let forgets = a.book.sheet.forgets_at(a.now)
+    if forgets != 0 { out = std.num.min(out, forgets) }
+    let creeps = a.shell_creeps()
+    if creeps != 0 { out = std.num.min(out, creeps) }
+    if a.page is .Settings && a.options.lit >= 0 && a.now < a.options.since + GLOW { out = std.num.min(out, a.drawn + 30_000_000) }
+    if a.book.shines { out = std.num.min(out, a.drawn + 1_000_000_000) }
+    if a.side.works { out = std.num.min(out, a.drawn + 1_000_000_000) }
+    // What turns stands still where nobody looks, apart from the seconds beside it.
+    if a.spins && a.client.focused { out = std.num.min(out, a.drawn + TURN) }
+    if out == std.u64.MAX { .None } else { .Some(out) }
+}
+
+/// How often what turns is drawn anew, in ns: a turn a second, in steps an eye takes for a move.
+const TURN: u64 = 50_000_000
+
+/// Whether something is open over the window that the pointer cannot get past.
+pub fn App.covered(a: App) -> bool { a.menu.on || a.client.picker.on || a.client.browser.on || (a.client.connect.on && a.client.session.on) }

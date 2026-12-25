@@ -65,6 +65,12 @@ pub fn Client.model(c: Client) -> Option<view store.Model> {
     if at < 0 { .None } else { .Some(provider.models[at.to_u64()]) }
 }
 
+/// The name of a model that is known here, by its id.
+pub fn Client.model_name(c: Client, id: str) -> str {
+    for provider in c.session.providers { for each in provider.models { if each.slug == id { return each.name.clone() } } }
+    id.clone()
+}
+
 pub fn Client.model_label(c: Client) -> str {
     let selection: view std.json.Value = c.selected_model()
     let .Some(model) = c.model() else {

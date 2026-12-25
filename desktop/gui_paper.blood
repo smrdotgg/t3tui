@@ -1,0 +1,194 @@
+/// A page over the window: the settings, or what the agents used. Here is where its parts are, and what
+/// the keys and the pointer do on it. The settings and the usage each say what is in them.
+namespace gui
+
+/// The strip at the top of a page, and the most of the window it takes.
+pub const TOP: f32 = 48.0
+const PAPER_WIDE: f32 = 1280.0
+const PAPER_TALL: f32 = 960.0
+/// The list of the settings at its left, and what is left of that where there is little room and nothing
+/// is searched for.
+const NAV: f32 = 240.0
+const NAV_SLIM: f32 = 52.0
+/// How far one press of an arrow moves it.
+const NUDGE: f32 = 64.0
+
+pub struct Paper {
+    /// All of it, the list at its left, and the part that scrolls.
+    pub at: ui.Rect = NOWHERE
+    pub nav: ui.Rect = NOWHERE
+    pub body: ui.Rect = NOWHERE
+    /// Where what is in it begins, from the left of `body`, and how wide that is.
+    pub x: f32 = 0.0
+    pub wide: f32 = 0.0
+    pub roll: roll.Roll = roll.Roll {}
+}
+
+/// Choices side by side of which one is taken: all of them, and where each begins and ends in that.
+pub struct Cuts {
+    pub at: ui.Rect = NOWHERE
+    pub each: Vec<(f32, f32)> = []
+}
+
+/// Whether the thread is under something, so that the pointer does not reach it.
+pub fn App.under(a: App) -> bool { a.page != .Thread || a.covered() }
+
+/// Shows another page over the window, or none.
+fn App.show(mut a: App, page: Page) {
+    if a.page == page { return }
+    // The thread under it is looked at again.
+    if a.page is .Usage { usage.close(mut a.client) }
+    a.page = page
+    a.paper.roll = roll.Roll {}
+    a.find.set("")
+    a.options.at = 0
+    a.redraw()
+}
+
+/// Sets out choices so that they end at `right`.
+fn App.cut(mut a: App, labels: Vec<str>, right: f32, y: f32) -> Cuts needs { rule.Meter } {
+    let out = Cuts {}
+    let x: f32 = 2.0
+    for each in labels {
+        let w = std.f32.ceil(a.ruler.width(each, 13.0, faces.MEDIUM)) + 20.0
+        out.each.push((x, w))
+        x += w + 2.0
+    }
+    out.at = ui.Rect.new(right - x, y, x, 28.0)
+    out
+}
+
+fn App.lay_paper(mut a: App) needs { rule.Meter } {
+    a.paper.at = NOWHERE
+    a.paper.nav = NOWHERE
+    a.paper.body = NOWHERE
+    if a.page is .Thread || !a.client.session.on { return }
+    let edge: f32 = if a.wide >= 1024.0 { 40.0 } else if a.wide >= 700.0 { 24.0 } else { 0.0 }
+    // The system's own buttons stay free on a Mac.
+    let top = if a.lights > 0.0 { std.f32.max(edge, a.strip) } else { edge }
+    let w = std.f32.min(PAPER_WIDE, a.wide - edge * 2.0)
+    let h = std.f32.min(PAPER_TALL, a.tall - top - edge)
+    let r = ui.Rect.new(std.f32.floor((a.wide - w) / 2.0), std.f32.floor(top + (a.tall - top - edge - h) / 2.0), w, h)
+    let nav = if a.page is .Settings { if w >= 700.0 || a.find.text != "" { NAV } else { NAV_SLIM } } else { 0.0 }
+    a.paper.at = r
+    a.paper.nav = ui.Rect.new(r.x, r.y, nav, h)
+    a.paper.body = ui.Rect.new(r.x + nav, r.y + TOP, w - nav, h - TOP)
+    let sides: f32 = if w - nav < 560.0 { 16.0 } else { 24.0 }
+    let wide = std.f32.min(if a.page is .Settings { 848.0 } else { 1152.0 }, w - nav - sides * 2.0)
+    a.paper.wide = std.f32.floor(wide)
+    a.paper.x = std.f32.floor((w - nav - wide) / 2.0)
+    if a.page is .Settings { a.lay_options() } else { a.lay_figures() }
+}
+
+// The pointer.
+
+/// Takes a press where a page is open. False where it is for one of its controls.
+fn App.press_paper(mut a: App, x: f32, y: f32, shift: bool) -> bool needs { rule.Meter } {
+    if !within(a.paper.at, x, y) {
+        a.leave()
+        a.redraw()
+        return true
+    }
+    let body = a.paper.body
+    if within(body, x, y) && x >= body.x + body.w - BAR && a.paper.roll.most() > 0.0 {
+        a.paper.roll.take(y - body.y)
+        a.grab = .PaperBar
+        return true
+    }
+    a.press_field(x, y, shift)
+}
+
+/// Looks what the pointer is on in the page.
+fn App.point_paper(mut a: App) {
+    let over = if a.page is .Usage && !a.covered() && a.grab is .Nothing { a.bar_at(a.x, a.y) } else { -1 }
+    if over != a.figures.chart.over && (over >= 0 || a.figures.chart.held < 0) {
+        a.figures.chart.over = over
+        a.figures.chart.held = -1
+        a.redraw()
+    }
+}
+
+// The keys.
+
+/// The keys that move any page. False for any other one.
+fn App.roll_paper(mut a: App, key: ui.KeyIn) -> bool {
+    let page = a.paper.roll.room - 48.0
+    let to = a.paper.roll.to
+    let most = a.paper.roll.most()
+    a.paper.roll.glide(match key {
+        .Up => to - NUDGE
+        .Down => to + NUDGE
+        .PageUp => to - page
+        .PageDown | .Space => to + page
+        .Home => 0.0
+        .End => most
+        _ => return false
+    })
+    a.paper.roll.moved = a.now
+    true
+}
+
+/// What the keys do in the settings: what is typed searches them.
+fn App.find_key(mut a: App, key: ui.KeyIn, mods: ui.Mods) -> bool needs { rule.Meter } {
+    let by = step_of(key)
+    if by == 1 || by == -1 {
+        a.step_options(by)
+        return true
+    }
+    match key {
+        .Escape => if a.find.text == "" { a.leave() } else { a.find.set("") }
+        .Enter => a.open_found(a.options.at)
+        .PageUp | .PageDown => { let _ = a.roll_paper(key) }
+        _ => return a.edit(.Find, key, mods)
+    }
+    true
+}
+
+fn App.usage_key(mut a: App, key: ui.KeyIn, mods: ui.Mods) -> bool {
+    if key is .Char { ch } && mods.cmd {
+        // The digits with shift are signs on most keyboards, and which ones is up to those.
+        let at = match ch {
+            '1' | '!' => 0
+            '2' | '@' | '"' => 1
+            '3' | '#' => 2
+            '4' | '$' => 3
+            _ => return false
+        }
+        a.period(at)
+        return true
+    }
+    match key {
+        .Escape => {
+            if a.figures.chart.held < 0 {
+                a.leave()
+            } else {
+                a.figures.chart.held = -1
+                a.figures.chart.over = -1
+            }
+        }
+        .Left => a.step_bar(-1)
+        .Right => a.step_bar(1)
+        .Tab => usage.next(mut a.client, if mods.shift { -1 } else { 1 })
+        _ => return a.roll_paper(key)
+    }
+    true
+}
+
+/// A letter that was typed on the usage page.
+fn App.usage_letter(mut a: App, text: str) {
+    match text.lower() {
+        "c" => usage.set(mut a.client, .Cost)
+        "t" => usage.set(mut a.client, .Tokens)
+        "l" => usage.set(mut a.client, .Limits)
+        "b" => usage.set_by_time(mut a.client, !a.client.usage.by_time)
+        "r" => usage.refresh(mut a.client)
+        "1" => a.period(0)
+        "2" => a.period(1)
+        "3" => a.period(2)
+        "4" => a.period(3)
+        " " => { let _ = a.roll_paper(.PageDown) }
+        _ => {}
+    }
+}
+
+fn App.period(mut a: App, at: u64) { if !(a.client.usage.metric is .Limits) { usage.set_days(mut a.client, usage.PERIODS[at].0) } }

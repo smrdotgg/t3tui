@@ -1,0 +1,150 @@
+/// What the window remembers: how it looks and how wide its parts are. The servers and what the person
+/// set for the work itself are in the settings that t3tui has too: see `config`.
+namespace prefs
+
+@derive(Copy, Eq, Show)
+pub enum Theme { System, Light, Dark }
+
+pub fn Theme.name(t: Theme) -> str {
+    match t {
+        .System => "system"
+        .Light => "light"
+        .Dark => "dark"
+    }
+}
+
+/// The parts of the sidebar that open and close.
+@derive(Copy, Eq)
+pub struct Shelves {
+    pub working: bool = false
+    pub snoozed: bool = false
+    pub settled: bool = false
+}
+
+/// How far all can be made smaller or larger, in percent: what `ui` does on every system.
+pub const SMALLEST: i64 = 80
+pub const LARGEST: i64 = 160
+
+pub struct Prefs {
+    pub theme: Theme = .System
+    /// How large everything is, in percent.
+    pub zoom: i64 = 100
+    /// The size of the window, in points.
+    pub wide: i64 = 1240
+    pub tall: i64 = 820
+    pub side: bool = true
+    pub side_wide: i64 = 256
+    /// The card with the thread's details.
+    pub details: bool = true
+    pub panel_wide: i64 = 540
+    pub drawer_tall: i64 = 280
+    pub shelves: Shelves = Shelves {}
+    /// Whether enter sends, or only makes a new line.
+    pub enter_sends: bool = true
+    pub lane: Lane = .Even
+    /// Whether the system says so when a thread wants something and the window is not looked at.
+    pub notify: bool = false
+    /// Whether GitHub is asked for newer versions.
+    pub newer: bool = true
+}
+
+/// How wide the text of a thread gets.
+@derive(Copy, Eq, Show)
+pub enum Lane { Even, Wide, Full }
+
+pub fn Lane.name(l: Lane) -> str {
+    match l {
+        .Even => "comfortable"
+        .Wide => "wide"
+        .Full => "full"
+    }
+}
+
+pub fn lane_of(name: str) -> Lane {
+    match name {
+        "wide" => .Wide
+        "full" => .Full
+        _ => .Even
+    }
+}
+
+pub fn theme_of(name: str) -> Theme {
+    match name {
+        "light" => .Light
+        "dark" => .Dark
+        _ => .System
+    }
+}
+
+pub const LEAST_SIDE: i64 = 208
+pub const MOST_SIDE: i64 = 480
+pub const LEAST_PANEL: i64 = 360
+
+priv fn between(value: i64, low: i64, high: i64) -> i64 { std.num.max(low, std.num.min(high, value)) }
+
+priv fn whole(v: std.json.Value, key: str, other: i64, low: i64, high: i64) -> i64 {
+    if js.has(v, key) { between(js.int(v, key), low, high) } else { other }
+}
+
+priv fn flag(v: std.json.Value, key: str, other: bool) -> bool { if js.has(v, key) { js.bool(v, key) } else { other } }
+
+/// Reads what was kept. Whatever is missing or makes no sense is as it is for a new window.
+pub fn read(text: str) -> Prefs {
+    let v = js.parse(text)
+    let new = Prefs {}
+    let shelves = js.obj(v, "shelves")
+    Prefs {
+        theme: theme_of(js.str(v, "theme"))
+        zoom: whole(v, "zoom", new.zoom, SMALLEST, LARGEST)
+        wide: whole(v, "width", new.wide, 400, 8000)
+        tall: whole(v, "height", new.tall, 320, 8000)
+        side: flag(v, "sidebar", new.side)
+        side_wide: whole(v, "sidebarWidth", new.side_wide, LEAST_SIDE, MOST_SIDE)
+        details: flag(v, "details", new.details)
+        panel_wide: whole(v, "panelWidth", new.panel_wide, LEAST_PANEL, 4000)
+        drawer_tall: whole(v, "drawerHeight", new.drawer_tall, 120, 4000)
+        shelves: Shelves { working: js.bool(shelves, "working"), snoozed: js.bool(shelves, "snoozed"), settled: js.bool(shelves, "settled") }
+        enter_sends: flag(v, "enterSends", new.enter_sends)
+        lane: lane_of(js.str(v, "threadWidth"))
+        notify: flag(v, "notify", new.notify)
+        newer: flag(v, "lookForUpdates", new.newer)
+    }
+}
+
+pub fn Prefs.write(p: Prefs) -> str {
+    let shelves = js.object([("working", js.b(p.shelves.working)), ("snoozed", js.b(p.shelves.snoozed)), ("settled", js.b(p.shelves.settled))])
+    js.encode(js.object([
+        ("theme", js.s(p.theme.name()))
+        ("zoom", js.n(p.zoom))
+        ("width", js.n(p.wide))
+        ("height", js.n(p.tall))
+        ("sidebar", js.b(p.side))
+        ("sidebarWidth", js.n(p.side_wide))
+        ("details", js.b(p.details))
+        ("panelWidth", js.n(p.panel_wide))
+        ("drawerHeight", js.n(p.drawer_tall))
+        ("shelves", shelves)
+        ("enterSends", js.b(p.enter_sends))
+        ("threadWidth", js.s(p.lane.name()))
+        ("notify", js.b(p.notify))
+        ("lookForUpdates", js.b(p.newer))
+    ]))
+}
+
+priv fn file() -> str needs { std.sys.Env } { disk.join([disk.config_dir(), "desktop.json"]) }
+
+pub fn load() -> Prefs needs { std.sys.Env, std.sys.Fs } {
+    let text = try disk.text_of(file())
+    match move text {
+        .Ok(text) => read(text)
+        .Err(_) => Prefs {}
+    }
+}
+
+/// Writes them down. They are only about the window, so nothing is said where that fails.
+pub fn save(p: Prefs) needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let _ = try {
+        disk.make_private(disk.config_dir())?
+        disk.replace(file(), std.bytes.of_str(p.write()), 0o600)?
+    }
+}

@@ -85,10 +85,8 @@ pub fn save(c: config.Config, known: config.Config) needs { std.sys.Env, std.sys
     let dir = config_dir()
     make_private(dir)?
     let file = join([dir, "config.json"])
-    let next = "$file.${std.sys.Process.pid()}.tmp"
     let there = if exists(file) { text_of(file)? } else { "" }
-    put(next, std.bytes.of_str(config.write(c, known, there)), 0o600)?
-    rename(next, file)?
+    replace(file, std.bytes.of_str(config.write(c, known, there)), 0o600)?
 }
 
 /// Makes a folder that only its owner can look in, with those above it that are missing.
@@ -120,6 +118,21 @@ pub fn put(path: str, bytes: [u8], mode: u32) needs { std.sys.Fs } fails { Faile
         std.sys.Fs.write_all(fd, bytes)?
     } catch {
         e => fail failed(e)
+    }
+}
+
+/// Writes a whole file at once: whoever reads it, or ends this app half way, finds the old one or the new.
+pub fn replace(path: str, bytes: [u8], mode: u32) needs { std.sys.Fs, std.sys.Process } fails { Failed } {
+    let next = "$path.${std.sys.Process.pid()}.tmp"
+    try {
+        put(next, bytes, mode)?
+        rename(next, path)?
+    } catch {
+        e => {
+            // A disk that is full has no room for what is of no use.
+            remove_file(next) catch { _ => {} }
+            fail e
+        }
     }
 }
 

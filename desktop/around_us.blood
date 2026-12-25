@@ -1,0 +1,115 @@
+/// What the computer around the window is asked, by a program of its own: `ui` has no way to it.
+namespace around_us
+
+/// How long a program may take that asks nobody anything, in ms.
+const PATIENCE: i64 = 10_000
+
+/// Runs a program and gives what it said, or "". It may take so many ms, or with 0 as long as it likes.
+priv fn asked(program: str, args: Vec<str>, patience: i64 = PATIENCE) -> str needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let ran = disk.run(disk.Run { program: program.clone(), args: args.clone(), patience })
+    if ran.ok { std.text.from_utf8_lossy(ran.out).trim().clone() } else { "" }
+}
+
+/// Whether the system wants windows dark. Where it cannot be told they are.
+pub fn is_dark() -> bool needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    match disk.os() {
+        .Mac => asked("defaults", ["read", "-g", "AppleInterfaceStyle"]).lower().contains("dark")
+        .Windows => {
+            let said = asked("reg.exe", ["query", "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize", "/v", "AppsUseLightTheme"])
+            !said.contains("0x1")
+        }
+        _ => {
+            let said = asked("gsettings", ["get", "org.gnome.desktop.interface", "color-scheme"])
+            if said == "" || said.contains("default") {
+                let theme = asked("gsettings", ["get", "org.gnome.desktop.interface", "gtk-theme"])
+                return theme == "" || theme.lower().contains("dark")
+            }
+            said.contains("dark")
+        }
+    }
+}
+
+/// The files that a dialog named, one in each line. Nothing is said where the person picked none.
+priv fn picked(said: str) -> act.Reply needs { std.sys.Env, std.sys.Fs } {
+    if said == "" { return act.Reply {} }
+    let found = clip.dropped_files(said)
+    let .Some(found) = move found else { return act.failure("Those files could not be read.") }
+    // What is said with the files is why one of them cannot be sent.
+    act.Reply { clip: clip.Clip { files: found.files, text: found.problem } }
+}
+
+/// The files on the clipboard, where they were copied as files: what a window gets of those is only text.
+pub fn copied_files() -> act.Reply needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let found = clip.read_clipboard()
+    if !found.named { return act.Reply {} }
+    act.Reply { clip: clip.Clip { files: found.files, text: found.problem } }
+}
+
+/// What is on the clipboard: files, or text, and in `json` why something of it could not be taken.
+pub fn clipboard() -> act.Reply needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let found = clip.read_clipboard()
+    act.Reply { json: js.s(found.problem), clip: clip.Clip { files: found.files, text: found.text } }
+}
+
+/// What a script for Windows said in base64, as the letters of what it writes otherwise depend on the
+/// system's language.
+priv fn unpacked(said: str) -> str { std.text.from_utf8_lossy(std.enc.base64_decode_vec(std.bytes.of_str(said), .Standard) ?? []) }
+
+/// The longest side of a picture that is shown, in pixels. A larger one is made smaller first.
+const LONGEST: u32 = 1200
+
+/// Takes a picture apart: its pixels are the bytes of the one file in `clip`, and its size its colors.
+pub fn take_apart(bytes: [u8]) -> act.Reply {
+    try {
+        let caps = image.Caps { max_pixels: image.MAX_RASTER_PIXELS }
+        let whole = image.decode(bytes, caps)?
+        let most = std.num.max(whole.w, whole.h)
+        if most > LONGEST {
+            let w = std.num.max(1u32, (whole.w.to_u64() * LONGEST.to_u64() / most.to_u64()).to_u32())
+            let h = std.num.max(1u32, (whole.h.to_u64() * LONGEST.to_u64() / most.to_u64()).to_u32())
+            whole = image.resize(whole, w, h)?
+        }
+        let size: Vec<i64> = [whole.w.to_i64(), whole.h.to_i64()]
+        act.Reply { clip: clip.Clip { files: [clip.Attached { swatches: size, bytes: whole.pixels }] } }
+    } catch {
+        _ => act.failure("The picture could not be read.")
+    }
+}
+
+/// Has the person pick files with the system's own dialog, and reads them.
+pub fn pick_files() -> act.Reply needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    match disk.os() {
+        .Mac => {
+            let script = "set out to \"\"\nrepeat with each in (choose file with prompt \"Attach files\" with multiple selections allowed)\nset out to out & POSIX path of each & linefeed\nend repeat\nout"
+            picked(asked("osascript", ["-e", script], 0))
+        }
+        .Windows => {
+            // The form that nobody sees has the dialog come up over all windows.
+            let script = "Add-Type -AssemblyName System.Windows.Forms; $$over = New-Object System.Windows.Forms.Form; $$over.TopMost = $$true; $$d = New-Object System.Windows.Forms.OpenFileDialog; $$d.Multiselect = $$true; if ($$d.ShowDialog($$over) -eq 'OK') { [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($$d.FileNames -join [char]10)) }"
+            picked(unpacked(asked("powershell.exe", ["-NoProfile", "-STA", "-Command", script], 0)))
+        }
+        _ => {
+            if disk.find("zenity") is .Some(_) { return picked(asked("zenity", ["--file-selection", "--multiple", "--separator=\n", "--title=Attach files"], 0)) }
+            if disk.find("kdialog") is .Some(_) { return picked(asked("kdialog", ["--getopenfilename", "--multiple", "--separate-output"], 0)) }
+            act.failure("There is no dialog for files here. Paste a file, or type @ and its name.")
+        }
+    }
+}
+
+/// Whether there is a way to have the system say something.
+pub fn can_notify() -> bool { disk.os() != .Windows }
+
+/// Has the system say something: the first line is its title. Fails where there is no way to.
+pub fn notify(said: str) -> act.Reply needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let cut: u64 = said.find("\n") ?? said.len()
+    let title = said[..cut].clone()
+    let text = said[std.num.min(said.len(), cut + 1)..].clone()
+    let ran = if disk.os() == .Mac {
+        // The words are arguments, so nothing in them is taken for a part of the script. The first one is
+        // there for a title that begins with a dash, which would be an option in its place.
+        disk.run(disk.Run { program: "osascript", args: ["-e", "on run said", "-e", "display notification (item 3 of said) with title (item 2 of said)", "-e", "end run", "said", title, text], patience: PATIENCE })
+    } else {
+        disk.run(disk.Run { program: "notify-send", args: ["--app-name=T3 Desk", "--", title, text], patience: PATIENCE })
+    }
+    if ran.ok { act.Reply {} } else { act.failure(if disk.os() == .Mac { "The system does not take notifications from here." } else { "Notifications need notify-send, which is not here or does not work." }) }
+}

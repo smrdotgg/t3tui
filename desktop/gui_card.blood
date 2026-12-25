@@ -1,0 +1,295 @@
+/// The card with a thread's details: where it works, what changed there, and what it runs. Each line of it
+/// says what a press does, so that `card_view` only draws them.
+namespace gui
+
+/// The heights of its lines, and the room around them.
+pub const CARD_ROW: f32 = 32.0
+pub const CARD_PAD: f32 = 8.0
+/// The room between two groups of lines, with a line in its middle.
+pub const CARD_GAP: f32 = 17.0
+/// How many lines of a kind there are before the rest hides behind one that shows them.
+const FEW: i64 = 4
+
+@derive(Copy, Eq, Show)
+pub enum Tone { Plain, Quiet, Accent, Good, Warn, Bad }
+
+/// A line of the card.
+pub struct Fact {
+    pub y: f32 = 0.0
+    /// Only a word above the lines after it.
+    pub head: bool = false
+    pub sign: str = ""
+    pub tone: Tone = .Quiet
+    pub label: str
+    /// Said after the label, and at the end.
+    pub detail: str = ""
+    pub end: str = ""
+    pub key: str = ""
+    /// Lines that came and went, where that is what it shows.
+    pub added: i64 = -1
+    pub removed: i64 = 0
+    /// How much of a limit is used, from 0 to 1, or -1.
+    pub part: f32 = -1.0
+    /// Whether it turns, as something that works does.
+    pub spins: bool = false
+    pub run: Option<act.Act> = .None
+    /// The button at its end.
+    pub other_sign: str = ""
+    pub other_tip: str = ""
+    pub other: Option<act.Act> = .None
+    /// How wide its label is, and what it says at its end.
+    pub label_w: f32 = 0.0
+    pub end_w: f32 = 0.0
+}
+
+priv fn does(run: fn(mut client.Client, move act.Args) -> (), move with: act.Args) -> Option<act.Act> { .Some(act.Act { run, with }) }
+
+priv struct Facts { y: f32 = CARD_PAD, all: Vec<Fact> = [] }
+
+priv fn Facts.add(mut f: Facts, move fact: Fact) {
+    fact.y = f.y
+    f.y += CARD_ROW
+    f.all.push(fact)
+}
+
+/// Begins another group of lines.
+priv fn Facts.head(mut f: Facts, label: str, end: str) {
+    if f.all.len() > 0 { f.y += CARD_GAP }
+    if label != "" { f.add(Fact { label: label.clone(), end: end.clone(), head: true }) }
+}
+
+/// How many of a list show.
+priv fn App.few_of(a: App, name: str, count: i64) -> i64 { if a.card_open.contains(name) || count == FEW + 1 { count } else { std.num.min(count, FEW) } }
+
+priv fn Facts.more(mut f: Facts, name: str, count: i64) {
+    if count > 0 { f.add(Fact { sign: sign.CHEVRON_DOWN, label: "Show $count more", run: .Some(act.own("more", name)) }) }
+}
+
+fn App.facts(a: App) -> (Vec<Fact>, f32) {
+    let f = Facts {}
+    if a.client.session.on && a.client.session.shell.ready {
+        a.work_facts(mut f)
+        a.task_facts(mut f)
+        a.agent_facts(mut f)
+        a.background_facts(mut f)
+        a.server_facts(mut f)
+        a.automation_facts(mut f)
+        a.chat_facts(mut f)
+        a.limit_facts(mut f)
+    }
+    let tall = f.y + CARD_PAD
+    (f.all, tall)
+}
+
+priv fn App.work_facts(a: App, mut f: Facts) {
+    f.add(Fact { sign: sign.MONITOR, label: a.client.session.server.name.clone(), end: if a.client.online() { "" } else { "offline" }, run: .Some(act.of(client.chose_pick_server)) })
+    let folder = a.client.folder()
+    if folder == "" { return }
+    let git: view around.Git = a.client.around.git
+    let apart = !a.client.draft.on && store.text(a.client.thread_raw(), "worktreePath") != ""
+    f.add(Fact { sign: if apart { sign.FOLDER_GIT_2 } else { sign.FOLDER }, label: if apart { "Worktree" } else { "Local checkout" }, detail: format.base_name(folder), run: does(around.copy_folder, act.Args {}) })
+    f.add(Fact {
+        sign: sign.SQUARE_ARROW_OUT_UP_RIGHT, label: "Open in ${open.editor_name(around.editor(a.client))}", key: key_of("editor"), run: does(around.open_folder, act.Args {})
+        other_sign: sign.CHEVRON_DOWN, other_tip: "Choose another editor", other: .Some(act.of(client.chose_pick_editor))
+    })
+    for script in around.scripts(a.client) {
+        f.add(Fact { sign: sign.PLAY, label: "Run ${script.name}", detail: format.one_line(script.command), run: .Some(act.text(client.chose_script, script.command)) })
+    }
+    if !git.repository { return }
+    f.add(Fact { sign: sign.FILE_DIFF, label: "Changes", detail: if git.changed { "Uncommitted" } else { "" }, end: if git.changed { "" } else { "none" }, added: if git.changed { git.added } else { -1 }, removed: git.removed, run: does(around.show_changes, act.Args {}) })
+    let away = ""
+    if git.ahead > 0 { away.push("↑${git.ahead}") }
+    if git.ahead > 0 && git.behind > 0 { away.push(" ") }
+    if git.behind > 0 { away.push("↓${git.behind}") }
+    f.add(Fact { sign: sign.GIT_BRANCH, label: if git.branch == "" { "No branch" } else { git.branch.clone() }, end: away, run: does(around.choose_branch, act.Args {}) })
+    let now = around.doing(a.client)
+    let actions = around.git_actions(a.client)
+    if now != "" {
+        f.add(Fact { sign: sign.LOADER_CIRCLE, tone: .Accent, label: now, spins: true })
+    } else if actions.len() > 0 {
+        let first = Fact { sign: signs.of_choice("", actions[0].label), label: actions[0].label.clone(), run: .Some(actions[0].run.clone()) }
+        if actions.len() > 1 {
+            first.other_sign = sign.CHEVRON_DOWN
+            first.other_tip = "More to do with Git"
+            first.other = .Some(act.of(client.chose_pick_git))
+        }
+        f.add(first)
+    }
+    for request in around.requests(a.client) {
+        let tone: Tone = if request.state == "open" { .Good } else if request.state == "merged" { .Accent } else { .Bad }
+        f.add(Fact {
+            sign: sign.GIT_PULL_REQUEST, tone, label: "#${request.number} ${format.one_line(request.title)}", end: request.state.clone(), run: does(around.open_page, act.Args { a: request.url.clone() })
+            other_sign: sign.COPY, other_tip: "Copy the link", other: does(around.copy, act.Args { a: request.url.clone(), b: "Copied the link." })
+        })
+    }
+}
+
+priv fn App.task_facts(a: App, mut f: Facts) {
+    let at = a.client.kept()
+    if at < 0 { return }
+    let steps = a.client.session.kept[at.to_u64()].steps()
+    let count = steps.len().to_i64()
+    if count == 0 { return }
+    let done: i64 = 0
+    let now: i64 = -1
+    for i in 0..steps.len() {
+        if steps[i].status == "completed" { done += 1 } else if now < 0 { now = i.to_i64() }
+    }
+    f.head("Tasks", "$done of $count")
+    let all = a.card_open.contains("tasks") || count <= 6
+    let from: i64 = if all { 0 } else { std.num.max(0, std.num.min(count - 5, if now < 0 { count } else { now - 1 })) }
+    let to: i64 = if all { count } else { from + 5 }
+    for i in from..to {
+        let step: view store.Step = steps[i.to_u64()]
+        let runs = step.status == "running"
+        let over = step.status == "completed"
+        f.add(Fact { sign: if over { sign.CIRCLE_CHECK } else if runs { sign.LOADER_CIRCLE } else { sign.CIRCLE }, tone: if over { .Good } else if runs { .Accent } else { .Quiet }, label: format.one_line(step.text), spins: runs })
+    }
+    f.more("tasks", count - (to - from))
+}
+
+priv fn App.agent_facts(a: App, mut f: Facts) {
+    let all = around.agents(a.client)
+    if all.len() == 0 { return }
+    let count = all.len().to_i64()
+    let works = around.running(all)
+    f.head("Agents", if works > 0 { "$works running" } else { "" })
+    let most = std.num.max(works, a.few_of("agents", count))
+    for i in 0..most {
+        let agent: view store.Agent = all[i.to_u64()]
+        let title = format.one_line(agent.title)
+        let with = act.Args { a: agent.id.clone(), b: agent.run_id.clone(), c: agent.thread_id.clone(), on: agent.own, json: js.s(title) }
+        let runs = agent.active()
+        let each = Fact { sign: if runs { sign.LOADER_CIRCLE } else if agent.status == "failed" { sign.CIRCLE_ALERT } else { sign.BOT }, tone: if runs { .Accent } else if agent.status == "failed" { .Bad } else { .Quiet }, label: title, spins: runs, run: does(around.open_agent, with.clone()) }
+        if !runs {
+            each.end = format.ago(agent.ended_at, a.client.now)
+        } else {
+            if agent.started_at > 0 { each.end = format.took(a.client.now - agent.started_at) }
+            if agent.thread_id != "" || agent.run_id != "" {
+                each.other_sign = sign.SQUARE
+                each.other_tip = "Stop this agent"
+                each.other = does(around.stop_agent, with)
+            }
+        }
+        f.add(each)
+    }
+    f.more("agents", count - most)
+}
+
+priv fn App.background_facts(a: App, mut f: Facts) {
+    let tasks = around.background(a.client)
+    if tasks.len() == 0 { return }
+    let count = tasks.len().to_i64()
+    f.head("Background", "$count running")
+    let most = a.few_of("background", count)
+    for i in 0..most {
+        let task: view store.Background = tasks[i.to_u64()]
+        let spent = if task.started_at > 0 { format.took(a.client.now - task.started_at) } else { "" }
+        let each = Fact {
+            sign: if task.needs_person { sign.CIRCLE_ALERT } else if task.awaited { sign.LOADER_CIRCLE } else { sign.TERMINAL }, tone: if task.needs_person { .Warn } else if task.awaited { .Accent } else { .Good }
+            label: format.one_line(task.label), end: if task.needs_person { "needs you" } else { spent }, spins: task.awaited && !task.needs_person
+            run: does(around.open_background, act.Args { a: task.url.clone(), b: task.item_id.clone(), c: task.thread_id.clone() })
+        }
+        if task.command != "" {
+            each.other_sign = sign.COPY
+            each.other_tip = "Copy the command"
+            each.other = does(around.copy, act.Args { a: task.command.clone(), b: "Copied the command." })
+        }
+        f.add(each)
+    }
+    f.more("background", count - most)
+}
+
+priv fn App.server_facts(a: App, mut f: Facts) {
+    let first = true
+    for server in a.client.around.servers {
+        if server.thread_id != a.client.thread { continue }
+        if first { f.head("Servers", "") }
+        first = false
+        f.add(Fact {
+            sign: sign.GLOBE, tone: .Good, label: "localhost:${server.port}", detail: server.name.clone(), run: does(around.press_server, act.Args { a: server.url.clone(), n: server.port })
+            other_sign: sign.SQUARE, other_tip: "Stop this server", other: does(around.stop_server, act.Args { n: server.pid, m: server.port })
+        })
+    }
+}
+
+priv fn App.automation_facts(a: App, mut f: Facts) {
+    let first = true
+    for task in a.client.around.automations {
+        if task.thread_id != a.client.thread { continue }
+        if first { f.head("Automations", "") }
+        first = false
+        let each = Fact { sign: if task.failed { sign.CIRCLE_ALERT } else { sign.CLOCK }, tone: if task.failed { .Bad } else if task.on { .Accent } else { .Quiet }, label: format.one_line(task.title), run: does(around.pick_automation, act.Args { a: task.id.clone(), b: task.title.clone(), on: task.on }) }
+        if !task.on {
+            each.end = "paused"
+        } else if task.next_at > a.client.now {
+            let left = format.ago(a.client.now, task.next_at)
+            each.end = if left == "now" { "soon" } else { "in $left" }
+        }
+        f.add(each)
+    }
+}
+
+priv fn App.chat_facts(a: App, mut f: Facts) {
+    if a.client.parent() != "" || a.client.thread == "" { return }
+    let chats = around.side_chats(a.client)
+    let count = chats.len().to_i64()
+    f.head(if count > 0 { "Side chats" } else { "" }, "")
+    let most = a.few_of("sides", count)
+    for i in 0..most {
+        let chat: view store.ThreadRow = a.client.session.shell.threads[chats[i.to_u64()]]
+        let mark = signs.of_attention(chat.attention())
+        let id = chat.id().to_owned()
+        let title = format.one_line(chat.title())
+        f.add(Fact {
+            sign: if mark == "" { sign.MESSAGE_SQUARE } else { mark }, tone: tone_of(chat.attention()), label: title.clone(), end: format.ago(chat.activity(), a.client.now), run: .Some(act.text(client.chose_thread, id))
+            other_sign: sign.TRASH_2, other_tip: "Delete this side chat", other: does(around.delete_side_chat, act.Args { a: id, b: title })
+        })
+    }
+    f.more("sides", count - most)
+    f.add(Fact { sign: sign.MESSAGE_SQUARE_PLUS, label: "New side chat", run: .Some(act.of(client.chose_side_chat)) })
+}
+
+priv fn App.limit_facts(a: App, mut f: Facts) {
+    let selection = a.client.selection()
+    let .Some(provider) = a.client.provider(js.str(selection, "instanceId")) else { return }
+    if provider.limits.len() == 0 { return }
+    f.head("Usage", "")
+    for limit in provider.limits {
+        let each = Fact { sign: sign.GAUGE, tone: if limit.used >= 90.0 { .Bad } else if limit.used >= 75.0 { .Warn } else { .Quiet }, label: limit.label.clone(), part: (limit.used / 100.0).to_f32(), run: .Some(act.of(client.chose_usage)) }
+        each.end = "${std.f64.floor(limit.used + 0.5).to_i64()}%"
+        f.add(each)
+    }
+}
+
+/// The tone of a thread by what it wants.
+pub fn tone_of(what: store.Attention) -> Tone {
+    match what {
+        .Approval => .Warn
+        .Input => .Warn
+        .Working => .Accent
+        .Waiting => .Quiet
+        .Failed => .Bad
+        .Done => .Good
+        .Idle => .Quiet
+    }
+}
+
+/// Lays the card out: beside the thread, or under its button where it does not fit there.
+fn App.lay_card(mut a: App) needs { rule.Meter } {
+    a.facts = []
+    a.plan.over_card = NOWHERE
+    if !(a.plan.card || a.popped) || a.client.thread == "" { return }
+    let (all, full): (Vec<Fact>, f32) = a.facts()
+    a.facts = all
+    for i in 0..a.facts.len() {
+        a.facts[i].label_w = a.ruler.width(a.facts[i].label, 13.0, faces.MEDIUM)
+        a.facts[i].end_w = a.ruler.width(if a.facts[i].end == "" { a.facts[i].key.clone() } else { a.facts[i].end.clone() }, 12.0, faces.TEXT)
+        if a.facts[i].spins { a.spins = true }
+    }
+    let body = a.plan.body
+    let down = a.below_seek()
+    let tall = std.f32.min(full, std.f32.max(80.0, body.h - CARD_AWAY * 2.0 - down))
+    a.plan.over_card = ui.Rect.new(body.x + body.w - CARD - CARD_AWAY, body.y + CARD_AWAY + down, CARD, tall)
+    a.card.fit(tall, full)
+}

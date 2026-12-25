@@ -1,0 +1,99 @@
+namespace story
+
+priv fn item(id: str, kind: str, run: str, more: str) -> str { "{\"id\":\"$id\",\"type\":\"$kind\",\"ordinal\":1,\"runId\":\"$run\",\"status\":\"completed\"$more}" }
+
+/// A thread with these items and runs, as a server sends it.
+priv fn thread(items: Vec<str>, runs: str) -> store.ThreadModel { asking(items, runs, "") }
+
+/// The same with what it asks of the person.
+priv fn asking(items: Vec<str>, runs: str, requests: str) -> store.ThreadModel {
+    let m = store.ThreadModel.new("t", 0)
+    let rows: Vec<str> = []
+    for each in items { rows.push("{\"visibility\":\"local\",\"item\":$each}") }
+    let _ = m.apply(js.parse("{\"kind\":\"snapshot\",\"projection\":{\"thread\":{\"id\":\"t\"},\"visibleTurnItems\":[${std.text.join(rows, ",")}],\"runs\":[$runs],\"runtimeRequests\":[$requests]}}"))
+    m
+}
+
+/// The rows in short: what each is, and `+` where it is open.
+priv fn read(m: store.ThreadModel, turned: Vec<str>) -> str {
+    let out: Vec<str> = []
+    for each in parts(m, turned) {
+        let name: str = match each.kind {
+            .Earlier => "earlier"
+            .Said => "said"
+            .Reply => if each.ends { "answer" } else { "reply" }
+            .Plan => "plan"
+            .Head => "[${each.text}]"
+            .Going => "going"
+            .Step => if each.live { "now" } else { "step" }
+            .Batch => "batch${each.at.len()}"
+            .Agent => "agent"
+            .Todo => "todo"
+            .Asked => "asked"
+            .Approval => "approval"
+            .Note => "note"
+            .Thinking => "thinking"
+            .Sending => "sending"
+            .Queued => "queued"
+            .Problem => "problem"
+        }
+        out.push("$name${if each.open { "+" } else { "" }}")
+    }
+    std.text.join(out, " ")
+}
+
+const DONE: str = "{\"id\":\"r\",\"status\":\"completed\",\"startedAt\":\"2026-01-01T10:00:00Z\",\"completedAt\":\"2026-01-01T10:02:14Z\"}"
+const RUNS: str = "{\"id\":\"r\",\"status\":\"running\",\"startedAt\":\"2026-01-01T10:00:00Z\"}"
+
+priv fn work() -> Vec<str> {
+    [
+        item("u", "user_message", "r", ",\"text\":\"Do it\",\"createdBy\":\"user\"")
+        item("a", "assistant_message", "r", ",\"text\":\"I look first.\"")
+        item("b", "command_execution", "r", ",\"input\":\"ls\",\"exitCode\":0")
+        item("c", "command_execution", "r", ",\"input\":\"cat a\",\"exitCode\":0")
+        item("d", "assistant_message", "r", ",\"text\":\"Done.\"")
+    ]
+}
+
+test "the work of a finished turn is one row, until that is opened" {
+    let m = thread(work(), DONE)
+    assert read(m, []) == "said [Worked for 2m 14s] answer"
+    assert read(m, ["turn:a"]) == "said [Worked for 2m 14s]+ reply batch2 answer"
+    assert read(m, ["turn:a", "fold:b"]) == "said [Worked for 2m 14s]+ reply batch2+ step step answer"
+}
+
+test "an answer without work has no row over it" {
+    let m = thread([item("u", "user_message", "r", ",\"text\":\"Hi\""), item("a", "assistant_message", "r", ",\"text\":\"Hello.\"")], DONE)
+    assert read(m, []) == "said answer"
+}
+
+test "a turn that goes on shows all of its work" {
+    let items = work()
+    assert read(thread(items, RUNS), []) == "said going reply batch2 reply thinking"
+    items.push("{\"id\":\"e\",\"type\":\"command_execution\",\"ordinal\":2,\"runId\":\"r\",\"status\":\"running\",\"input\":\"make\"}")
+    assert read(thread(items, RUNS), []) == "said going reply batch2 reply now"
+}
+
+test "what a person has to see stays when the rest is folded" {
+    let items = work()
+    let _ = items.try_pop()
+    items.push("{\"id\":\"x\",\"type\":\"error\",\"ordinal\":2,\"runId\":\"r\",\"status\":\"failed\"}")
+    items.push(item("p", "compaction", "r", ""))
+    items.push(item("d", "assistant_message", "r", ",\"text\":\"Done.\""))
+    assert read(thread(items, DONE), []) == "said [Worked for 2m 14s] note note answer"
+}
+
+test "the turn that was just stopped is open" {
+    let m = thread(work(), DONE.replace("\"completed\"", "\"interrupted\""))
+    assert read(m, []) == "said [You stopped after 2m 14s]+ reply batch2 answer"
+    assert read(m, ["turn:a"]) == "said [You stopped after 2m 14s] answer"
+}
+
+test "an agent that waits for the person is not thinking" {
+    let items = work()
+    items.push("{\"id\":\"q\",\"type\":\"user_input_request\",\"ordinal\":2,\"runId\":\"r\",\"status\":\"running\",\"requestId\":\"ask\"}")
+    assert read(asking(items, RUNS, "{\"id\":\"ask\",\"status\":\"pending\"}"), []) == "said going reply batch2 reply"
+    let _ = items.try_pop()
+    items.push(item("q", "user_input_request", "r", ",\"requestId\":\"ask\""))
+    assert read(asking(items, RUNS, "{\"id\":\"ask\",\"status\":\"resolved\"}"), []) == "said going reply batch2 reply asked thinking"
+}

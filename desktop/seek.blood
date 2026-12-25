@@ -1,0 +1,80 @@
+/// Finds words in laid out text, whatever the lines that is broken into and the styles it has.
+namespace seek
+
+/// A part of a piece of text that belongs to what was found, from and to which byte. `nth` is of which
+/// of the finds in the page.
+@derive(Copy, Eq, Show)
+pub struct Part { pub nth: u64, pub run: u64, pub from: u64, pub to: u64 }
+
+/// No place.
+const NONE: u64 = std.u64.MAX
+
+/// The text of a page as it reads, and where each of its pieces begins in that.
+struct Words { text: str = "", from: Vec<u64> = [], run: Vec<u64> = [] }
+
+/// In small letters, where that leaves each letter in its place.
+pub fn small(text: str) -> str {
+    let out = text.lower()
+    if out.len() == text.len() { return out }
+    text.clone()
+}
+
+priv fn words(page: lay.Page) -> Words {
+    let out = Words {}
+    for i in 0..page.runs.len() {
+        let run: view lay.Run = page.runs[i]
+        if run.apart || run.face == faces.SIGNS { continue }
+        match run.before {
+            .Line => out.text.push("\n")
+            .Space => out.text.push(" ")
+            .Tab => out.text.push("\t")
+            .Nothing => {}
+        }
+        out.from.push(out.text.len())
+        out.run.push(i)
+        out.text.push(run.text)
+    }
+    out.text = small(out.text)
+    out
+}
+
+/// How often `query` is in the text of a page. It is in small letters.
+pub fn count(page: lay.Page, query: str) -> u64 {
+    if query == "" { return 0 }
+    let all = words(page)
+    let out: u64 = 0
+    let at: u64 = 0
+    loop {
+        let found = all.text.find_from(query, at) ?? NONE
+        if found == NONE { break }
+        out += 1
+        at = found + query.len()
+    }
+    out
+}
+
+/// The pieces of text that belong to each of what was found.
+pub fn parts(page: lay.Page, query: str) -> Vec<Part> {
+    let out: Vec<Part> = []
+    if query == "" { return out }
+    let all = words(page)
+    let (at, nth, first): (u64, u64, u64) = (0, 0, 0)
+    loop {
+        let found = all.text.find_from(query, at) ?? NONE
+        if found == NONE { break }
+        let end = found + query.len()
+        // The pieces that end before it are of no use any more.
+        while first < all.run.len() && all.from[first] + page.runs[all.run[first]].text.len() <= found { first += 1 }
+        let k = first
+        while k < all.run.len() && all.from[k] < end {
+            let size = page.runs[all.run[k]].text.len()
+            let from = if found > all.from[k] { found - all.from[k] } else { 0 }
+            let to = std.num.min(size, end - all.from[k])
+            if to > from { out.push(Part { nth, run: all.run[k], from, to }) }
+            k += 1
+        }
+        nth += 1
+        at = end
+    }
+    out
+}

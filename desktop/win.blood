@@ -1,0 +1,498 @@
+/// The window and the loop that runs it: what the person does and what the server says goes in, and what
+/// the app wants done is done, here or by a task beside this one. With nothing going on it waits, and
+/// uses no processor at all.
+namespace win
+
+const MS: u64 = 1_000_000
+/// The least time between two drawings of what comes from the server, in ns: more than an eye makes use of.
+/// What a person does shows at once.
+const FRAME: u64 = 14 * MS
+/// The least time between two drawings of anything, where the system does not hold them back itself.
+const BEAT: u64 = 5 * MS
+/// How long news is taken in before a drawing that waits, in ns.
+const PATIENCE: u64 = 10 * MS
+/// How long the pointer rests on a control before it says what it does, and how soon after another.
+const REST: u64 = 600 * MS
+const SOON: u64 = 400 * MS
+/// After how long the news of a new size is not of one in between.
+const SETTLES: u64 = 500 * MS
+
+pub struct Start {
+    pub config: config.Config
+    pub server: Option<config.Server> = .None
+    pub prefs: prefs.Prefs = prefs.Prefs {}
+    /// What to pair with, or "".
+    pub link: str = ""
+}
+
+struct Win {
+    sh: ui.Window
+    scene: ui.Scene<gui.Msg>
+    a: gui.App
+    /// When it was drawn last, and what that cost.
+    at: u64 = 0
+    cost: u64 = 0
+    /// Whether a person did something that is to show.
+    urgent: bool = true
+    /// What was laid out between two keys, and is not on screen yet.
+    owed: ui.engine.FrameKind = .Idle
+    shape: ui.PointerCursor = .Default
+    /// When something was said under the pointer last.
+    said: u64 = 0
+    over: bool = false
+    /// Whether the colors of the system were asked for since the window got the keys.
+    asked: bool = false
+    keeper: unsent.Keeper
+    /// Whether it was said already that what was written cannot be kept, and whether the window is still
+    /// here because of that.
+    unkept: bool = false
+    stays: bool = false
+    /// How large the window is whatever the size of what is in it, and when that size was changed.
+    room: (f32, f32)
+    zoomed: u64 = 0
+}
+
+/// How many tasks do what only this app asks of the system. The dialog for files keeps one of them for as
+/// long as it is open.
+const HANDS: i64 = 4
+
+/// Does what only this app asks of the system, beside the loop: it can take a while.
+priv fn do_own(shop: worker.Shop) needs { std.sys.Env, std.sys.Fs, std.sys.Process, bell.Bell } {
+    while shop.next_own() is .Some(job) {
+        let reply = match job.name {
+            "night" => act.Reply { text: if around_us.is_dark() { "dark" } else { "light" } }
+            "attach" => around_us.pick_files()
+            "copied" => around_us.copied_files()
+            "clipboard" => around_us.clipboard()
+            "picture" => around_us.take_apart(job.bytes)
+            "notify" => around_us.notify(std.text.from_utf8_lossy(job.bytes))
+            "folder" => act.Reply { on: open.open_here(open.openable(disk.config_dir())) }
+            "open" => {
+                let what = std.text.from_utf8_lossy(job.bytes)
+                act.Reply { on: open.open_here(if what.starts_with("/") { open.openable(what) } else { what }) }
+            }
+            _ => act.failure("That did not work.")
+        }
+        shop.answer(job.id, reply)
+    }
+}
+
+priv fn hands(shop: worker.Shop) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.tasks.Tasks, bell.Bell } {
+    scope {
+        let all: Vec<std.tasks.Task<(), std.tasks.NoError>> = Vec.new_linear()
+        for _ in 0..HANDS { all.push(fork { do_own(shop) }) }
+        for each in move all { each.join_ok() }
+    }
+}
+
+priv fn seed() -> u64 needs { std.sys.Random, std.sys.Clock } {
+    let bytes = std.sys.Random.bytes(8) catch { _ => return std.sys.Clock.now() }
+    let out: u64 = 0
+    for each in bytes { out = (out << 8) | each.to_u64() }
+    out
+}
+
+/// The colors that `ui` draws by itself, such as the frame of the window.
+priv fn theme(a: gui.App) -> ui.tokens.Theme { if a.dark() { .Dark } else { .Light } }
+
+/// Lays out what is shown now, and builds the picture of it.
+priv fn Win.build(mut w: Win) -> ui.engine.FrameKind needs { ui.WindowHost, rule.Meter } {
+    w.a.client.dirty = false
+    w.a.prepare()
+    // What laying out found to be old is not a reason to do it again.
+    w.a.client.dirty = false
+    w.scene.step_host_with(w.a, mut w.sh, { a, mut v => root_view.draw(mut v, a) })
+}
+
+priv fn Win.draw(mut w: Win) needs { ui.WindowHost, rule.Meter } {
+    let from = std.perf.now_ns()
+    if w.a.client.dirty { w.scene.invalidate() }
+    let kind = std.mem.replace(mut w.owed, .Idle).join(w.build())
+    let active = w.scene.wants_frame() || w.a.gliding()
+    if !(kind is .Idle) || w.sh.has_pending_submit() { let _ = w.sh.present(mut w.scene, kind, active) }
+    w.at = from
+    w.cost = std.perf.now_ns() - from
+    w.urgent = false
+    w.point()
+}
+
+/// Draws all at the size that was chosen, in a window as large as before. Off the Mac `ui` makes the
+/// window grow with what is in it, so its size is set again; not for the first time, as the size that
+/// was kept is that of a window that has grown.
+priv fn Win.zoom(mut w: Win) needs { ui.WindowHost } {
+    let had = w.sh.ui_scale()
+    let _ = w.sh.set_ui_scale((w.a.prefs.zoom * 10).to_u64())
+    let has = w.sh.ui_scale()
+    if w.room.0 == 0.0 {
+        w.room = (w.a.wide * has, w.a.tall * has)
+    } else if has != had && disk.os() != .Mac {
+        w.sh.set_logical_size(std.f32.round(w.room.0 / has).to_u32(), std.f32.round(w.room.1 / has).to_u32())
+        w.zoomed = w.a.now
+    }
+    w.a.ruler.forget()
+}
+
+/// Gives the pointer its shape, and looks what it rests on.
+priv fn Win.point(mut w: Win) needs { ui.WindowHost } {
+    let under = w.scene.hovered()
+    let shape = if (w.a.shape is .Default) && !under.is_none() && (w.a.grab is .Nothing) { ui.PointerCursor.Pointer } else { w.a.shape }
+    if shape != w.shape {
+        w.shape = shape
+        let _ = w.sh.set_cursor(shape)
+    }
+    let of = if under.is_none() { 0 } else { under.bits }
+    if of == w.a.tip.of { return }
+    let had = w.a.tip.open
+    if had { w.said = w.a.now }
+    // Another tip shows at once where one was open only just now.
+    let since = if had || w.a.now < w.said + SOON { w.a.now - REST } else { w.a.now }
+    w.a.tip = gui.Tip { of, since }
+    if of != 0 {
+        if label_of(w.scene, under) is .Some(text) {
+            w.a.tip.text = text
+            if w.scene.rect_of(under) is .Some(r) { w.a.tip.at = r }
+        }
+    }
+    if had { w.a.redraw() }
+}
+
+/// What a control was described as, where it only shows a picture.
+priv fn label_of(scene: ui.Scene<gui.Msg>, id: ui.Id) -> Option<str> {
+    let decl = scene.slab.v.decl
+    let at = decl.find(id)?
+    for mark in decl.marks {
+        if mark.node != at || mark.value_len == 0 || (mark.flags & ui.SELECTABLE) != 0 { continue }
+        let from = mark.value_at.to_u64()
+        return .Some(std.text.from_utf8_lossy(decl.bytes[from..from + mark.value_len.to_u64()].to_vec()))
+    }
+    .None
+}
+
+/// Does what the app wants done, in its order.
+priv fn Win.obey(mut w: Win, desk: net.Desk, shop: worker.Shop) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.os.Libc, ui.WindowHost, rule.Meter } {
+    w.a.settle_ready()
+    for each in move std.mem.replace(mut w.a.client.out, []) {
+        let left = desk.serve(each)
+        let .Some(what) = move left else { continue }
+        match move what {
+            .Copy(text) => { let _ = w.sh.clipboard_write(text) }
+            .Save => shop.save(w.a.client.config)
+            // Where this window is, there is a screen, which a terminal cannot be sure of.
+            .Work { id, job: .Open(url) } => shop.work(id, .Own { name: "open", bytes: std.bytes.of_str(url).clone() }, "", "")
+            .Work { id, job } => shop.work(id, job, w.a.client.session.base, w.a.client.session.server.token)
+            _ => {}
+        }
+    }
+    for each in move std.mem.replace(mut w.a.out, []) {
+        match move each {
+            .Quit => w.close()
+            .Copy(text) => { let _ = w.sh.clipboard_write(text) }
+            .Paste => w.a.pasted(w.sh.clipboard_read() ?? "")
+            .Title(text) => { let _ = w.sh.set_title(text) }
+            .Keep => prefs.save(w.a.prefs)
+            .Theme => { let _ = w.sh.set_theme(theme(w.a)) }
+            .Zoom => w.zoom()
+            .Upload { key, w: across, h: down, pixels } => {
+                let image = w.sh.upload_image(pixels, across.to_u64(), down.to_u64())
+                w.a.pictured(key, image, across.to_f32(), down.to_f32())
+            }
+            .Forget(image) => w.sh.release_image(image)
+            .Say(text) => { let _ = w.sh.a11y_announce(text, true) }
+        }
+    }
+}
+
+/// Hands over the time.
+priv fn Win.tick(mut w: Win) needs { std.sys.Env, std.sys.Fs, std.sys.Clock, zone.ZoneSys } {
+    let now = when.now()
+    w.a.now = std.perf.now_ns()
+    w.a.client.set_clock(now)
+    w.a.client.keep_zone(now)
+    w.a.tick(now)
+    w.a.glide()
+    if !w.a.tip.open && w.a.tip.text != "" && w.a.now >= w.a.tip.since + REST {
+        w.a.tip.open = true
+        let of = w.a.tip.of
+        // What it does can be another thing by now than when the pointer came.
+        if w.scene.hovered().bits == of && label_of(w.scene, w.scene.hovered()) is .Some(text) { w.a.tip.text = text }
+        w.a.redraw()
+    }
+    if w.a.moves_at() is .Some(at) && at <= w.a.now { w.a.redraw() }
+}
+
+/// Writes down what was written and not sent, so that nothing is lost when the computer goes off.
+priv fn Win.keep(mut w: Win) needs { std.sys.Fs, std.sys.Process, std.os.Libc } {
+    w.a.keeps_at = 0
+    let why = w.keeper.save(w.a.client, false)
+    if w.keeper.more { w.a.keep_soon() }
+    if why != "" && !w.unkept { w.a.client.say("What you write could not be kept for the next time: $why", true) }
+    w.unkept = why != ""
+    if !w.unkept { w.stays = false }
+}
+
+/// Writes all of it down and closes the window. Where that cannot be done the window stays, and closes when
+/// it is asked for again.
+priv fn Win.close(mut w: Win) needs { std.sys.Fs, std.sys.Process, std.os.Libc } {
+    if w.over { return }
+    let why = w.keeper.save(w.a.client, true)
+    if why != "" && !w.stays && w.a.client.leaves_some() {
+        w.stays = true
+        // That is said here already.
+        w.unkept = true
+        w.a.client.say("What you wrote could not be kept. Close the window again to end without it. $why", true)
+        return
+    }
+    w.over = true
+}
+
+priv fn Win.told(mut w: Win, move answer: worker.Answer) {
+    match move answer {
+        .Reply { id, reply } => w.a.replied(id, reply)
+        .Updates(state) => w.a.client.take_updates(state)
+        .Unsaved(why) => w.a.client.say("The settings could not be written: $why", true)
+    }
+}
+
+/// Lets `ui` have an event, and does what its controls make of it. False when the window is to close.
+priv fn Win.route(mut w: Win, ev: ui.engine.HostEvent) -> bool needs { ui.WindowHost, rule.Meter } {
+    if w.a.client.dirty {
+        // The controls have to be where they are by now.
+        w.scene.invalidate()
+        w.owed = w.owed.join(w.build())
+    }
+    let open = w.sh.route_event_with(ev, mut w.scene, mut w.a, { a, mut v => root_view.draw(mut v, a) }, { mut a, move m, move c => a.said.push(move m); c })
+    for each in move std.mem.replace(mut w.a.said, []) {
+        w.a.act(each)
+        w.urgent = true
+    }
+    open
+}
+
+/// Whether the keys are on a control that the person went to with tab.
+priv fn Win.walked(w: Win) -> bool { !w.scene.focused().is_none() && w.scene.focus_visible() }
+
+/// Takes one event of the window.
+priv fn Win.take(mut w: Win, ev: ui.engine.HostEvent) needs { ui.WindowHost, rule.Meter } {
+    if ev.kind == wake.WOKEN { return }
+    w.a.now = std.perf.now_ns()
+    let kind = ev.kind
+    let (x, y): (f32, f32) = (ev.a.to_f32() / 16.0, ev.b.to_f32() / 16.0)
+    if kind == ui.engine.EV_DOWN {
+        w.urgent = true
+        if w.a.down(x, y, ui.engine.mac_mods(ev.mods).shift) { return }
+    } else if kind == ui.engine.EV_MOVE {
+        if w.a.moved(x, y) {
+            w.urgent = true
+            return
+        }
+    } else if kind == ui.engine.EV_UP {
+        if w.a.up() {
+            w.urgent = true
+            return
+        }
+    } else if kind == ui.engine.EV_SCROLL {
+        let precise = ui.engine.wheel_precise(ev.mods)
+        let by = 0.0 - ev.b.to_f32() / 16.0
+        w.a.wheel(if precise { by } else { notches(by) }, precise)
+        w.urgent = true
+        return
+    } else if kind == ui.engine.EV_KEY || kind == ui.engine.EV_TEXT || kind == ui.engine.EV_COMMIT || kind == ui.engine.EV_PREEDIT {
+        w.urgent = true
+        if w.keyed(ev) { return }
+    } else if kind == ui.engine.EV_FOCUS || kind == ui.engine.EV_BLUR {
+        w.a.set_focused(kind == ui.engine.EV_FOCUS)
+        if kind == ui.engine.EV_FOCUS { w.a.client.work(.Own { name: "night" }, act.back("night", "")) }
+    }
+    if !w.route(ev) {
+        w.a.quit()
+        w.urgent = true
+        return
+    }
+    if kind == ui.engine.EV_RESIZE {
+        let vp = w.scene.vp()
+        w.a.resized(vp.w, vp.h)
+        // For a moment after a zoom there can still be news of the size in between.
+        if w.a.now > w.zoomed + SETTLES { w.room = (vp.w * w.sh.ui_scale(), vp.h * w.sh.ui_scale()) }
+        w.urgent = true
+    }
+    if kind == ui.engine.EV_MOVE || kind == ui.engine.EV_DOWN { w.point() }
+}
+
+/// How many notches of a wheel this is. One is told as 40 or so points, and all systems tell another number.
+priv fn notches(by: f32) -> f32 {
+    let many = std.f32.abs(by) / 40.0
+    let whole = std.f32.max(1.0, std.f32.round(many))
+    if by < 0.0 { 0.0 - whole } else { whole }
+}
+
+/// Takes a key, or text. False where it is `ui`'s, which moves through the controls with tab.
+priv fn Win.keyed(mut w: Win, ev: ui.engine.HostEvent) -> bool needs { ui.WindowHost, rule.Meter } {
+    match w.sh.event_input(ev, 0.0, 0.0) {
+        .Some(.Key { key, mods }) => {
+            if ev.kind == ui.engine.EV_TEXT {
+                if ev.b < 32 || ev.b == 127 { return true }
+                let letter: str = ""
+                letter.push_char(std.text.Char(ev.b.to_u32()))
+                // What alt makes of a letter is a letter of its own on a Mac.
+                if mods.opt && !mods.cmd && disk.os() != .Mac && (w.a.typing() is .Terminal) {
+                    w.a.alted(letter)
+                    return true
+                }
+                return w.a.text(letter)
+            }
+            // A control that was gone to with tab is pressed by the keys that press controls.
+            if w.walked() && !mods.cmd && !mods.ctrl && !mods.opt && (key is .Enter | .Space | .Tab) { return false }
+            w.a.key(key, mods)
+        }
+        .Some(.Commit { text, .. }) => w.a.text(text)
+        .Some(.Preedit { text, .. }) => {
+            w.a.compose(text)
+            true
+        }
+        _ => false
+    }
+}
+
+/// How long there is nothing to do, in ms.
+priv fn Win.rest(w: Win) -> u64 needs { std.sys.Clock } {
+    let now = std.perf.now_ns()
+    let out: u64 = 60_000
+    let next = w.a.client.next_at()
+    if next > 0 { out = std.num.min(out, std.num.max(0, next - when.now()).to_u64()) }
+    let due: Option<u64> = if w.a.client.dirty || w.a.gliding() || w.scene.wants_frame_now() || w.sh.has_pending_submit() { .Some(w.due()) } else { .None }
+    if due is .Some(at) { out = std.num.min(out, left(at, now)) }
+    if w.a.moves_at() is .Some(at) { out = std.num.min(out, left(at, now)) }
+    if !w.a.tip.open && w.a.tip.text != "" { out = std.num.min(out, left(w.a.tip.since + REST, now)) }
+    if w.a.keeps_at != 0 { out = std.num.min(out, left(w.a.keeps_at, now)) }
+    out
+}
+
+/// The milliseconds until `at`, and not a moment less.
+priv fn left(at: u64, now: u64) -> u64 { if at <= now { 0 } else { (at - now + MS - 1) / MS } }
+
+/// When the next drawing is due, where one is wanted. One that costs much leaves as much time for the rest.
+priv fn Win.due(w: Win) -> u64 {
+    if w.urgent || w.a.gliding() || !w.a.client.dirty { return w.at + BEAT }
+    w.at + std.num.max(FRAME, w.cost)
+}
+
+priv fn Win.run(mut w: Win, desk: net.Desk, shop: worker.Shop) needs { std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Process, std.os.Libc, zone.ZoneSys, ui.WindowHost, rule.Meter } {
+    let ev: [ui.engine.HostEvent; 32] = [ui.engine.HostEvent { kind: 0u32, mods: 0u32, a: 0, b: 0, t_ns: 0 }; 32]
+    w.obey(desk, shop)
+    // Whether there is more to take in already.
+    let more = false
+    while !w.over {
+        w.tick()
+        if w.a.keeps_at != 0 && w.a.keeps_at <= w.a.now { w.keep() }
+        w.obey(desk, shop)
+        let from = std.perf.now_ns()
+        more = false
+        while !w.over && !more {
+            let answer = shop.next()
+            let event = desk.next()
+            if answer is .None && event is .None { break }
+            if move answer is .Some(answer) { w.told(answer) }
+            if move event is .Some(event) { w.a.told_by(event) }
+            w.obey(desk, shop)
+            more = w.a.client.dirty && (w.urgent || std.perf.now_ns() - from > PATIENCE)
+        }
+        if w.over { break }
+        let wants = w.a.client.dirty || w.a.gliding() || w.scene.wants_frame() || w.sh.has_pending_submit() || !(w.owed is .Idle)
+        if wants && w.due() <= std.perf.now_ns() {
+            w.draw()
+            w.obey(desk, shop)
+        }
+        let n = w.sh.poll_window(if more { 0 } else { w.rest() }, mut ev, mut w.scene, ui.OutlineText {})
+        for i in 0..n {
+            w.take(ev[i])
+            w.obey(desk, shop)
+            if w.over { break }
+        }
+    }
+    w.keeper.end()
+    session.stop(mut w.a.client)
+    around.stop(mut w.a.client)
+    w.obey(desk, shop)
+}
+
+priv fn connect(desk: net.Desk, shop: worker.Shop)
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.Dns, std.sys.TlsRoots, std.sys.Process, bell.Bell } {
+    net.run(desk)
+    shop.done()
+}
+
+/// Opens the window and runs it until it is closed. Gives why it could not, or "".
+pub fn open(move start: Start) -> str
+    needs {
+        std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, std.sys.Process,
+        std.os.Libc, std.tasks.Tasks, zone.ZoneSys, http.Client, ui.WindowHost, wake.WakeSys
+    } {
+    let program = disk.program()
+    let desk = net.open("desktop") catch { e => return "The connection could not be prepared: ${e.kind.message()}" }
+    let now = when.now()
+    let a = gui.App.new(start.config.clone(), start.prefs.clone(), now, seed())
+    a.client.home = disk.home()
+    a.client.updating = a.prefs.newer
+    a.folder = disk.config_dir()
+    let sh = ui.Window.open(start.prefs.wide.to_f32(), start.prefs.tall.to_f32(), gui.NAME, theme(a), ui.SurfaceMode.Standard { unified_toolbar: true, min_w_pt: 480.0, min_h_pt: 360.0 })
+    if !sh.is_open() {
+        sh.close()
+        desk.close()
+        return "The window could not be opened. It needs a screen, and on Linux a driver for Vulkan."
+    }
+    if disk.os() == .Mac {
+        // The system's own buttons are in the first strip there.
+        a.strip = 52.0
+        a.lights = 80.0
+    }
+    a.faces = faces.load(mut sh, faces.folders(program))
+    if a.faces.missing.len() > 0 { a.client.say("Some fonts were not found beside the program: ${std.text.join(a.faces.missing, ", ")}", true) }
+    a.out.push(.Zoom)
+    let handle = sh.host_handle()
+    let scene = ui.Scene.new<gui.Msg>(start.prefs.wide.to_f32(), start.prefs.tall.to_f32())
+    let vp = scene.vp()
+    a.resized(vp.w, vp.h)
+    a.paint()
+    a.client.keep_zone(now)
+    let _ = a.client.every(when.SECOND, act.own("limits", ""))
+    a.client.work(.Own { name: "night" }, act.back("night", ""))
+    let keeper = unsent.open("${seed()}")
+    a.client.begin(start.server, keeper.left(if start.server is .Some(server) { server.id.clone() } else { "" }))
+    if start.link != "" {
+        a.client.ask_server("")
+        a.client.connect.typed = start.link.clone()
+        a.client.submit_connect()
+    }
+    a.heed()
+    a.settle_ready()
+    // Without the place of its program it only looks for newer versions, and installs none.
+    let shop = worker.open("t3desk", "", start.config, HANDS)
+    // What cannot be written now is tried again with the first change.
+    let _ = keeper.begin(a.client)
+    let w = Win { sh, scene, a, keeper, room: (0.0, 0.0) }
+    provide { wake.Bell.Window(handle), rule.Meter.Window(handle) } {
+        scope {
+            let server = fork { connect(desk, shop) }
+            let work = fork { shop.run() }
+            let own = fork { hands(shop) }
+            w.run(desk, shop)
+            w.a.prefs.wide = w.a.wide.to_i64()
+            w.a.prefs.tall = w.a.tall.to_i64()
+            prefs.save(w.a.prefs)
+            // Before all that can take a moment.
+            w.sh.set_visible(false)
+            desk.ask(.Quit)
+            shop.stop()
+            // Whatever still waits for something ends with the program.
+            if !shop.rest() { std.sys.Process.exit(0) }
+            server.join_ok()
+            work.join_ok()
+            own.join_ok()
+        }
+    }
+    let Win { sh: taken, .. } = move w
+    taken.close()
+    shop.close()
+    desk.close()
+    ""
+}

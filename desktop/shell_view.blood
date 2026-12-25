@@ -1,0 +1,260 @@
+/// Draws the drawer with a terminal: see `gui.Shell` for where its parts are, and `pane` for what is in
+/// it.
+namespace shell_view
+
+/// Cells side by side that look the same: from which column, how many, and what is written in them.
+priv struct Piece {
+    at: i64
+    cells: i64 = 1
+    text: str = ""
+    look: Look
+    /// Whether more letters can be added to it: only where all of them are one cell wide in the font.
+    open: bool = false
+}
+
+@derive(Copy)
+priv struct Look {
+    ink: ui.Color
+    fill: Option<ui.Color> = .None
+    bold: bool = false
+    line: bool = false
+    strike: bool = false
+}
+
+pub fn draw(mut v: ui.View<gui.Msg>, a: gui.App) {
+    let d = a.plan.drawer
+    if d.h <= 0.0 || d.w < 80.0 { return }
+    let s = a.skin
+    parts.at(mut v, "drawer", 0, d, parts.still(ui.Style { bg: .Some(s.canvas), clip_children: true })) { mut v =>
+        parts.fill(mut v, 0.0, 0.0, d.w, 1.0, s.faint(0.17), 0.0)
+    }
+    let at = a.shell.at
+    // A letter may be a little wider than its cell.
+    parts.at(mut v, "cells", 0, ui.Rect.new(at.x - 4.0, at.y - 2.0, at.w + 8.0, at.h + 4.0), parts.still(ui.Style { clip_children: true })) { mut v => cells(mut v, a) }
+    thumb(mut v, a)
+    if a.shell.tray.w > 0.0 { tray(mut v, a, a.shell.tray) }
+    if a.shell.list.w > 0.0 { list(mut v, a) }
+    if a.shell.note.h > 0.0 { note(mut v, a) }
+    sheet_view.tools(mut v, a, a.shell.tools, a.shell.copies, 2)
+}
+
+/// The cells, in a part that begins 4 points left of them and 2 above.
+priv fn cells(mut v: ui.View<gui.Msg>, a: gui.App) {
+    let t: view pane.Terminal = a.client.terminal
+    if !t.ready && t.problem == "" {
+        parts.text(mut v, a, "Opening the terminal", 4.0, 2.0, 240.0, gui.SHELL_HIGH, parts.ink(12.0, faces.TEXT, a.skin.muted))
+        return
+    }
+    for row in 0..a.shell.rows { line(mut v, a, t, row + a.shell.skip, 2.0 + row.to_f32() * gui.SHELL_HIGH) }
+    if a.shell.link == "" { return }
+    for each in a.shell.links {
+        let y = each.y - a.shell.skip
+        if each.url != a.shell.link || y < 0 || y >= a.shell.rows { continue }
+        parts.fill(mut v, 4.0 + each.x.to_f32() * a.shell.wide, 2.0 + y.to_f32() * gui.SHELL_HIGH + gui.SHELL_HIGH - 2.0, each.columns.to_f32() * a.shell.wide, 1.0, a.skin.text, 0.0)
+    }
+}
+
+/// Draws one row: what is behind its cells, what is selected, the letters, and the cursor.
+priv fn line(mut v: ui.View<gui.Msg>, a: gui.App, t: pane.Terminal, row: i64, y: f32) {
+    let s = a.skin
+    let wide = a.shell.wide
+    let left = 4.0
+    let cursor: i64 = if t.cursor() is .Some(at) && at.y == row { at.x } else { -1 }
+    let has_keys = (a.typing() is .Terminal) && a.client.focused
+    let shape = t.cursor_shape()
+    let solid = cursor >= 0 && has_keys && (shape is .Block)
+    let known = t.line(t.top() + row)
+    if known is .Some(known) {
+        let pieces = pieces(t, known, s, if solid { cursor } else { -1 })
+        for each in pieces {
+            if each.look.fill is .Some(fill) { back(mut v, left, wide, each.at, each.at + each.cells, y, fill) }
+        }
+        let (from, to): (i64, i64) = t.chosen_in(t.top() + row, a.shell.columns)
+        if to > from {
+            let part: f32 = if s.dark { 0.25 } else { 0.2 }
+            back(mut v, left, wide, from, to, y, skin.over(s.canvas, s.cursor, part))
+            // What a program filled itself stays so under it, as its letters are made for that.
+            for each in pieces {
+                let (first, last): (i64, i64) = (std.num.max(from, each.at), std.num.min(to, each.at + each.cells))
+                if last > first && each.look.fill is .Some(fill) { back(mut v, left, wide, first, last, y, skin.over(fill, s.cursor, part)) }
+            }
+        }
+        if solid { back(mut v, left, wide, cursor, cursor + 1, y, s.cursor) }
+        for each in pieces { write(mut v, a, each, left, y) }
+    } else if solid {
+        back(mut v, left, wide, cursor, cursor + 1, y, s.cursor)
+    }
+    if cursor < 0 || solid { return }
+    let x = left + cursor.to_f32() * wide
+    if !has_keys {
+        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x, y, wide, gui.SHELL_HIGH), fill: s.cursor.with_alpha(0.0), radius: 0.0, border_w: 1.0, border_color: s.cursor })
+    } else if shape is .Bar {
+        parts.fill(mut v, x, y, 2.0, gui.SHELL_HIGH, s.cursor, 0.0)
+    } else {
+        parts.fill(mut v, x, y + gui.SHELL_HIGH - 2.0, wide, 2.0, s.cursor, 0.0)
+    }
+}
+
+/// Fills cells from one column up to another, with edges on whole points, so that two fills side by side
+/// have no line between them.
+priv fn back(mut v: ui.View<gui.Msg>, left: f32, wide: f32, from: i64, to: i64, y: f32, color: ui.Color) {
+    let x = std.f32.round(left + from.to_f32() * wide)
+    parts.fill(mut v, x, y, std.f32.round(left + to.to_f32() * wide) - x, gui.SHELL_HIGH, color, 0.0)
+}
+
+priv fn write(mut v: ui.View<gui.Msg>, a: gui.App, each: Piece, left: f32, y: f32) {
+    let x = left + each.at.to_f32() * a.shell.wide
+    let w = each.cells.to_f32() * a.shell.wide
+    if format.trimmed(each.text) != "" { parts.text(mut v, a, each.text, x, y, w + 8.0, gui.SHELL_HIGH, parts.ink(gui.SHELL, if each.look.bold { faces.CODE_BOLD } else { faces.CODE }, each.look.ink)) }
+    if each.look.line { parts.fill(mut v, x, y + gui.SHELL_HIGH - 2.0, w, 1.0, each.look.ink, 0.0) }
+    if each.look.strike { parts.fill(mut v, x, y + gui.SHELL_HIGH / 2.0, w, 1.0, each.look.ink, 0.0) }
+}
+
+/// Whether the font draws this letter one cell wide, so that a row of them stays in its cells.
+priv fn is_even(point: u32) -> bool { point >= 0x20 && point < 0x7f || point >= 0xa1 && point < 0x250 || point >= 0x2500 && point < 0x25a0 }
+
+/// What tells the look of a cell from that of others in its page: its style, or its background where
+/// nothing was written.
+priv fn look_of(cell: vt.Cell) -> i64 {
+    if cell.tag_bits() >= vt.TAG_BG_PALETTE { return -2 - (cell.raw() & 0x3ffffff).to_i64() }
+    cell.style_id().to_i64()
+}
+
+priv fn color_of(color: vt.Color, dark: bool) -> Option<ui.Color> {
+    match color {
+        .Default => .None
+        .Indexed(at) => .Some(skin.shell_color(dark, at))
+        .Rgb { r, g, b } => .Some(skin.rgb(r.to_u32() * 0x10000 + g.to_u32() * 0x100 + b.to_u32()))
+    }
+}
+
+priv fn looks(style: vt.Style, s: skin.Skin) -> Look {
+    let bold = style.has_attr(vt.ATTR_BOLD)
+    let ink = color_of(style.fg(), s.dark) ?? s.text
+    let fill = color_of(style.bg(), s.dark)
+    if style.has_attr(vt.ATTR_REVERSE) {
+        let under = fill ?? s.canvas
+        fill = .Some(ink)
+        ink = under
+    }
+    if style.has_attr(vt.ATTR_DIM) { ink = skin.over(fill ?? s.canvas, ink, 0.55) }
+    if style.has_attr(vt.ATTR_HIDDEN) { ink = fill ?? s.canvas }
+    Look { ink, fill, bold, line: style.underline() != .None, strike: style.has_attr(vt.ATTR_STRIKE) }
+}
+
+/// Puts the cells of a row together that look the same. The cell under a solid cursor is one by itself.
+priv fn pieces(t: pane.Terminal, line: pane.Line, s: skin.Skin, cursor: i64) -> Vec<Piece> {
+    let out: Vec<Piece> = []
+    let last: i64 = -1
+    let look = Look { ink: s.text }
+    for column in 0..line.size {
+        let cell = t.cell(line, column)
+        if cell.width_bits() == vt.WIDE_TAIL { continue }
+        let next = look_of(cell)
+        if next != last || column == 0 {
+            last = next
+            look = looks(vt.resolve_cell_style(cell, t.page(line).styles.get(cell.style_id())), s)
+        }
+        let cells: i64 = if cell.width_bits() == vt.WIDE_PRIMARY { 2 } else { 1 }
+        let point = cell.codepoint()
+        if point < 0x20 { point = 0x20 }
+        let under = column == cursor
+        let even = !under && cells == 1 && cell.tag_bits() != vt.TAG_GRAPHEME && is_even(point)
+        let count = out.len()
+        let goes_on = even && count > 0 && out[count - 1].open && out[count - 1].at + out[count - 1].cells == column && same(out[count - 1].look, look)
+        if goes_on {
+            out[count - 1].cells += 1
+            out[count - 1].text.push_char(std.text.Char(point))
+            continue
+        }
+        let piece = Piece { at: column, cells, look: if under { Look { ink: s.canvas, ..look } } else { look }, open: even }
+        if cell.tag_bits() == vt.TAG_GRAPHEME { t.push_cell(line, cell, mut piece.text) } else { piece.text.push_char(std.text.Char(point)) }
+        out.push(piece)
+    }
+    out
+}
+
+priv fn same(one: Look, other: Look) -> bool {
+    let fills = match (one.fill, other.fill) {
+        (.None, .None) => true
+        (.Some(first), .Some(second)) => first == second
+        _ => false
+    }
+    fills && one.ink == other.ink && one.bold == other.bold && one.line == other.line && one.strike == other.strike
+}
+
+priv fn thumb(mut v: ui.View<gui.Msg>, a: gui.App) {
+    let r = a.shell.thumb
+    if r.h <= 0.0 { return }
+    let held = a.grab is .ShellBar
+    let near = held || (a.x >= r.x - 8.0 && a.x < r.x + 12.0 && a.y >= a.shell.at.y && a.y < a.shell.at.y + a.shell.at.h)
+    if !near && a.client.terminal.back == 0 { return }
+    parts.at(mut v, "shell-bar", 0, r, parts.still(ui.Style { bg: .Some(a.skin.faint(if near { 0.42 } else { 0.28 })), radius: 3.0 })) { _v => }
+}
+
+/// The buttons for the terminal on screen: another one, an end to this one, and the drawer away. `x` and
+/// `y` are where the first is, and `gap` is between two.
+priv fn buttons(mut v: ui.View<gui.Msg>, a: gui.App, x: f32, y: f32, back: ui.Color) {
+    let s = a.skin
+    let quiet = parts.Quiet { color: s.muted, over: s.text, fill: back, size: 14.0, radius: 5.0 }
+    parts.sign_button(mut v, a, "new-shell", ui.Rect.new(x, y, 26.0, 24.0), sign.PLUS, "New terminal (${gui.shell_key_of("n")})", quiet, gui.msg(.NewShell))
+    parts.sign_button(mut v, a, "end-shell", ui.Rect.new(x + 28.0, y, 26.0, 24.0), sign.TRASH_2, "Close this terminal (${gui.shell_key_of("w")})", quiet, gui.about(.EndShell, a.client.terminal.id))
+    parts.sign_button(mut v, a, "hide-shell", ui.Rect.new(x + 56.0, y, 26.0, 24.0), sign.X, "Hide the terminal (${gui.key_of("terminal")})", quiet, gui.msg(.Drawer))
+}
+
+priv fn tray(mut v: ui.View<gui.Msg>, a: gui.App, r: ui.Rect) {
+    let s = a.skin
+    parts.at(mut v, "tray", 0, r, parts.still(ui.Style { bg: .Some(s.canvas), border: .Some(s.line), border_w: 1.0, radius: 7.0 })) { _v => }
+    buttons(mut v, a, r.x + 2.0, r.y + 2.0, s.hover)
+}
+
+/// The list of the thread's terminals.
+priv fn list(mut v: ui.View<gui.Msg>, a: gui.App) {
+    let s = a.skin
+    let r = a.shell.list
+    parts.at(mut v, "shells", 0, r, parts.still(ui.Style { bg: .Some(s.canvas), clip_children: true })) { mut v =>
+        parts.fill(mut v, 0.0, 0.0, 1.0, r.h, s.line, 0.0)
+        parts.fill(mut v, 1.0, gui.SHELL_HEAD, r.w, 1.0, s.line, 0.0)
+    }
+    buttons(mut v, a, r.x + r.w - 86.0, r.y + 4.0, s.hover)
+    for i in 0..a.shell.tabs.len() {
+        let y = r.y + gui.SHELL_HEAD + 5.0 + i.to_f32() * gui.SHELL_ROW
+        if y + gui.SHELL_ROW > r.y + r.h { break }
+        tab(mut v, a, i, ui.Rect.new(r.x + 5.0, y, r.w - 10.0, gui.SHELL_ROW))
+    }
+}
+
+priv fn tab(mut v: ui.View<gui.Msg>, a: gui.App, i: u64, r: ui.Rect) {
+    let s = a.skin
+    let row: view pane.TerminalRow = a.shell.tabs[i]
+    let on = row.id == a.client.terminal.id
+    let over = gui.within(r, a.x, a.y) && !a.under()
+    let name = gui.tab_name(row)
+    let color = if on { s.text } else { s.muted }
+    let mark = if row.ended && row.exit_code != 0 { s.bad_text } else if row.busy { s.good_text } else { color }
+    let state = if row.ended { ", ended" } else if row.busy { ", at work" } else { "" }
+    parts.control(mut v, "shell ${row.id}", 0, r, parts.lit(if on { .Some(s.hover) } else { .None }, s.hover, 6.0), "$name$state", true, gui.about(.Shell, row.id)) { mut v =>
+        v.describe(if on { ui.SELECTED | ui.SELECTABLE } else { ui.SELECTABLE }, "$name$state")
+        parts.icon(mut v, a, sign.SQUARE_TERMINAL, 8.0, 6.5, 13.0, mark)
+        parts.text(mut v, a, name, 28.0, 0.0, r.w - 28.0 - (if over { 26.0 } else { 6.0 }), gui.SHELL_ROW, parts.ink(12.0, faces.TEXT, color))
+    }
+    if !over { return }
+    let quiet = parts.Quiet { color: s.muted, over: s.text, fill: s.line, size: 12.0, radius: 5.0 }
+    parts.sign_button(mut v, a, "end ${row.id}", ui.Rect.new(r.x + r.w - 23.0, r.y + 3.0, 20.0, 20.0), sign.X, "Close $name", quiet, gui.about(.EndShell, row.id))
+}
+
+/// What became of the shell, and what can be done about it.
+priv fn note(mut v: ui.View<gui.Msg>, a: gui.App) {
+    let s = a.skin
+    let r = a.shell.note
+    let t: view pane.Terminal = a.client.terminal
+    let bad = t.problem != "" || t.exit_code != 0
+    let said = if t.problem != "" { format.one_line(t.problem) } else if t.exit_code != 0 { "The shell ended with code ${t.exit_code}" } else { "The shell ended" }
+    parts.at(mut v, "shell-note", 0, r, parts.still(ui.Style { bg: .Some(s.canvas), clip_children: true })) { mut v =>
+        parts.fill(mut v, 0.0, 0.0, r.w, 1.0, s.line, 0.0)
+        parts.icon(mut v, a, if bad { sign.CIRCLE_ALERT } else { sign.SQUARE_TERMINAL }, 14.0, 14.0, 16.0, if bad { s.bad_text } else { s.muted })
+        parts.text(mut v, a, said, 38.0, 0.0, r.w - 38.0 - 190.0, r.h, parts.ink(13.0, faces.TEXT, s.text))
+    }
+    parts.button(mut v, a, "shell-again", ui.Rect.new(r.x + r.w - 14.0 - 172.0, r.y + 8.0, 96.0, 28.0), "Start again", .Plain, true, gui.msg(.ShellAgain))
+    parts.button(mut v, a, "shell-end", ui.Rect.new(r.x + r.w - 14.0 - 68.0, r.y + 8.0, 68.0, 28.0), "Close", .Ghost, true, gui.about(.EndShell, t.id))
+}

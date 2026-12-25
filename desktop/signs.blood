@@ -1,0 +1,122 @@
+/// Which icon stands for what: for a command by its label, a model by whose it is, and so on.
+namespace signs
+
+/// A line of a thread's menu.
+pub fn of_action(label: str) -> str {
+    if label.starts_with("New thread") { return sign.SQUARE_PEN }
+    match label {
+        "Open" => sign.ARROW_RIGHT
+        "Settle" => sign.CHECK
+        "Unsettle" => sign.UNDO_2
+        "Snooze…" => sign.CLOCK
+        "Wake" => sign.ALARM_CLOCK_OFF
+        "Pin" => sign.PIN
+        "Unpin" => sign.PIN_OFF
+        "Mark unread" => sign.CIRCLE
+        "Rename…" => sign.PENCIL
+        "Move to project…" => sign.FOLDER
+        "Archive" => sign.ARCHIVE
+        _ => ""
+    }
+}
+
+/// What a thread wants.
+pub fn of_attention(what: store.Attention) -> str {
+    match what {
+        .Approval => sign.SHIELD_QUESTION_MARK
+        .Input => sign.MESSAGE_CIRCLE_QUESTION_MARK
+        .Working => sign.CIRCLE_DASHED
+        .Waiting => sign.CIRCLE_DOT_DASHED
+        .Failed => sign.CIRCLE_ALERT
+        .Done => sign.CIRCLE_CHECK
+        .Idle => ""
+    }
+}
+
+/// The maker of a model, by the driver that runs it.
+pub fn of_driver(driver: str) -> str {
+    let name = driver.lower()
+    if name.contains("claude") || name.contains("anthropic") { return sign.LOGO_CLAUDE }
+    if name.contains("codex") || name.contains("openai") { return sign.LOGO_OPENAI }
+    if name.contains("cursor") { return sign.LOGO_CURSOR }
+    if name.contains("opencode") { return sign.LOGO_OPENCODE }
+    if name.contains("copilot") || name.contains("github") { return sign.LOGO_GITHUB }
+    if name.contains("grok") || name.contains("xai") { return sign.LOGO_XAI }
+    if name == "pi" || name.starts_with("pi-") { return sign.LOGO_PI }
+    ""
+}
+
+/// What the agent may do without asking.
+pub fn of_mode(id: str) -> str {
+    match id {
+        "approval-required" => sign.LOCK
+        "auto-accept-edits" => sign.PEN_LINE
+        "auto" => sign.SHIELD_CHECK
+        "full-access" => sign.SHIELD_OFF
+        _ => ""
+    }
+}
+
+/// A line of the palette, or of another list.
+pub fn of_choice(kind: str, label: str) -> str {
+    if kind == "thread" { return sign.MESSAGE_SQUARE }
+    if of_mode(kind) != "" { return of_mode(kind) }
+    if kind != "" { return if of_driver(kind) != "" { of_driver(kind) } else { sign.BOT } }
+    let begins: Vec<(str, str)> = [
+        ("New thread", sign.SQUARE_PEN)
+        ("Back to", sign.ARROW_LEFT)
+        ("Change model", sign.BOT)
+        ("Change permissions", sign.SHIELD_CHECK)
+        ("Plan mode", sign.LIST_TODO)
+        ("Leave plan", sign.LIST_TODO)
+        ("Implement the plan", sign.PLAY)
+        ("Stop", sign.CIRCLE_STOP)
+        ("Queued", sign.LIST_PLUS)
+        ("Find in", sign.SEARCH)
+        ("Dismiss", sign.X)
+        ("Changes", sign.FILE_DIFF)
+        ("Uncommitted", sign.FILE_DIFF)
+        ("New side chat", sign.MESSAGES_SQUARE)
+        ("Fork", sign.GIT_FORK)
+        ("Terminal", sign.TERMINAL)
+        ("New terminal", sign.TERMINAL)
+        ("Copy", sign.COPY)
+        ("Rename", sign.PENCIL)
+        ("Settle", sign.CHECK)
+        ("Unsettle", sign.UNDO_2)
+        ("Snooze", sign.CLOCK)
+        ("Wake", sign.ALARM_CLOCK_OFF)
+        ("Pin", sign.PIN)
+        ("Unpin", sign.PIN_OFF)
+        ("Move", sign.FOLDER)
+        ("Archive", sign.ARCHIVE)
+        ("Open in", sign.SQUARE_ARROW_OUT_UP_RIGHT)
+        ("Git", sign.GIT_COMMIT_HORIZONTAL)
+        ("Commit", sign.GIT_COMMIT_HORIZONTAL)
+        ("Push", sign.CLOUD_UPLOAD)
+        ("Pull", sign.CLOUD_DOWNLOAD)
+        ("Create PR", sign.GIT_PULL_REQUEST)
+        ("Switch branch", sign.GIT_BRANCH)
+        ("Create", sign.GIT_BRANCH_PLUS)
+        ("Run ", sign.PLAY)
+        ("Usage", sign.CHART_NO_AXES_COLUMN)
+        ("Hide the sidebar", sign.PANEL_LEFT)
+        ("Show the sidebar", sign.PANEL_LEFT)
+        ("Toggle the thread", sign.SQUARE_MENU)
+        ("Toggle the right", sign.PANEL_RIGHT)
+        ("Zoom in", sign.PLUS)
+        ("Zoom out", sign.MINUS)
+        ("Light theme", sign.SUN)
+        ("Dark theme", sign.MOON)
+        ("Theme of", sign.MONITOR)
+        ("Settings", sign.SETTINGS)
+        ("Add project", sign.FOLDER_PLUS)
+        ("Switch server", sign.SERVER)
+        ("Add a server", sign.PLUS)
+        ("Quit", sign.LOG_OUT)
+    ]
+    for each in begins {
+        if label.starts_with(each.0) { return each.1.clone() }
+    }
+    ""
+}

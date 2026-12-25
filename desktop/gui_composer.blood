@@ -1,0 +1,439 @@
+/// The composer: the card a message is written in, what comes out from under its top edge, and what is
+/// below it. Here is what it says and where its parts are; `compose_view` draws them.
+namespace gui
+
+/// The room around the text, and the least and the most height of that.
+pub const ROOM: f32 = 16.0
+const LEAST_TEXT: f32 = 46.0
+const MOST_TEXT: f32 = 200.0
+/// The row of controls: its height, and the room around it.
+pub const CONTROLS: f32 = 32.0
+pub const CONTROL: f32 = 28.0
+/// The room below the card.
+const BELOW: f32 = 12.0
+/// How much less wide the drawer over the card is at each side, and how much of it is under the card.
+pub const TUCK: f32 = 22.0
+pub const LAP: f32 = 16.0
+/// A picture that goes with the message, and the line of another file.
+pub const TILE_SIDE: f32 = 64.0
+pub const FILE_LINE: f32 = 26.0
+/// A line of what is offered, and of a notice.
+pub const OFFER: f32 = 30.0
+pub const NOTE: f32 = 34.0
+/// The line above the options of a question.
+pub const ASK_HEAD: f32 = 34.0
+
+/// What a press on the round button does.
+@derive(Copy, Eq, Show)
+pub enum Goes { Nothing, Send, Steer, Run, Implement, Answer, Stop }
+
+/// A file that goes with the message: its place among them, and on screen.
+@derive(Copy)
+pub struct Going { pub at: u64, pub r: ui.Rect, pub picture: bool }
+
+/// Something said over the composer, with a button.
+pub struct Note {
+    pub sign: str
+    pub tone: Tone = .Quiet
+    pub title: str
+    pub title_w: f32 = 0.0
+    pub detail: str = ""
+    pub word: str = ""
+    pub word_w: f32 = 0.0
+    pub run: act.Act
+}
+
+/// An answer that can be picked, from the top of the part that scrolls.
+pub struct Offer {
+    pub y: f32
+    pub tall: f32
+    pub label: str
+    pub detail: str
+    pub rows: Vec<lay.Row>
+    pub on: bool
+    /// The key that picks it, or "".
+    pub key: str
+}
+
+/// What the agent asks, laid out.
+pub struct Asked {
+    pub on: bool = false
+    pub head: str = ""
+    pub count: str = ""
+    pub text: str = ""
+    pub rows: Vec<lay.Row> = []
+    pub multi: bool = false
+    pub offers: Vec<Offer> = []
+    /// Where the options are, and the line above them.
+    pub r: ui.Rect = NOWHERE
+}
+
+pub struct Composer {
+    /// Whether it is there at all, and whether a message can be written: not to an agent that takes none.
+    pub on: bool = false
+    pub open: bool = true
+    pub hint: str = ""
+    pub goes: Goes = .Nothing
+    /// What the round button says of itself, and the word in it where it has one.
+    pub why: str = ""
+    pub word: str = ""
+    pub files: Vec<Going> = []
+    /// The names on the controls, and the mark of the model's maker.
+    pub model: str = ""
+    pub driver: str = ""
+    pub effort: str = ""
+    pub effort_name: str = ""
+    pub mode: str = ""
+    pub mode_id: str = ""
+    pub attach_at: ui.Rect = NOWHERE
+    pub plan_at: ui.Rect = NOWHERE
+    pub model_at: ui.Rect = NOWHERE
+    pub effort_at: ui.Rect = NOWHERE
+    pub mode_at: ui.Rect = NOWHERE
+    pub back_at: ui.Rect = NOWHERE
+    pub send_at: ui.Rect = NOWHERE
+    pub stop_at: ui.Rect = NOWHERE
+    /// What comes out from under the card, and the parts of that from the top on.
+    pub drawer: ui.Rect = NOWHERE
+    pub offers_at: ui.Rect = NOWHERE
+    pub notes: Vec<Note> = []
+    pub notes_y: f32 = 0.0
+    /// What is said below the card, and the button there.
+    pub below: str = ""
+    pub below_w: f32 = 0.0
+    pub below_word: str = ""
+    pub below_word_w: f32 = 0.0
+    /// The headline above the card of a new thread, and the settings below it.
+    pub title: str = ""
+    pub title_w: f32 = 0.0
+    pub project: str = ""
+    pub project_w: f32 = 0.0
+    pub server_w: f32 = 0.0
+    pub tree_w: f32 = 0.0
+    /// When the cursor was last brought into view.
+    pub followed: u64 = 0
+}
+
+/// Whether the agent has a question that is answered in the composer.
+pub fn App.asked_here(a: App) -> bool { a.client.panel.on && a.client.panel.kind is .Input }
+
+/// What the round button does now, and what it says of itself.
+priv fn goes_of(a: App) -> (Goes, str) {
+    let c: view client.Client = a.client
+    if a.asked_here() { return (.Answer, "Answer") }
+    let empty = format.trimmed(c.text()) == "" && c.file_count() == 0
+    if empty {
+        if c.busy() { return (.Stop, "Stop the agent (Esc)") }
+        if !c.draft.on && c.plan_ready() >= 0 { return (.Implement, "Have the agent build this plan") }
+        return (.Nothing, "Write a message first")
+    }
+    if !c.online() { return (.Nothing, "Not connected") }
+    if c.shelling() { return (.Run, "Run this in a terminal (Enter)") }
+    if c.draft.on && c.project_id() == "" { return (.Nothing, "Choose a project first") }
+    let alone = "${if disk.os() == .Mac { "⌘" } else { "Ctrl+" }}${if disk.os() == .Mac { "↩" } else { "Enter" }}"
+    if c.at_work() { return (.Steer, "Send into the current turn, or $alone to queue it") }
+    (.Send, "Send")
+}
+
+priv fn hint_of(a: App) -> str {
+    let c: view client.Client = a.client
+    if a.asked_here() {
+        let .Some(question) = c.asked_now() else { return "" }
+        if !question.custom { return "Choose an option above" }
+        return if question.options.len() == 0 { "Type your answer" } else { "Type your own answer, or leave this empty to use the option above" }
+    }
+    if c.draft.on && c.project_id() == "" { return "Choose a project above to start a thread" }
+    if c.draft.on && c.planning() { return "Describe what to plan" }
+    if c.plan_ready() >= 0 { return "Say what to change, or leave this empty to build the plan" }
+    if c.at_work() { return "Tell the agent something, or @ for files" }
+    "Ask anything. @ files, $$ skills, / commands"
+}
+
+priv fn retry(mut c: client.Client, move _with: act.Args) { session.reconnect(mut c) }
+
+priv fn pair_again(mut c: client.Client, move _with: act.Args) { c.ask_server("") }
+
+/// The agents and side chats of the thread on screen that wait for a person.
+priv fn waiting_notes(a: App, mut out: Vec<Note>) {
+    let own: view str = a.client.thread
+    if own == "" { return }
+    for i in 0..a.client.session.shell.threads.len() {
+        let row: view store.ThreadRow = a.client.session.shell.threads[i]
+        let lineage = js.get(row.raw, "lineage")
+        let approval = row.attention() is .Approval
+        if store.text(lineage, "parentThreadId") != own || !(approval || row.attention() is .Input) { continue }
+        let title = if js.bool(lineage, "sideChat") { "A side chat waits for you" } else { "An agent waits for you" }
+        let (id, name): (str, str) = (row.id().to_owned(), format.one_line(row.title()))
+        out.push(Note { sign: sign.TRIANGLE_ALERT, tone: .Warn, title, detail: name, word: if approval { "Open approval" } else { "Open question" }, run: act.text(client.chose_thread, id) })
+    }
+}
+
+priv fn notes_of(a: App) -> Vec<Note> {
+    let out: Vec<Note> = []
+    let s: view session.Session = a.client.session
+    if s.phase is .Blocked {
+        out.push(Note { sign: sign.UNPLUG, tone: .Warn, title: "${s.server.name} does not know this device any more", detail: format.one_line(s.problem), word: "Pair again", run: act.of(pair_again) })
+    } else if s.phase is .Offline {
+        let wait = std.num.max(0, (s.retry_at - a.client.now + 999) / 1000)
+        out.push(Note { sign: sign.WIFI_OFF, tone: .Warn, title: "${s.server.name} is offline", detail: if wait > 0 { "Trying again in ${wait}s" } else { "Trying again" }, word: "Try now", run: act.of(retry) })
+    }
+    waiting_notes(a, mut out)
+    out
+}
+
+/// Whether the keys 1 to 9 pick an answer by themselves: not where one can be typed.
+pub fn App.digits_pick(a: App) -> bool { a.client.asked_now() is .Some(question) && !question.custom }
+
+fn App.lay_asked(mut a: App, wide: f32) needs { rule.Meter } {
+    a.asked = Asked {}
+    if !a.asked_here() { return }
+    let .Some(question) = a.client.asked_now() else { return }
+    let total = a.client.questions().len()
+    let out = Asked { on: true, head: if question.header == "" { "Question" } else { question.header.clone() }, multi: question.multi, text: format.clean(question.text) }
+    if total > 1 { out.count = "${a.client.panel.step + 1}/$total" }
+    out.rows = lay.rows(out.text, mut a.ruler, 14.0, faces.TEXT, wide - ROOM * 2.0)
+    let y = out.rows.len().to_f32() * 20.0 + 6.0
+    let digits = !question.custom
+    let alt = if disk.os() == .Mac { "⌥" } else { "Alt+" }
+    for i in 0..question.options.len() {
+        let each: view client.Answer = question.options[i]
+        let rows: Vec<lay.Row> = if each.detail == "" { [] } else { lay.rows(each.detail, mut a.ruler, 12.0, faces.TEXT, wide - 24.0 - 26.0 - 60.0) }
+        let tall = 12.0 + 20.0 + rows.len().to_f32() * 16.0
+        let on = if question.multi { a.client.panel.picked.contains(each.value) } else { a.client.panel.at == i.to_i64() && a.answer.text == "" }
+        out.offers.push(Offer { y, tall, label: each.label.clone(), detail: each.detail.clone(), rows, on, key: if i >= 9 { "" } else if digits { "${i + 1}" } else { "$alt${i + 1}" } })
+        y += tall
+    }
+    a.asking.fit(std.f32.min(y + 4.0, std.f32.max(120.0, std.f32.min(384.0, a.plan.body.h * 0.4))), y + 4.0)
+    a.asked = out
+}
+
+/// Places the controls from the right end of their row to the left.
+fn App.lay_controls(mut a: App, r: ui.Rect) needs { rule.Meter } {
+    let y = r.y + r.h - 8.0 - CONTROLS
+    let mid = y + (CONTROLS - CONTROL) / 2.0
+    let end = r.x + r.w - 8.0
+    let wide = r.w >= 560.0
+    a.composer.attach_at = ui.Rect.new(r.x + 8.0, mid, CONTROL, CONTROL)
+    if a.client.planning() { a.composer.plan_at = ui.Rect.new(r.x + 8.0 + CONTROL + 2.0, mid, 8.0 + 16.0 + 6.0 + std.f32.ceil(a.ruler.width("Plan", 14.0, faces.MEDIUM)) + 9.0, CONTROL) }
+    let goes = a.composer.goes
+    if goes is .Answer {
+        let total = a.client.questions().len().to_i64()
+        a.composer.word = if a.client.panel.sending { "Sending" } else if a.client.panel.step + 1 < total { "Next" } else if total > 1 { "Send answers" } else { "Send answer" }
+    } else if goes is .Implement {
+        a.composer.word = "Build plan"
+    }
+    if a.composer.word == "" {
+        a.composer.send_at = ui.Rect.new(end - CONTROLS, y, CONTROLS, CONTROLS)
+        end -= CONTROLS + 8.0
+    } else {
+        if a.client.busy() {
+            a.composer.stop_at = ui.Rect.new(end - CONTROL, mid, CONTROL, CONTROL)
+            end -= CONTROL + 6.0
+        }
+        let w = std.f32.ceil(a.ruler.width(a.composer.word, 14.0, faces.MEDIUM)) + 24.0
+        a.composer.send_at = ui.Rect.new(end - w, mid, w, CONTROL)
+        end -= w + 8.0
+        if goes is .Answer && a.client.panel.step > 0 {
+            a.composer.back_at = ui.Rect.new(end - 78.0, mid, 78.0, CONTROL)
+            end -= 78.0 + 8.0
+        }
+    }
+    if goes is .Answer && !wide { return }
+    let least = a.composer.attach_at.x + CONTROL + a.composer.plan_at.w + 12.0
+    if a.composer.mode != "" && !a.client.draft.on {
+        let w = 8.0 + 16.0 + (if wide { 6.0 + std.f32.ceil(a.ruler.width(a.composer.mode, 14.0, faces.MEDIUM)) } else { 0.0 }) + 8.0
+        a.composer.mode_at = ui.Rect.new(end - w, mid, w, CONTROL)
+        end -= w + 2.0
+    }
+    if a.composer.effort != "" {
+        let w = 8.0 + std.f32.ceil(a.ruler.width(a.composer.effort, 14.0, faces.MEDIUM)) + 8.0
+        if end - w - least > 60.0 {
+            a.composer.effort_at = ui.Rect.new(end - w, mid, w, CONTROL)
+            end -= w
+        }
+    }
+    let w = std.f32.min(8.0 + 16.0 + 6.0 + std.f32.ceil(a.ruler.width(a.composer.model, 14.0, faces.MEDIUM)) + 8.0, end - least)
+    if w >= 40.0 { a.composer.model_at = ui.Rect.new(end - w, mid, w, CONTROL) }
+}
+
+/// Says how a new thread will be set up: above its card, and below that.
+fn App.lay_draft(mut a: App) needs { rule.Meter } {
+    let project = a.client.project_id()
+    a.composer.project = if project == "" { "a project" } else { a.client.project_name(project) }
+    a.composer.title = "What should we build in"
+    let size: f32 = if a.plan.lane.w < 520.0 { 22.0 } else { 30.0 }
+    a.composer.title_w = std.f32.ceil(a.ruler.width("${a.composer.title} ", size, faces.STRONG))
+    a.composer.project_w = std.f32.ceil(a.ruler.width(a.composer.project, size, faces.STRONG))
+    a.composer.server_w = std.f32.ceil(a.ruler.width(a.client.session.server.name, 12.0, faces.TEXT))
+    a.composer.tree_w = std.f32.ceil(a.ruler.width(tree_word(a.client.draft.worktree), 12.0, faces.TEXT))
+}
+
+/// How the setting of where a new thread works is called.
+pub fn tree_word(apart: bool) -> str { if apart { "New worktree" } else { "Current checkout" } }
+
+/// Whether the thread is put away, and what is said of that below the card.
+fn App.lay_below(mut a: App) needs { rule.Meter } {
+    let row = a.client.row()
+    if row < 0 || a.client.draft.on { return }
+    let now = a.client.now
+    let thread: view store.ThreadRow = a.client.session.shell.threads[row.to_u64()]
+    match thread.section(now) {
+        .Snoozed => {
+            let until = thread.snoozed_until()
+            a.composer.below = if until == snooze.NEVER { "Snoozed until you wake it" } else { "Snoozed, ${snooze.wakes_in(until, now)} left" }
+            a.composer.below_word = "Wake now"
+        }
+        .Settled => {
+            a.composer.below = "Settled ${said_ago(thread.since(.Settled), now)}"
+            a.composer.below_word = "Unsettle"
+        }
+        _ => return
+    }
+    a.composer.below_w = std.f32.ceil(a.ruler.width(a.composer.below, 12.0, faces.TEXT))
+    a.composer.below_word_w = std.f32.ceil(a.ruler.width(a.composer.below_word, 12.0, faces.MEDIUM))
+}
+
+/// How long ago something was, as a sentence says it.
+pub fn said_ago(at: i64, now: i64) -> str {
+    let ago = format.ago(at, now)
+    if ago == "now" || ago == "" { "just now" } else { "$ago ago" }
+}
+
+/// Lays out the composer, and says from where on the thread is hidden behind it.
+fn App.lay_composer(mut a: App) needs { rule.Meter } {
+    let followed = a.composer.followed
+    a.composer = Composer { followed }
+    a.asked = Asked {}
+    a.plan.composer = NOWHERE
+    a.plan.dock = a.plan.body.y + a.plan.body.h
+    if !a.client.session.on || (a.client.thread == "" && !a.client.draft.on) || a.plan.lane.w <= 0.0 { return }
+    let (body, lane): (ui.Rect, ui.Rect) = (a.plan.body, a.plan.lane)
+    a.composer.on = true
+    a.composer.open = !a.client.read_only()
+    let (goes, why): (Goes, str) = goes_of(a)
+    a.composer.goes = goes
+    a.composer.why = why
+    a.composer.hint = hint_of(a)
+    let selection = a.client.selection()
+    a.composer.model = a.client.model_label()
+    if a.client.provider(js.str(selection, "instanceId")) is .Some(provider) { a.composer.driver = provider.driver.clone() }
+    let effort = a.client.effort()
+    if !(effort is .Null) {
+        a.composer.effort = a.client.option_label(effort)
+        a.composer.effort_name = js.str(effort, "label")
+    }
+    a.composer.mode_id = a.client.runtime_mode()
+    a.composer.mode = client.mode_label(a.composer.mode_id)
+    a.lay_below()
+    let below: f32 = if a.composer.below == "" { BELOW } else { 30.0 }
+    if !a.composer.open {
+        a.plan.composer = ui.Rect.new(lane.x, body.y + body.h - below - 44.0, lane.w, 44.0)
+        a.plan.dock = a.plan.composer.y
+        return
+    }
+    // The card, from its text on.
+    let place: Place = if a.asked_here() { .Answer } else { .Message }
+    let wide = lane.w - ROOM * 2.0
+    let count = a.client.file_count()
+    let files: f32 = 0.0
+    let pictures: u64 = 0
+    let others: u64 = 0
+    let across = std.num.max(1, ((wide + 8.0) / (TILE_SIDE + 8.0)).to_i64()).to_u64()
+    if count > 0 && place is .Message {
+        for each in a.client.attached[a.client.files_at().to_u64()].files { if each.image { pictures += 1 } else { others += 1 } }
+        if pictures > 0 { files += ((pictures + across - 1) / across).to_f32() * (TILE_SIDE + 8.0) + 4.0 }
+        if others > 0 { files += others.to_f32() * FILE_LINE + 8.0 }
+    }
+    if place is .Message { a.message.lay(mut a.ruler, TEXT, faces.TEXT, wide) } else { a.answer.lay(mut a.ruler, TEXT, faces.TEXT, wide) }
+    let full = a.pen(place).rows.len().to_f32() * HIGH
+    let text = std.f32.ceil(lay.within(full, if a.client.draft.on { 68.0 } else { LEAST_TEXT }, std.f32.max(LEAST_TEXT, std.f32.min(MOST_TEXT, body.h * 0.4))))
+    let tall = ROOM + files + text + 8.0 + CONTROLS + 8.0
+    let y = body.y + body.h - below - tall
+    if a.client.draft.on {
+        a.lay_draft()
+        y = std.f32.max(body.y + 64.0, std.f32.min(y - 36.0, std.f32.floor(body.y + body.h * 0.5 - 80.0)))
+    }
+    let r = ui.Rect.new(lane.x, std.f32.floor(y), lane.w, tall)
+    a.plan.composer = r
+    if files > 0.0 {
+        let (tile, line): (u64, u64) = (0, 0)
+        let from = r.y + ROOM + (if pictures > 0 { ((pictures + across - 1) / across).to_f32() * (TILE_SIDE + 8.0) + 4.0 } else { 0.0 })
+        let slot = a.client.files_at().to_u64()
+        for i in 0..count.to_u64() {
+            if a.client.attached[slot].files[i].image {
+                a.composer.files.push(Going { at: i, picture: true, r: ui.Rect.new(r.x + ROOM + (tile % across).to_f32() * (TILE_SIDE + 8.0), r.y + ROOM + (tile / across).to_f32() * (TILE_SIDE + 8.0), TILE_SIDE, TILE_SIDE) })
+                tile += 1
+            } else {
+                a.composer.files.push(Going { at: i, picture: false, r: ui.Rect.new(r.x + ROOM, from + line.to_f32() * FILE_LINE, wide, FILE_LINE) })
+                line += 1
+            }
+        }
+    }
+    let at = ui.Rect.new(r.x, r.y + files, r.w, ROOM + text + 4.0)
+    a.fields.push(Field { place, at, x: r.x + ROOM, y: r.y + files + ROOM, size: TEXT, face: faces.TEXT, high: HIGH })
+    a.follow_cursor(place, text, full)
+    a.lay_controls(r)
+    a.lay_drawer(r)
+}
+
+/// Keeps the line of the cursor in view when that moved, in a text that is longer than its room.
+fn App.follow_cursor(mut a: App, place: Place, room: f32, full: f32) {
+    let y = a.pen(place).caret_row().to_f32() * HIGH
+    let moved = a.pen(place).moved
+    let at = a.pen(place).scroll
+    if moved != a.composer.followed {
+        at = lay.within(at, y + HIGH - room, y)
+        a.composer.followed = moved
+    }
+    at = lay.within(at, 0.0, std.f32.max(0.0, full - room))
+    if place is .Answer { a.answer.scroll = at } else { a.message.scroll = at }
+}
+
+/// Lays out what comes out from under the card's top edge: what is offered, the question, and notices.
+fn App.lay_drawer(mut a: App, r: ui.Rect) needs { rule.Meter } {
+    let wide = r.w - TUCK * 2.0
+    a.lay_asked(wide)
+    a.composer.notes = if a.client.draft.on { [] } else { notes_of(a) }
+    let tall: f32 = 0.0
+    let notes = a.composer.notes.len()
+    if notes > 0 {
+        for i in 0..notes {
+            a.composer.notes[i].title_w = std.f32.ceil(a.ruler.width(a.composer.notes[i].title, 12.0, faces.MEDIUM))
+            a.composer.notes[i].word_w = std.f32.ceil(a.ruler.width(a.composer.notes[i].word, 12.0, faces.MEDIUM))
+        }
+        tall += notes.to_f32() * NOTE
+        a.composer.notes_y = r.y - tall
+    }
+    if a.asked.on {
+        let asks = ASK_HEAD + a.asking.room
+        a.asked.r = ui.Rect.new(r.x + TUCK, r.y - tall - asks, wide, asks)
+        tall += asks
+    }
+    a.plan.dock = r.y - tall
+    let offered = a.client.completions.len()
+    if offered > 0 {
+        let full = offered.to_f32() * OFFER + 8.0
+        let room = std.f32.min(full, std.f32.max(OFFER * 2.0, std.f32.min(288.0, r.y - tall - a.plan.body.y - 16.0)))
+        a.offers.fit(room, full)
+        let at = a.client.completion_at
+        if at != a.offered_at {
+            a.offered_at = at
+            a.offers.reveal(4.0 + at.to_f32() * OFFER, 4.0 + (at + 1).to_f32() * OFFER, 4.0)
+        }
+        a.composer.offers_at = ui.Rect.new(r.x + TUCK, r.y - tall - room, wide, room)
+        tall += room
+    } else {
+        a.offers.jump(0.0)
+        a.offered_at = 0
+    }
+    if tall > 0.0 { a.composer.drawer = ui.Rect.new(r.x + TUCK, r.y - tall, wide, tall + LAP) }
+}
+
+/// Goes back to the question before this one.
+fn App.previous_question(mut a: App) {
+    if a.client.panel.step <= 0 { return }
+    a.client.panel.step -= 1
+    a.client.panel.at = 0
+    a.client.panel.picked = []
+    a.client.panel.custom = ""
+}

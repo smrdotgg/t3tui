@@ -1,0 +1,502 @@
+/// The settings: their chapters, and what is in each. A setting is a title, what there is to know of it,
+/// and a control at its end. `options_view` draws them.
+namespace gui
+
+pub struct Chapter { pub name: str, pub sign: str, pub group: str = "" }
+
+pub const CHAPTERS: [Chapter; 6] = [
+    Chapter { name: "General", sign: sign.SETTINGS_2 }
+    Chapter { name: "Appearance", sign: sign.PALETTE }
+    Chapter { name: "Keyboard", sign: sign.KEYBOARD }
+    Chapter { name: "Providers", sign: sign.BOT, group: "Agents" }
+    Chapter { name: "Servers", sign: sign.SERVER, group: "Connections" }
+    Chapter { name: "About", sign: sign.INFO, group: "T3 Desk" }
+]
+
+/// The control at the end of a setting.
+pub enum Knob {
+    Nothing
+    Switch(bool)
+    /// What is chosen now, of a menu.
+    Choice(str)
+    Press(str)
+    /// A value between a button for less and one for more.
+    Steps(str)
+    Keys(Vec<str>)
+    Word(str)
+    /// The three themes, as pictures of a window.
+    Themes
+}
+
+pub struct Setting {
+    /// The heading above it, where one begins, and what can be done with all under that: its label, and
+    /// what `App.set` knows it by.
+    pub head: str = ""
+    pub does: str = ""
+    pub does_name: str = ""
+    pub title: str = ""
+    pub detail: str = ""
+    pub sign: str = ""
+    /// A dot before the detail, or none where it is `Plain`.
+    pub dot: Tone = .Plain
+    pub knob: Knob = .Nothing
+    /// What it sets, for `App.set`, and of which: a server has a number.
+    pub name: str = ""
+    pub n: i64 = 0
+    /// Whether it has a menu of its own at its end.
+    pub more: bool = false
+    // Where it is, from the top of the page. The heading is above that.
+    pub head_y: f32 = 0.0
+    pub does_w: f32 = 0.0
+    pub y: f32 = 0.0
+    pub tall: f32 = 0.0
+    pub rows: Vec<lay.Row> = []
+    pub knob_w: f32 = 0.0
+    /// Whether the control is under the text, where there is no room beside it.
+    pub low: bool = false
+    /// Whether it is the last one under its heading.
+    pub last: bool = false
+}
+
+/// A setting that was found by its words, and the chapter it is in.
+pub struct Hit {
+    pub chapter: u64
+    pub title: str
+    pub at: u64
+}
+
+pub struct Options {
+    pub list: Vec<Setting> = []
+    pub hits: Vec<Hit> = []
+    /// The row of what was found that the keys are on.
+    pub at: i64 = 0
+    /// The setting that was gone to, so that it is seen, and since when.
+    pub lit: i64 = -1
+    pub since: u64 = 0
+    /// Whether that is to be brought into view with the next drawing.
+    pub seek: bool = false
+}
+
+/// How long a setting that was found stands out, in ns.
+pub const GLOW: u64 = 1_400_000_000
+/// The rows of the chapters, of what was found, and of a heading.
+pub const NAV_ROW: f32 = 32.0
+pub const NAV_HIT: f32 = 46.0
+pub const NAV_FIRST: f32 = 60.0
+pub const NAV_HEAD: f32 = 40.0
+/// The picture of a theme.
+pub const THEME_GAP: f32 = 12.0
+
+priv fn setting(title: str, detail: str, name: str, move knob: Knob) -> Setting { Setting { title: title.clone(), detail: detail.clone(), name: name.clone(), knob } }
+
+/// Adds some settings with a heading above the first.
+priv fn add(mut out: Vec<Setting>, head: str, move all: Vec<Setting>) {
+    let at = out.len()
+    for each in move all { out.push(each) }
+    if at < out.len() { out[at].head = head.clone() }
+}
+
+// What is in the chapters.
+
+fn App.chapter(a: App, at: u64) -> Vec<Setting> {
+    let out: Vec<Setting> = []
+    match at {
+        0 => {
+            let send = if a.prefs.enter_sends { "Enter" } else { mod_enter() }
+            add(mut out, "Messages", [setting("Send with", "Shift+Enter always begins a new line.", "send", .Choice(send))])
+            if around_us.can_notify() {
+                add(mut out, "Notifications", [setting("Tell me about threads", "When one is done, has failed or waits for you, and this window is in the background.", "notify", .Switch(a.prefs.notify))])
+            }
+            add(mut out, "Window", [
+                setting("Sidebar", "", "side", .Switch(a.prefs.side))
+                setting("Thread details", "The branch, the pull request, ports and limits, in a card beside the thread.", "details", .Switch(a.prefs.details))
+            ])
+        }
+        1 => {
+            add(mut out, "Theme", [setting("", "", "theme", .Themes)])
+            add(mut out, "Size", [
+                setting("Zoom", "", "zoom", .Steps("${a.prefs.zoom}%"))
+                setting("Width of a thread", "", "lane", .Choice(lane_word(a.prefs.lane)))
+            ])
+        }
+        2 => return key_settings()
+        3 => return a.agent_settings()
+        4 => return a.server_settings()
+        _ => return a.about_settings()
+    }
+    out
+}
+
+priv fn lane_word(l: prefs.Lane) -> str {
+    match l {
+        .Even => "Comfortable"
+        .Wide => "Wide"
+        .Full => "Full"
+    }
+}
+
+priv fn mod_enter() -> str { if disk.os() == .Mac { "⌘Enter" } else { "Ctrl+Enter" } }
+
+/// All shortcuts, by what they are for.
+priv fn key_settings() -> Vec<Setting> {
+    let mac = disk.os() == .Mac
+    let cmd = if mac { "⌘" } else { "Ctrl+" }
+    let own = if mac { "⌘" } else { "Ctrl+Shift+" }
+    let out: Vec<Setting> = []
+    let app: Vec<(str, str)> = [
+        ("Search commands and threads", "palette"), ("New thread", "new"), ("Search the threads", "search"), ("Settings", "settings"), ("Usage", "usage")
+        ("Larger", "larger"), ("Smaller", "smaller"), ("Size of the text as at first", "size"), ("Quit", "quit")
+    ]
+    let parts: Vec<(str, str)> = [("Sidebar", "side"), ("Thread details", "details"), ("Right panel", "panel"), ("Right panel in all the room", "widen"), ("Terminal", "terminal"), ("Changes", "changes")]
+    let thread: Vec<(str, str)> = [("Find in the thread", "seek"), ("Settle", "settle"), ("Pin", "pin"), ("Open in an editor", "editor"), ("Queued messages", "queued"), ("Stop the agent", "stop")]
+    let message: Vec<(str, str)> = [("Model", "model"), ("Effort and other options", "options"), ("Permissions", "mode"), ("Plan mode", "plan")]
+    for (head, all) in [("App", app), ("Parts of the window", parts), ("Thread", thread), ("Message", message)] {
+        let rows: Vec<Setting> = []
+        for (title, command) in all { rows.push(setting(title, "", "", .Keys([key_of(command)]))) }
+        if head == "Message" {
+            rows.push(setting("Queue it while the agent works", "", "", .Keys([mod_enter()])))
+            rows.push(setting("New line", "", "", .Keys(["Shift+Enter"])))
+            rows.push(setting("Messages that were sent before", "", "", .Keys(["↑", "↓"])))
+            rows.push(setting("Name a file or a command", "", "", .Keys(["@", "/", "$$"])))
+        }
+        add(mut out, head, move rows)
+    }
+    add(mut out, "Terminal", [
+        setting("Copy and paste", "", "", .Keys(["${own}C", "${own}V"]))
+        setting("New terminal", "", "", .Keys(["${own}N"]))
+        setting("Close the terminal", "", "", .Keys(["${own}W"]))
+        setting("Next and previous terminal", "", "", .Keys(["Ctrl+PgDn", "Ctrl+PgUp"]))
+        setting("Look back", "", "", .Keys(["Shift+PgUp", "Shift+PgDn"]))
+    ])
+    add(mut out, "Usage", [
+        setting("Cost, tokens and limits", "", "", .Keys(["C", "T", "L"]))
+        setting("Period", "", "", .Keys(["${cmd}Shift+1", "to", "4"]))
+        setting("Read it again", "", "", .Keys(["R"]))
+    ])
+    out
+}
+
+/// The agents that the server can run, and how each is.
+fn App.agent_settings(a: App) -> Vec<Setting> {
+    let out: Vec<Setting> = []
+    for each in a.client.session.providers {
+        let row = setting(each.name, "", "", if each.version == "" { Knob.Nothing } else { Knob.Word(each.version.clone()) })
+        row.sign = signs.of_driver(each.driver)
+        if row.sign == "" { row.sign = sign.BOT }
+        let (said, dot): (str, Tone) = if !each.installed {
+            ("Not installed", .Quiet)
+        } else if !each.enabled {
+            ("Turned off", .Quiet)
+        } else if each.signed_out {
+            (if each.problem == "" { "Nobody is signed in" } else { each.problem.clone() }, .Warn)
+        } else if each.state == "error" {
+            (if each.problem == "" { "Does not work" } else { each.problem.clone() }, .Bad)
+        } else if each.state == "warning" && each.problem != "" {
+            (each.problem.clone(), .Warn)
+        } else {
+            (if each.plan == "" { "Ready" } else { each.plan.clone() }, .Good)
+        }
+        row.detail = if each.models.len() > 0 && each.enabled { "${format.clean(said.replace("`", ""))} · ${format.plural(each.models.len().to_i64(), "model")}" } else { format.clean(said.replace("`", "")) }
+        row.dot = dot
+        out.push(row)
+    }
+    if out.len() == 0 { out.push(setting("No agents yet", "The server has not said which it can run.", "", .Nothing)) }
+    out[0].head = "Agents on ${a.client.session.server.name}"
+    out[0].does = if a.client.looking { "Looking" } else { "Look again" }
+    out[0].does_name = "agents"
+    out
+}
+
+fn App.server_settings(a: App) -> Vec<Setting> {
+    let out: Vec<Setting> = []
+    let n: i64 = 0
+    for each in a.client.config.servers {
+        let used = a.client.session.on && each.id == a.client.session.server.id
+        let way = if each.ssh == "" { each.base.clone() } else { "${each.ssh}, over SSH" }
+        let row = setting(each.name, way, "server", if used { Knob.Nothing } else { Knob.Press("Use") })
+        row.sign = sign.SERVER
+        row.n = n
+        row.more = true
+        if used {
+            let (said, dot): (str, Tone) = match a.client.session.phase {
+                .Online => ("Connected", .Good)
+                .Offline => ("Offline", .Bad)
+                .Blocked => ("Has to be paired again", .Warn)
+                _ => ("Connecting", .Warn)
+            }
+            row.detail = "$said · $way"
+            row.dot = dot
+        }
+        out.push(row)
+        n += 1
+    }
+    if out.len() == 0 { return out }
+    out[0].head = "Servers"
+    out[0].does = "Add a server"
+    out[0].does_name = "add-server"
+    out
+}
+
+fn App.about_settings(a: App) -> Vec<Setting> {
+    let out: Vec<Setting> = []
+    let there = a.newer()
+    out.push(if there == "" { setting("Version", "", "", .Word(version.VERSION)) } else { setting("Version ${version.VERSION}", "Version $there is out.", "releases", .Press("Get it")) })
+    out.push(setting("Look for newer versions", "It asks GitHub, and installs nothing by itself.", "newer", .Switch(a.prefs.newer)))
+    out.push(setting("Settings", format.short_path(a.folder, "", a.client.home), "folder", .Press("Open the folder")))
+    out.push(setting("Source", "github.com/${version.REPO}", "source", .Press("Open")))
+    out.push(setting("Fonts and icons", "Inter, JetBrains Mono, Noto Emoji and Lucide, each under a free licence that is beside its files.", "", .Nothing))
+    out[0].head = NAME.clone()
+    out
+}
+
+/// The version that is newer than this one, or "".
+pub fn App.newer(a: App) -> str {
+    let there = a.client.updates.released.clone()
+    if a.prefs.newer && update.is_newer(there, version.VERSION) { there } else { "" }
+}
+
+// Where they are.
+
+fn App.lay_options(mut a: App) needs { rule.Meter } {
+    a.section = std.num.max(0, std.num.min(CHAPTERS.len().to_i64() - 1, a.section))
+    let nav = a.paper.nav
+    if nav.w > 100.0 { a.field(.Find, ui.Rect.new(nav.x + 8.0, nav.y + 12.0, nav.w - 16.0, 32.0), nav.x + 40.0, nav.y + 18.0, nav.w - 40.0 - 16.0, 14.0, faces.TEXT, 20.0) }
+    a.find_options()
+    let all = a.chapter(a.section.to_u64())
+    let inner = a.paper.wide - 32.0
+    let y: f32 = 28.0
+    for i in 0..all.len() {
+        if all[i].head != "" {
+            if i > 0 { y += 32.0 }
+            all[i].head_y = y
+            if all[i].does != "" { all[i].does_w = std.f32.ceil(a.ruler.width(all[i].does, 13.0, faces.MEDIUM)) + 20.0 }
+            y += 34.0
+        }
+        all[i].last = i + 1 == all.len() || all[i + 1].head != ""
+        all[i].y = y
+        all[i].knob_w = a.knob_wide(all[i].knob)
+        if all[i].knob is .Themes {
+            let one = (std.f32.min(inner, 640.0) - THEME_GAP * 2.0) / 3.0
+            all[i].tall = 16.0 + std.f32.floor(one * 0.62) + 30.0 + 10.0
+        } else {
+            let from: f32 = if all[i].sign == "" { 0.0 } else { 32.0 }
+            let tail = all[i].knob_w + (if all[i].more { 36.0 } else { 0.0 })
+            let room = inner - from - (if tail > 0.0 { tail + 32.0 } else { 0.0 })
+            all[i].low = room < 190.0 && tail > 90.0 && !(all[i].knob is .Keys(_))
+            if all[i].low { room = inner - from }
+            let dot: f32 = if all[i].dot is .Plain { 0.0 } else { 14.0 }
+            if all[i].detail != "" { all[i].rows = lay.rows(all[i].detail, mut a.ruler, 12.0, faces.TEXT, std.f32.min(672.0, room - dot)) }
+            let text = 20.0 + (if all[i].rows.len() > 0 { all[i].rows.len().to_f32() * 17.0 + 3.0 } else { 0.0 })
+            all[i].tall = std.f32.max(if all[i].knob is .Keys(_) { 40.0 } else { 52.0 }, text + 24.0) + (if all[i].low { 38.0 } else { 0.0 })
+        }
+        y += all[i].tall
+    }
+    a.options.list = all
+    a.paper.roll.fit(a.paper.body.h, y + 40.0)
+    if !a.options.seek { return }
+    a.options.seek = false
+    let at = a.options.lit
+    if at < 0 || at >= a.options.list.len().to_i64() { return }
+    let (top, tall): (f32, f32) = (a.options.list[at.to_u64()].y, a.options.list[at.to_u64()].tall)
+    a.paper.roll.reveal(top - 40.0, top + tall, 24.0)
+    let to = a.paper.roll.to
+    a.paper.roll.jump(to)
+}
+
+fn App.knob_wide(mut a: App, knob: Knob) -> f32 needs { rule.Meter } {
+    match knob {
+        .Nothing | .Themes => 0.0
+        .Switch(_) => 30.0
+        .Choice(said) => std.f32.max(168.0, a.ruler.width(said, 14.0, faces.TEXT) + 46.0)
+        .Press(said) => std.f32.ceil(a.ruler.width(said, 13.0, faces.MEDIUM)) + 26.0
+        .Steps(_) => 124.0
+        .Word(said) => std.f32.ceil(a.ruler.width(said, 14.0, faces.TEXT)) + 2.0
+        .Keys(all) => {
+            let w: f32 = 0.0
+            for each in all { w += key_wide(a.ruler.width(each, 12.0, faces.MEDIUM), each) + 4.0 }
+            w - 4.0
+        }
+    }
+}
+
+/// How wide the box around a key is, whose name is `wide`. A word between two keys has none.
+pub fn key_wide(wide: f32, key: str) -> f32 { if key == "to" { wide + 6.0 } else { std.f32.max(22.0, std.f32.ceil(wide) + 12.0) } }
+
+// Searching them.
+
+/// Finds the settings with the words that are typed.
+fn App.find_options(mut a: App) {
+    a.options.hits = []
+    let query = format.trimmed(a.find.text).to_owned()
+    if query == "" { return }
+    let found: Vec<(i64, u64, u64, str)> = []
+    for chapter in 0..CHAPTERS.len() {
+        let head = ""
+        let at: u64 = 0
+        for each in a.chapter(chapter) {
+            if each.head != "" { head = each.head.clone() }
+            let title = if each.title == "" { head.clone() } else { each.title.clone() }
+            let score = format.score(query, title)
+            // What is said about it has to have the words as they are.
+            if score < 0 && has_words("$head $title ${each.detail}", query) { score = 1 }
+            if score >= 0 { found.push((score, chapter, at, title)) }
+            at += 1
+        }
+    }
+    found.sort_by(|left, right| right.0.cmp(left.0).then(left.1.cmp(right.1)))
+    if found.len() > 24 { found.truncate(24) }
+    for (_, chapter, at, title) in move found { a.options.hits.push(Hit { chapter, at, title }) }
+    a.options.at = std.num.max(0, std.num.min(a.options.at, a.options.hits.len().to_i64() - 1))
+}
+
+/// Whether each word of `query` is in `text`.
+priv fn has_words(text: str, query: str) -> bool {
+    let all = text.lower()
+    for word in query.lower().split(" ") {
+        if word != "" && !all.contains(word) { return false }
+    }
+    true
+}
+
+/// Goes to a setting that was found, and shows which it is.
+fn App.open_found(mut a: App, n: i64) {
+    if n < 0 || n >= a.options.hits.len().to_i64() { return }
+    let (chapter, at): (u64, u64) = (a.options.hits[n.to_u64()].chapter, a.options.hits[n.to_u64()].at)
+    a.options.at = n
+    a.open_chapter(chapter.to_i64())
+    a.options.lit = at.to_i64()
+    a.options.since = a.now
+    a.options.seek = true
+}
+
+/// Moves through the chapters, or through what was found.
+fn App.step_options(mut a: App, by: i64) {
+    let count = a.options.hits.len().to_i64()
+    if count > 0 {
+        a.options.at = stepped(a.options.at, by, count)
+    } else if a.find.text == "" {
+        a.open_chapter(stepped(a.section, by, CHAPTERS.len().to_i64()))
+    }
+}
+
+fn App.open_chapter(mut a: App, n: i64) {
+    a.section = n
+    a.options.lit = -1
+    a.paper.roll = roll.Roll {}
+}
+
+// What they do.
+
+/// Whether anything in the open chapter is not as it is at first, so that it can be put back.
+pub fn App.changed(a: App) -> bool {
+    let new = prefs.Prefs {}
+    match a.section {
+        0 => a.prefs.enter_sends != new.enter_sends || a.prefs.notify != new.notify || a.prefs.details != new.details || a.prefs.side != new.side
+        1 => a.prefs.theme != new.theme || a.prefs.zoom != new.zoom || a.prefs.lane != new.lane
+        _ => false
+    }
+}
+
+/// Puts back what is in the open chapter.
+fn App.restore(mut a: App) {
+    let new = prefs.Prefs {}
+    if a.section == 0 {
+        a.prefs.enter_sends = new.enter_sends
+        a.prefs.notify = new.notify
+        a.prefs.details = new.details
+        a.prefs.side = new.side
+    } else if a.section == 1 {
+        a.prefs.theme = new.theme
+        a.prefs.zoom = new.zoom
+        a.prefs.lane = new.lane
+        a.out.push(.Zoom)
+        a.paint()
+    }
+    a.keep()
+}
+
+/// Sets what a control of the settings is for.
+fn App.set(mut a: App, name: str, n: i64) {
+    match name {
+        "send" => a.option_menu([(mod_word(true), "send enter", a.prefs.enter_sends), (mod_word(false), "send mod", !a.prefs.enter_sends)])
+        "lane" => {
+            let now = a.prefs.lane
+            a.option_menu([("Comfortable", "lane comfortable", now is .Even), ("Wide", "lane wide", now is .Wide), ("Full", "lane full", now is .Full)])
+        }
+        "notify" => a.prefs.notify = !a.prefs.notify
+        "side" => a.prefs.side = !a.prefs.side
+        "details" => a.prefs.details = !a.prefs.details
+        "theme" => a.set_theme(if n == 1 { "light" } else if n == 2 { "dark" } else { "system" })
+        "zoom" => a.zoom(if n < 0 { "out" } else if n > 0 { "in" } else { "" })
+        "newer" => {
+            a.prefs.newer = !a.prefs.newer
+            if a.prefs.newer { a.client.look_for_updates() }
+        }
+        "restore" => a.restore()
+        "agents" => a.client.look_at_agents()
+        "add-server" => a.client.ask_server("")
+        "server" => if n >= 0 && n < a.client.config.servers.len().to_i64() { a.client.use_server(a.client.config.servers[n.to_u64()].clone()) }
+        "server-menu" => a.server_menu(n)
+        "source" => a.client.work(.Open("https://github.com/${version.REPO}"), act.ignore())
+        "releases" => a.client.work(.Open("https://github.com/${version.REPO}/releases/latest"), act.ignore())
+        "folder" => a.client.work(.Own { name: "folder" }, act.ignore())
+        _ => {}
+    }
+    a.keep()
+}
+
+priv fn mod_word(plain: bool) -> str { if plain { "Enter" } else { mod_enter() } }
+
+/// Takes what was picked in a menu of the settings, as "lane wide".
+fn App.picked_option(mut a: App, said: str) {
+    match said {
+        "send enter" => a.prefs.enter_sends = true
+        "send mod" => a.prefs.enter_sends = false
+        "lane comfortable" => a.prefs.lane = .Even
+        "lane wide" => a.prefs.lane = .Wide
+        "lane full" => a.prefs.lane = .Full
+        _ => {}
+    }
+    a.keep()
+}
+
+/// Opens the menu of a setting under its control.
+fn App.option_menu(mut a: App, all: Vec<(str, str, bool)>) {
+    let items: Vec<Item> = []
+    for (label, name, chosen) in all { items.push(Item { label: label.clone(), chosen, run: act.own("option", name) }) }
+    let r = a.pressed_control()
+    a.menu = Menu { on: true, x: r.x + r.w, y: r.y + r.h + 4.0, left: true, wide: std.f32.max(168.0, r.w), items, from: .Set }
+}
+
+/// Where the control is that was pressed last, in the window.
+fn App.pressed_control(a: App) -> ui.Rect {
+    for each in a.options.list {
+        let top = a.paper.body.y - a.paper.roll.at + each.y
+        if a.pressed.y >= top && a.pressed.y < top + each.tall {
+            let end = a.paper.body.x + a.paper.x + a.paper.wide - 16.0
+            return ui.Rect.new(end - each.knob_w, if each.low { top + each.tall - 46.0 } else { top + (each.tall - 32.0) / 2.0 }, each.knob_w, 32.0)
+        }
+    }
+    ui.Rect.new(a.x, a.y, 0.0, 0.0)
+}
+
+/// Asks once more before a server is forgotten, in the menu's place.
+fn App.sure_menu(mut a: App, id: str) {
+    let .Some(known) = a.client.config.server(id) else { return }
+    let items: Vec<Item> = [
+        Item { label: "You will have to pair with it again.", head: true, run: act.own("", "") }
+        Item { label: "Forget ${known.name}", sign: sign.TRASH_2, bad: true, run: act.own("forget-server", id) }
+    ]
+    a.menu = Menu { on: true, x: a.x, y: a.y + 8.0, left: true, wide: 248.0, items, from: .Set, about: id.clone() }
+}
+
+/// The menu of a server.
+fn App.server_menu(mut a: App, n: i64) {
+    if n < 0 || n >= a.client.config.servers.len().to_i64() { return }
+    let id = a.client.config.servers[n.to_u64()].id.clone()
+    let items: Vec<Item> = [
+        Item { label: "Rename…", sign: sign.PENCIL, run: act.own("name-server", id) }
+        Item { label: "Forget…", sign: sign.TRASH_2, bad: true, apart: true, run: act.own("sure-server", id) }
+    ]
+    a.menu = Menu { on: true, x: a.x, y: a.y + 8.0, left: true, wide: 160.0, items, from: .Set, about: id }
+}

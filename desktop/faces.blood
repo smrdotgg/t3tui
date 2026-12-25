@@ -1,0 +1,247 @@
+/// The fonts the app brings, and how text is measured with them. T3 Code is set in Inter where the system
+/// has no font of its own for it. This app brings Inter, so it looks the same everywhere, a font for
+/// code, and one that has T3 Code's icons as letters.
+///
+/// They are plain files beside the program, in `fonts`. Without them the system's own fonts are used:
+/// then the icons are missing, and all else still works.
+namespace faces
+
+/// The slot of each font in a window.
+pub const TEXT: u8 = 16
+pub const MEDIUM: u8 = 17
+pub const STRONG: u8 = 18
+pub const BOLD: u8 = 19
+pub const SLANTED: u8 = 20
+pub const CODE: u8 = 21
+pub const CODE_BOLD: u8 = 22
+pub const SIGNS: u8 = 23
+
+/// How many there are, from `TEXT` on.
+const COUNT: u64 = 8
+
+priv struct File { slot: u8, name: str, stand_in: str, weight: u8 }
+
+priv fn files() -> Vec<File> {
+    [
+        File { slot: TEXT, name: "Inter-Regular.ttf", stand_in: "Inter", weight: 0 }
+        File { slot: MEDIUM, name: "Inter-Medium.ttf", stand_in: "Inter", weight: 1 }
+        File { slot: STRONG, name: "Inter-SemiBold.ttf", stand_in: "Inter", weight: 2 }
+        File { slot: BOLD, name: "Inter-Bold.ttf", stand_in: "Inter", weight: 3 }
+        File { slot: SLANTED, name: "Inter-Italic.ttf", stand_in: "", weight: 0 }
+        File { slot: CODE, name: "JetBrainsMonoNL-Regular.ttf", stand_in: "JetBrains Mono", weight: 0 }
+        File { slot: CODE_BOLD, name: "JetBrainsMonoNL-Bold.ttf", stand_in: "JetBrains Mono", weight: 3 }
+        File { slot: SIGNS, name: "Icons.ttf", stand_in: "", weight: 0 }
+    ]
+}
+
+/// What `ui` has where one of ours could not be loaded.
+priv fn system(slot: u8) -> u8 {
+    match slot {
+        17 => ui.FACE_MEDIUM
+        18 => ui.FACE_SEMIBOLD
+        19 => ui.FACE_BOLD
+        21 | 22 => ui.FACE_MONO
+        _ => ui.FACE_REGULAR
+    }
+}
+
+// Other scripts.
+//
+// On a Mac and on Windows the system finds a font for every letter. On Linux `ui` has DejaVu alone to
+// fall back on, which has no emoji, and nothing of many scripts. There the app sets such letters in a
+// font of their own: emoji in one it brings, and the rest in what is on the system.
+
+/// The slot for emoji, and that for Chinese, Japanese and Korean. Those of other scripts come after them.
+pub const EMOJI: u8 = 24
+const ASIA: u8 = 25
+
+/// A script, and the fonts for it, the best first.
+priv struct Script { slot: u8, fonts: Vec<str> }
+
+priv fn scripts(tongue: str) -> Vec<Script> {
+    let asia: Vec<str> = if tongue.starts_with("ja") {
+        ["Noto Sans CJK JP", "Noto Sans JP", "IPAexGothic", "IPAGothic", "TakaoPGothic", "VL PGothic"]
+    } else if tongue.starts_with("ko") {
+        ["Noto Sans CJK KR", "Noto Sans KR", "NanumGothic", "UnDotum"]
+    } else if tongue.starts_with("zh_TW") || tongue.starts_with("zh_HK") {
+        ["Noto Sans CJK TC", "Noto Sans TC"]
+    } else {
+        []
+    }
+    for each in ["Noto Sans CJK SC", "Noto Sans SC", "Source Han Sans SC", "WenQuanYi Micro Hei", "WenQuanYi Zen Hei", "Droid Sans Fallback", "Noto Sans CJK JP", "IPAGothic", "NanumGothic", "Unifont"] { asia.push(each.clone()) }
+    [
+        Script { slot: ASIA, fonts: asia }
+        Script { slot: 26, fonts: ["Noto Sans Devanagari", "Lohit Devanagari", "Unifont"] }
+        Script { slot: 27, fonts: ["Noto Sans Bengali", "Lohit Bengali", "Unifont"] }
+        Script { slot: 28, fonts: ["Noto Sans Tamil", "Lohit Tamil", "Unifont"] }
+        Script { slot: 29, fonts: ["Noto Sans Telugu", "Lohit Telugu", "Unifont"] }
+        Script { slot: 30, fonts: ["Noto Sans Thai", "Garuda", "Loma", "Unifont"] }
+        Script { slot: 31, fonts: ["Noto Sans Ethiopic", "Abyssinica SIL", "Unifont"] }
+    ]
+}
+
+/// The signs among the older ones that are emoji by themselves.
+const SIGNS_IN_COLOR: [u32; 57] = [
+    0x231a, 0x231b, 0x23e9, 0x23ea, 0x23eb, 0x23ec, 0x23f0, 0x23f3, 0x25fd, 0x25fe, 0x2614, 0x2615, 0x267f, 0x2693, 0x26a1
+    0x26aa, 0x26ab, 0x26bd, 0x26be, 0x26c4, 0x26c5, 0x26ce, 0x26d4, 0x26ea, 0x26f2, 0x26f3, 0x26f5, 0x26fa, 0x26fd, 0x2705
+    0x270a, 0x270b, 0x2728, 0x274c, 0x274e, 0x2753, 0x2754, 0x2755, 0x2757, 0x2795, 0x2796, 0x2797, 0x27b0, 0x27bf, 0x2b1b
+    0x2b1c, 0x2b50, 0x2b55, 0x2648, 0x2649, 0x264a, 0x264b, 0x264c, 0x264d, 0x264e, 0x264f, 0x2650
+]
+
+/// The slot of the font that a letter needs, or 0 where that of the text has it, or `ui` finds one.
+priv fn slot_of(point: u32) -> u8 {
+    if point < 0x900 { return 0 }
+    if point < 0x1400 {
+        return if point < 0x980 { 26 } else if point < 0xa00 { 27 } else if point >= 0xb80 && point < 0xc00 { 28 } else if point >= 0xc00 && point < 0xc80 { 29 } else if point >= 0xe00 && point < 0xe80 { 30 } else if point >= 0x1200 && point < 0x13a0 { 31 } else { 0 }
+    }
+    if point < 0x2310 { return 0 }
+    if point < 0x2e80 {
+        for each in SIGNS_IN_COLOR {
+            if each == point { return EMOJI }
+        }
+        return if point >= 0x2651 && point <= 0x2653 { EMOJI } else { 0 }
+    }
+    if point <= 0x9fff || (point >= 0xac00 && point <= 0xd7af) || (point >= 0xf900 && point <= 0xfaff) || (point >= 0xff00 && point <= 0xffef) { return ASIA }
+    if point >= 0x1f000 && point <= 0x1faff { return EMOJI }
+    if point >= 0x20000 && point <= 0x3ffff { return ASIA }
+    0
+}
+
+/// A part of a text, and the font it is set in.
+@derive(Copy, Eq, Show)
+pub struct Part { pub from: u64, pub to: u64, pub face: u8 }
+
+/// Whether some of a text needs another font than the rest.
+pub fn is_mixed(text: str) -> bool { disk.os() == .Linux && has_other(text) }
+
+priv fn has_other(text: str) -> bool {
+    let at: u64 = 0
+    while at < text.len() {
+        // All that this is about takes three bytes or more.
+        if text.byte(at) < 0xe0 {
+            at += 1
+            continue
+        }
+        let (point, next): (u32, u64) = glyph.point_at(text, at)
+        if slot_of(point) != 0 || point == 0xfe0f { return true }
+        at = next
+    }
+    false
+}
+
+/// The parts of a text by their fonts, where the most of it is in `face`.
+pub fn split(text: str, face: u8) -> Vec<Part> {
+    let out: Vec<Part> = []
+    let at: u64 = 0
+    while at < text.len() {
+        let next = glyph.after(text, at)
+        let (point, _): (u32, u64) = glyph.point_at(text, at)
+        let slot = slot_of(point)
+        // A sign that is asked for as an emoji.
+        if slot == 0 && point >= 0x2000 && text[at..next].contains("\u{fe0f}") { slot = EMOJI }
+        let own = if slot == 0 { face } else { slot }
+        let count = out.len()
+        // A space goes with what is before it.
+        if count > 0 && (out[count - 1].face == own || point == ' ') { out[count - 1].to = next } else { out.push(Part { from: at, to: next, face: own }) }
+        at = next
+    }
+    out
+}
+
+/// How large letters of a font are set, for text of this size: emoji are wider than the letters beside them.
+pub fn size_of(face: u8, size: f32) -> f32 { if face == EMOJI { size * 0.92 } else { size } }
+
+/// Loads the fonts for other scripts, where they are needed.
+priv fn load_scripts(mut sh: ui.Window, mut f: Faces, folders: Vec<str>, base: f32) needs { ui.WindowHost, std.sys.Fs, std.sys.Env } {
+    if disk.os() != .Linux { return }
+    let done = false
+    for folder in folders {
+        let path = disk.join([folder.clone(), "NotoEmoji-Regular.ttf"])
+        if !done && disk.exists(path) && sh.font(EMOJI, path, 0) { done = true }
+    }
+    f.lifts.push(if done { middle(sh, EMOJI) - base } else { 0.0 })
+    let tongue = disk.env("LC_ALL")
+    if tongue == "" { tongue = disk.env("LC_CTYPE") }
+    if tongue == "" { tongue = disk.env("LANG") }
+    for each in scripts(tongue) {
+        let had = false
+        for name in each.fonts {
+            if !had && sh.font(each.slot, name, 0) { had = true }
+        }
+        f.lifts.push(if had { middle(sh, each.slot) - base } else { 0.0 })
+    }
+}
+
+/// The fonts of a window, once they are loaded.
+pub struct Faces {
+    /// Which slot stands for each font.
+    pub slots: Vec<u8> = [16, 17, 18, 19, 20, 21, 22, 23]
+    /// How far above the middle of its line a font's text has to sit so that its foot is where Inter's
+    /// is, for a size of 1.
+    pub lifts: Vec<f32> = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    /// The names of those that are missing.
+    pub missing: Vec<str> = []
+}
+
+/// The font for text of this size.
+pub fn Faces.font(f: Faces, size: f32, face: u8) -> ui.Font { ui.Font.sized(size, f.slot(face)) }
+
+pub fn Faces.slot(f: Faces, face: u8) -> u8 {
+    let at = face.to_u64()
+    if at >= 16 && at < 16 + COUNT { f.slots[at - 16] } else { face }
+}
+
+pub fn Faces.lift(f: Faces, face: u8, size: f32) -> f32 {
+    let at = face.to_u64()
+    if at >= 16 && at < 16 + f.lifts.len() { f.lifts[at - 16] * size } else { 0.0 }
+}
+
+/// The folders to look in, the nearest first: beside the program, in the app's bundle on a Mac, where a
+/// package puts them on Linux, and the repository's own for a program that was just built.
+pub fn folders(program: str) -> Vec<str> needs { std.sys.Env } {
+    let out: Vec<str> = []
+    let own = disk.env("T3DESK_FONTS")
+    if own != "" { out.push(own) }
+    if program != "" {
+        let here = disk.dirname(program)
+        let up = disk.dirname(here)
+        out.push(disk.join([here.clone(), "fonts"]))
+        out.push(disk.join([up.clone(), "Resources", "fonts"]))
+        out.push(disk.join([up.clone(), "share", "t3desk", "fonts"]))
+        out.push(disk.join([up.clone(), "desktop", "fonts"]))
+        out.push(disk.join([here.clone(), "desktop", "fonts"]))
+    }
+    out
+}
+
+/// Loads the fonts into a window.
+pub fn load(mut sh: ui.Window, folders: Vec<str>) -> Faces needs { ui.WindowHost, std.sys.Fs, std.sys.Env } {
+    let out = Faces {}
+    let each = files()
+    for i in 0..each.len() {
+        let done = false
+        for folder in folders {
+            let path = disk.join([folder.clone(), each[i].name.clone()])
+            if !done && disk.exists(path) && sh.font(each[i].slot, path, each[i].weight) { done = true }
+        }
+        if !done {
+            out.missing.push(each[i].name.clone())
+            if each[i].stand_in != "" && sh.font(each[i].slot, each[i].stand_in, each[i].weight) { done = true }
+        }
+        if !done { out.slots[i] = system(each[i].slot) }
+    }
+    // A line's text is centered by the height of its own font.
+    let base = middle(sh, out.slots[0])
+    for i in 0..each.len() { out.lifts[i] = middle(sh, out.slots[i]) - base }
+    out.lifts[7] = 0.0
+    load_scripts(mut sh, mut out, folders, base)
+    out
+}
+
+/// How far the foot of a font's text is below the middle of its line, for a size of 1.
+priv fn middle(sh: ui.Window, slot: u8) -> f32 needs { ui.WindowHost } {
+    match sh.font_metrics(100.0, slot) {
+        .Some(m) => (m.ascent - m.descent) / 200.0
+        .None => 0.36
+    }
+}

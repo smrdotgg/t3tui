@@ -1,0 +1,65 @@
+namespace client_servers_tests
+
+const NOW: i64 = 1_798_000_000_000
+
+/// A client on the server `s`, that knows `t` too.
+priv fn begin() -> client.Client {
+    let c = client.Client.new(config.read("{\"last\":\"s\",\"servers\":[{\"id\":\"s\",\"name\":\"one\",\"base\":\"https://x.test\",\"token\":\"t\"},{\"id\":\"t\",\"name\":\"two\",\"base\":\"https://y.test\",\"token\":\"u\"}]}"), NOW, 7)
+    c.session = session.Session { on: true, phase: .Online, settings: js.empty(), server: c.config.servers[0].clone() }
+    c
+}
+
+priv fn names(c: client.Client) -> str {
+    let out: Vec<str> = []
+    for each in c.config.servers { out.push(each.name.clone()) }
+    std.text.join(out, " ")
+}
+
+test "a server gets another name" {
+    let c = begin()
+    c.name_server("s", "  home\nserver ")
+    assert names(c) == "home two"
+    assert c.session.server.name == "home"
+    // None at all is no name.
+    c.name_server("s", " ")
+    assert names(c) == "home two"
+    c.ask_server_name("t")
+    assert c.picker.on && c.picker.typed == "two"
+}
+
+test "one that is forgotten makes place for the next" {
+    let c = begin()
+    c.forget_server("nobody")
+    assert names(c) == "one two"
+    c.forget_server("s")
+    assert names(c) == "two"
+    assert c.session.on && c.session.server.id == "t" && c.config.last == "t"
+    c.forget_server("t")
+    assert names(c) == "" && !c.session.on
+    assert c.connect.on && c.config.last == ""
+}
+
+test "one that is not in use only goes from the list" {
+    let c = begin()
+    c.forget_server("t")
+    assert names(c) == "one" && c.session.server.id == "s" && c.session.on
+    assert c.config.last == "s"
+}
+
+test "the server looks at its agents once at a time" {
+    let c = begin()
+    c.look_at_agents()
+    c.look_at_agents()
+    let calls: i64 = 0
+    let last: i64 = 0
+    for each in c.out {
+        if each is .Call { id, tag, .. } {
+            if tag == "server.refreshProviders" { calls += 1 }
+            last = id
+        }
+    }
+    assert calls == 1 && c.looking
+    c.replied(last, act.Reply { failed: true, problem: "No." })
+    while c.settle_one() {}
+    assert !c.looking && c.toast.text == "No."
+}

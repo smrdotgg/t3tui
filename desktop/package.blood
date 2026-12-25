@@ -1,0 +1,17 @@
+/// The app in a window of its own.
+Package {
+    name: "t3desk"
+    version: "0.8.0"
+    entry: "t3desk.main"
+    ffi: Ffi {
+        symbols: ["blood_ui_post_event"]
+    }
+    deps: [
+        Dep { name: "t3core", caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio], allow_ffi: true }
+        Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
+        Dep { name: "vt", source: .Blood, caps: [.Env] }
+        Dep { name: "syntax", source: .Blood }
+        Dep { name: "image", source: .Blood }
+        Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
+    ]
+}

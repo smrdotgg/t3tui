@@ -340,12 +340,14 @@ pub fn read_clip(output: [u8]) -> Clip needs { std.sys.Fs } {
         if kind == "name" {
             name = std.text.from_utf8_lossy(bytes)
         } else if kind == "file" {
+            clip.named = true
             add(mut clip, name, bytes)
         } else if kind == "folder" {
             clip.problem = "$name is a folder."
         } else if kind == "large" {
             clip.problem = "$name is too large. T3 Code takes files up to 50 MB."
         } else if kind == "path" {
+            clip.named = true
             add_path(mut clip, std.text.from_utf8_lossy(bytes))
         } else if kind == "image" {
             add(mut clip, "image.png", bytes)
@@ -390,7 +392,8 @@ priv fn read_linux(here: Here) -> Clip needs { std.sys.Env, std.sys.Fs, std.sys.
         for line in std.text.from_utf8_lossy(read_type(wayland, "text/uri-list")).lines() {
             if line.starts_with("file://") { add_path(mut clip, local_path(here, line)) }
         }
-        if clip.files.len() > 0 || clip.problem != "" { return clip }
+        clip.named = clip.files.len() > 0
+        if clip.named || clip.problem != "" { return clip }
     }
     for type_ in ["image/png", "image/jpeg", "image/webp", "image/gif"] {
         if types.contains(type_) {

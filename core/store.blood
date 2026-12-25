@@ -121,7 +121,14 @@ pub struct Provider {
     pub id: str
     pub name: str
     pub enabled: bool
+    /// Whether its program is on the server, and which version, or "".
+    pub installed: bool = true
+    pub version: str = ""
     pub usable: bool
+    /// Whether nobody is signed in to it, as far as the server can tell.
+    pub signed_out: bool = false
+    /// How it is: "ready", "warning", "error" or "disabled".
+    pub state: str = "ready"
     pub problem: str
     pub models: Vec<Model>
     pub commands: Vec<Command>
@@ -743,7 +750,11 @@ priv fn read_provider(item: std.json.Value) -> Provider {
         name: either(js.str(item, "displayName"), id)
         id
         enabled
+        installed: js.bool(item, "installed")
+        version: either(js.str(item, "installedVersion"), js.str(item, "version"))
         usable: enabled && js.bool(item, "installed") && models.len() > 0
+        signed_out: js.str(auth, "status") == "unauthenticated"
+        state: js.str(item, "status")
         problem: js.str(item, "message")
         models
         commands
@@ -887,6 +898,8 @@ pub struct ThreadModel {
     pub loading_history: bool = false
     /// The last `rev` that an item got.
     pub revision: i64 = 0
+    /// How often the server had something to say of it: with another number, anything can be another.
+    pub news: i64 = 0
 }
 
 /// A thread with nothing loaded yet. Its items get a `rev` after `first_rev`: what was drawn is
@@ -899,6 +912,7 @@ pub fn ThreadModel.new(id: str, first_rev: i64) -> ThreadModel {
 
 /// Applies one stream item. False when the client lost track and must subscribe again.
 pub fn ThreadModel.apply(mut m: ThreadModel, move item: std.json.Value) -> bool {
+    m.news += 1
     let kind = js.str(item, "kind")
     if kind == "snapshot" {
         take_projection(mut m, item)

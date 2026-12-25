@@ -1,0 +1,28 @@
+namespace prefs_tests
+
+test "what is kept is read again as it was" {
+    let p = prefs.Prefs {}
+    p.theme = .Light
+    p.zoom = 130
+    p.side = false
+    p.lane = .Wide
+    p.enter_sends = false
+    p.notify = true
+    p.newer = false
+    p.shelves.settled = !p.shelves.settled
+    let back = prefs.read(p.write())
+    assert back.write() == p.write()
+    assert back.zoom == 130 && !back.side && back.notify && !back.newer
+    assert back.lane is .Wide
+}
+
+test "what makes no sense is as in a new window" {
+    let new = prefs.Prefs {}
+    for text in ["", "nonsense", "[]", "{\"theme\":3,\"zoom\":\"x\"}"] {
+        let p = prefs.read(text)
+        assert p.theme is .System
+        assert p.wide == new.wide && p.enter_sends && p.newer
+    }
+    assert prefs.read("{\"zoom\":900,\"sidebarWidth\":4}").zoom == prefs.LARGEST
+    assert prefs.read("{\"zoom\":900,\"sidebarWidth\":4}").side_wide == prefs.LEAST_SIDE
+}

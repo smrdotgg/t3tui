@@ -1,0 +1,384 @@
+/// The thread: its rows one below the other, how far it is scrolled, what is selected in it, and what a
+/// press on something in it does. A row is laid out once and kept until something of it changes.
+namespace gui
+
+/// The room above the first row, and between the last one and the composer.
+const ABOVE: f32 = 24.0
+const BELOW_LAST: f32 = 16.0
+/// How near to its end a thread has to be to follow what is new.
+const FOLLOW: f32 = 40.0
+/// How near to its top it asks for what was before.
+const REACH: f32 = 300.0
+/// How long a light takes to move over a text, and between two of its steps, in ns.
+pub const SWEEP: u64 = 2_200_000_000
+const SWEEP_STEP: u64 = 66_000_000
+pub struct Feed {
+    /// The thread it shows, and its rows.
+    pub of: str = ""
+    pub sheet: sheet.Sheet = sheet.Sheet { between: "\n\n" }
+    /// What each row is.
+    pub kinds: Vec<story.Kind> = []
+    /// Whether it follows what is new, and whether the last message is held at the top, with room below it.
+    pub stick: bool = true
+    pub held: bool = false
+    pub loading: bool = false
+    /// The rows that were opened or closed, and how often that was done.
+    pub turned: Vec<str> = []
+    turns: i64 = 0
+    stamp: u64 = 0
+    /// The row that stays where it is while others change, because it was pressed, or "".
+    fixed: str = ""
+    /// The row to go to, or "".
+    show: str = ""
+    /// Whether a light moves over something in it.
+    pub shines: bool = false
+    /// The button that leads to the end, and what waits there.
+    pub down: ui.Rect = NOWHERE
+    pub waits: str = ""
+}
+
+/// A number for several, which is another one where any of them is.
+priv fn mixed(seed: u64, value: u64) -> u64 { (seed ^ value).wrapping_mul(0xff51afd7ed558ccd).rotate_left(29).wrapping_add(0x9e3779b97f4a7c15) }
+
+priv fn mixed_text(seed: u64, text: str) -> u64 { std.hash.xxh64(std.bytes.of_str(text), seed) }
+
+/// Says that a row was opened or closed. It stays where it is on screen.
+fn App.turn_row(mut a: App, id: str, row: str) {
+    let at: i64 = -1
+    for i in 0..a.feed.turned.len() { if a.feed.turned[i] == id { at = i.to_i64() } }
+    if at < 0 { a.feed.turned.push(id.clone()) } else { let _ = a.feed.turned.try_remove(at.to_u64()) }
+    a.feed.turns += 1
+    a.feed.fixed = row.clone()
+    a.redraw()
+}
+
+/// Brings the thread's newest rows on screen, where the last message goes to the top.
+fn App.latest(mut a: App) {
+    a.feed.stick = true
+    a.feed.held = true
+    a.redraw()
+}
+
+/// What the pages of a thread depend on beside its items.
+priv fn stamp_of(a: App, slot: u64, wide: f32) -> u64 {
+    let m: view store.ThreadModel = a.client.session.kept[slot]
+    let now = a.client.now
+    let live = m.active_run().is_some()
+    let out = mixed(1, m.news.to_u64())
+    for each in [m.revision, m.items.len().to_i64(), a.feed.turns, wide.to_i64(), a.sized, a.client.sending.len().to_i64(), when_day(a, now), if live { now / 1000 } else { 0 }] { out = mixed(out, each.to_u64()) }
+    for each in [m.loaded, m.has_more, m.loading_history, a.client.online(), a.skin.dark, a.client.panel.sending, a.client.read_only(), a.client.panel.on] { out = mixed(out, if each { 3 } else { 5 }) }
+    mixed_text(mixed_text(out, m.error), a.client.panel.request_id)
+}
+
+priv fn when_day(a: App, now: i64) -> i64 { std.i64.div_floor(a.client.local.clock(now), when.DAY) }
+
+/// By what a row is laid out.
+priv fn key_of_row(a: App, m: store.ThreadModel, p: story.Part, wide: f32, day: i64) -> u64 {
+    let out = mixed(p.kind.number(), wide.to_u64())
+    for each in [p.open, p.deep, p.live, p.ends, p.under, p.over, a.skin.dark, a.client.read_only()] { out = mixed(out, if each { 3 } else { 5 }) }
+    out = mixed(out, day.to_u64())
+    for at in p.at { out = mixed(out, m.items[at].rev.to_u64()) }
+    out = mixed_text(out, p.text)
+    let second = (a.client.now / 1000).to_u64()
+    match p.kind {
+        .Going => mixed(out, second)
+        .Agent => mixed(out, if p.live { second } else { m.news.to_u64() })
+        .Approval => mixed_text(mixed(mixed(out, m.news.to_u64()), if a.client.panel.sending { 3 } else { 5 }), a.client.panel.request_id)
+        .Asked => mixed(out, m.news.to_u64())
+        .Said => if js.list(m.items[p.at[0]].raw, "attachments").len() > 0 { mixed(out, a.sized.to_u64()) } else { out }
+        .Step => if m.items[p.at[0]].kind == "approval_request" { mixed(out, m.news.to_u64()) } else if p.open && a.feed.turned.contains("all:${p.id}") { mixed(out, 7) } else { out }
+        _ => out
+    }
+}
+
+/// What the pages of a thread are laid out with.
+fn App.hand(a: App, wide: f32) -> entry.Hand {
+    entry.Hand {
+        skin: a.skin, wide, root: a.client.folder(), home: a.client.remote_home(), now: a.client.now, local: a.client.local, open: !a.client.read_only()
+        asks: if a.client.panel.on { a.client.panel.request_id.clone() } else { "" }
+        sizes: a.sizes.clone(), decisions: if a.client.panel.on && a.client.panel.kind is .Approval { a.client.decisions() } else { [] }, sending: a.client.panel.sending
+    }
+}
+
+/// Lays out the rows that changed, and puts all of them below one another. Gives where the last one ends.
+fn App.lay_rows(mut a: App, slot: u64, wide: f32) -> f32 needs { rule.Meter } {
+    let day = when_day(a, a.client.now)
+    let hand = a.hand(wide)
+    let m: view store.ThreadModel = a.client.session.kept[slot]
+    let parts = story.parts(m, a.feed.turned)
+    // A connection that was lost comes back by itself, and the composer says so meanwhile.
+    if !a.client.online() && parts.len() > 0 && parts[parts.len() - 1].kind is .Problem { let _ = parts.try_pop() }
+    for each in a.client.sending {
+        if each.thread_id != a.client.thread { continue }
+        let last = parts.len()
+        let under = last > 0 && parts[last - 1].kind is .Said | .Sending
+        parts.push(story.Part { kind: if each.queued { .Queued } else { .Sending }, id: "sending:${each.id}", text: each.text.clone(), under })
+    }
+    let old = std.mem.replace(mut a.feed.sheet.rows, [])
+    let known: Map<u64, u64> = std.Map.new()
+    for i in 0..old.len() { known.insert(old[i].key, i) }
+    let rows: Vec<sheet.Row> = []
+    let kinds: Vec<story.Kind> = []
+    let wants: Vec<str> = []
+    let y = ABOVE
+    for i in 0..parts.len() {
+        let part: view story.Part = parts[i]
+        let key = mixed_text(key_of_row(a, m, part, wide, day), part.id)
+        let page = if known.get_cloned(key) is .Some(at) { std.mem.replace(mut old[at].page, lay.Page {}) } else { entry.page(hand, mut a.ruler, m, part, a.feed.turned) }
+        // A page that was moved out cannot be used twice.
+        known.remove(key)
+        if part.kind is .Step && part.open && js.bool(m.items[part.at[0]].raw, "outputOmitted") { wants.push(part.id.clone()) }
+        let tall = page.tall
+        rows.push(sheet.Row { id: part.id.clone(), key, y, tall, page })
+        kinds.push(part.kind)
+        y += tall + (if i + 1 < parts.len() { story.gap(part, parts[i + 1]) } else { 0.0 })
+    }
+    a.feed.sheet.rows = rows
+    a.feed.kinds = kinds
+    for id in wants { a.client.want_output(id) }
+    y
+}
+
+/// Lays out the thread, and keeps what a person looks at where it is.
+fn App.lay_feed(mut a: App) needs { rule.Meter } {
+    a.feed.sheet.at = NOWHERE
+    a.feed.sheet.tools = NOWHERE
+    a.feed.down = NOWHERE
+    a.feed.shines = false
+    let slot = a.client.kept()
+    if slot < 0 || a.client.draft.on || a.plan.lane.w < 80.0 {
+        a.feed.of = ""
+        return
+    }
+    let at = slot.to_u64()
+    let body = a.plan.body
+    let fresh = a.feed.of != a.client.thread
+    if fresh { a.feed = Feed { of: a.client.thread.clone(), turned: std.mem.replace(mut a.feed.turned, []), turns: a.feed.turns, show: std.mem.replace(mut a.feed.show, "") } }
+    a.feed.sheet.at = body
+    a.feed.sheet.left = a.plan.lane.x
+    a.feed.sheet.foot = std.f32.min(a.plan.dock, if a.composer.drawer.w > 0.0 { a.composer.drawer.y } else { a.plan.dock })
+    a.feed.loading = !a.client.session.kept[at].loaded && a.client.session.kept[at].error == ""
+    let wide = a.plan.lane.w
+    // The row that is to stay where it is: one that was pressed, or the first in view.
+    let mark: str = ""
+    let was: f32 = 0.0
+    let pressed = a.feed.sheet.named(a.feed.fixed)
+    if pressed >= 0 {
+        mark = a.feed.fixed.clone()
+        was = a.feed.sheet.rows[pressed.to_u64()].y
+        a.feed.stick = false
+        a.feed.held = false
+    } else if !a.feed.stick {
+        for i in a.feed.sheet.first_at(a.feed.sheet.roll.at)..a.feed.sheet.rows.len() {
+            if a.feed.kinds[i] is .Earlier { continue }
+            mark = a.feed.sheet.rows[i].id.clone()
+            was = a.feed.sheet.rows[i].y
+            break
+        }
+    }
+    let stamp = stamp_of(a, at, wide)
+    if fresh || stamp != a.feed.stamp {
+        a.feed.stamp = stamp
+        let _ = a.lay_rows(at, wide)
+    }
+    let count = a.feed.sheet.rows.len()
+    let full = if count == 0 { ABOVE } else { a.feed.sheet.rows[count - 1].y + a.feed.sheet.rows[count - 1].tall }
+    full += BELOW_LAST + body.y + body.h - a.plan.dock
+    if a.feed.held {
+        // The message that was just sent goes to the top, and what comes of it has the room below.
+        let last: f32 = -1.0
+        for i in 0..count { if a.feed.kinds[i] is .Said | .Sending { last = a.feed.sheet.rows[i].y } }
+        if last >= 0.0 { full = std.f32.max(full, last - ABOVE + body.h) }
+    }
+    let before = a.feed.sheet.roll.most()
+    a.feed.sheet.roll.room = body.h
+    a.feed.sheet.roll.full = full
+    let now_at = a.feed.sheet.named(mark)
+    if now_at >= 0 {
+        let by = a.feed.sheet.rows[now_at.to_u64()].y - was
+        if by != 0.0 {
+            a.feed.sheet.roll.at += by
+            a.feed.sheet.roll.to += by
+        }
+    }
+    a.feed.sheet.roll.fit(body.h, full)
+    let most = a.feed.sheet.roll.most()
+    if pressed >= 0 { a.feed.stick = most - a.feed.sheet.roll.to < 1.0 }
+    a.feed.fixed = ""
+    let shown = a.feed.sheet.named(a.feed.show)
+    if shown >= 0 {
+        a.feed.show = ""
+        a.feed.stick = false
+        a.feed.held = false
+        a.feed.sheet.roll.glide(a.feed.sheet.rows[shown.to_u64()].y - ABOVE)
+    } else if a.feed.stick {
+        // What is a little longer than before moves up, and anything else is there at once.
+        if fresh || before <= 0.0 || most - a.feed.sheet.roll.at > body.h * 1.5 { a.feed.sheet.roll.jump(most) } else { a.feed.sheet.roll.glide(most) }
+    }
+    if a.feed.sheet.roll.at < REACH && a.client.online() && a.client.session.kept[at].has_more && !a.client.session.kept[at].loading_history && !fresh { a.load_earlier() }
+    a.lay_seek(at, wide)
+    a.lay_seen()
+    a.feed.sheet.lay_bands(mut a.ruler)
+    a.lay_ends()
+}
+
+/// Asks the server for what was before.
+fn App.load_earlier(mut a: App) { session.load_history(mut a.client, a.client.thread.clone()) }
+
+/// Looks through what is on screen: for pictures that are not here yet, and for what goes on.
+fn App.lay_seen(mut a: App) {
+    let wants: Vec<str> = []
+    for i in a.feed.sheet.first_at(a.feed.sheet.roll.at)..a.feed.sheet.rows.len() {
+        if !a.feed.sheet.sees(i) { break }
+        for pic in a.feed.sheet.rows[i].page.pics { wants.push(pic.key.clone()) }
+        for run in a.feed.sheet.rows[i].page.runs { if run.stops.len() > 0 { a.feed.shines = true } }
+    }
+    for key in wants { a.ask_for_sent(key) }
+}
+
+/// Places the button that leads to the end, and the buttons over a selection.
+fn App.lay_ends(mut a: App) needs { rule.Meter } {
+    let lane = a.plan.lane
+    let foot = a.feed.sheet.foot
+    a.feed.waits = ""
+    if !a.feed.stick && a.feed.sheet.roll.most() - a.feed.sheet.roll.to > FOLLOW {
+        let slot = a.client.kept().to_u64()
+        let queued = a.client.session.kept[slot].queued().len().to_i64()
+        if queued > 0 { a.feed.waits = "$queued queued" }
+        let w = 12.0 + 14.0 + 6.0 + std.f32.ceil(a.ruler.width("Scroll to end", 12.0, faces.MEDIUM)) + 12.0
+        if queued > 0 { w += std.f32.ceil(a.ruler.width("· ${a.feed.waits}", 12.0, faces.TEXT)) + 5.0 }
+        a.feed.down = ui.Rect.new(std.f32.floor(lane.x + (lane.w - w) / 2.0), foot - 28.0 - 10.0, w, 28.0)
+    }
+    if a.grab is .Feed { return }
+    let quotes = !a.client.read_only()
+    let room = a.plan.main
+    a.feed.sheet.lay_tools(mut a.ruler, quotes, room)
+}
+
+// The pointer.
+
+/// Whether a place is in the thread, and not on what lies over it.
+fn App.on_feed(a: App, x: f32, y: f32) -> bool {
+    if a.feed.sheet.at.w <= 0.0 || !within(a.feed.sheet.at, x, y) || a.under() { return false }
+    if within(a.plan.over_card, x, y) || within(a.seek.at, x, y) || within(a.plan.composer, x, y) || within(a.composer.drawer, x, y) || within(a.feed.down, x, y) || within(a.feed.sheet.tools, x, y) { return false }
+    !a.composer.on || y < a.plan.composer.y + 20.0
+}
+
+/// Looks what of the thread is under the pointer.
+fn App.point_feed(mut a: App) {
+    let on = a.on_feed(a.x, a.y) && (a.grab is .Nothing)
+    let (x, y): (f32, f32) = (a.x, a.y)
+    if a.feed.sheet.point(x, y, on) { a.redraw() }
+}
+
+/// Begins a selection in the thread, unless something there takes the press itself.
+fn App.press_feed(mut a: App, x: f32, y: f32, shift: bool) -> bool needs { rule.Meter } {
+    if !a.on_feed(x, y) { return false }
+    a.point_feed()
+    if a.feed.sheet.spot >= 0 || x >= a.feed.sheet.at.x + a.feed.sheet.at.w - sheet.BAR { return false }
+    let clicks = a.pressed.clicks
+    if !a.feed.sheet.press(mut a.ruler, x, y, shift, clicks) { return false }
+    a.grab = .Feed
+    true
+}
+
+fn App.copy_chosen(mut a: App) {
+    let text = format.trimmed(a.feed.sheet.text()).to_owned()
+    if text != "" { a.out.push(.Copy(text)) }
+    a.feed.sheet.chosen = false
+}
+
+fn App.quote_chosen(mut a: App) {
+    let text = format.trimmed(a.feed.sheet.text()).to_owned()
+    a.feed.sheet.chosen = false
+    if text != "" { a.client.quote(text) }
+}
+
+/// Does what was pressed in the thread.
+fn App.press_spot(mut a: App, id: str, n: i64) {
+    let at = a.feed.sheet.named(id)
+    if at < 0 || n < 0 || n >= a.feed.sheet.rows[at.to_u64()].page.spots.len().to_i64() { return }
+    let now = a.now
+    let does = a.feed.sheet.rows[at.to_u64()].page.spots[n.to_u64()].does.clone()
+    let with = a.feed.sheet.rows[at.to_u64()].page.spots[n.to_u64()].with.clone()
+    match does {
+        "fold" => a.turn_row(with, id)
+        "copy" => {
+            a.out.push(.Copy(with))
+            a.feed.sheet.show_copied(id, n, now)
+        }
+        "copy-item" => {
+            a.act_on(with, "copy")
+            a.client.toast = client.Toast {}
+            a.feed.sheet.show_copied(id, n, now)
+        }
+        "quote" | "fork" | "reuse" => a.act_on(with, does)
+        "link" => around.visit(mut a.client, with)
+        "open" => a.client.open_thread(with)
+        "image" => a.client.open_sent(with, "image.png")
+        "diff" => a.client.show_diff(.Thread)
+        "earlier" => a.load_earlier()
+        "decide" => {
+            // Not the request that took the place of this one, nor the second press of two quick ones.
+            let colon = with.find(":") ?? 0
+            if with[colon + 1..] != a.client.panel.request_id || !a.answers_now() { return }
+            a.client.decide(std.num.parse_i64(with[..colon]) catch { _ => return })
+        }
+        "send-queued" => a.client.send_queued(with)
+        "drop-queued" => a.client.remove_queued(with)
+        "edit-queued" => {
+            let slot = a.client.kept()
+            if slot < 0 { return }
+            for each in a.client.session.kept[slot.to_u64()].queued() {
+                if "queued:${each.run_id}" == with { a.client.edit_queued(each.run_id, each.text) }
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Does one of the things that can be done with a message, by its short name.
+fn App.act_on(mut a: App, item: str, short: str) {
+    for each in move a.client.actions(item) {
+        if each.short == short {
+            a.client.run(each.run)
+            return
+        }
+    }
+}
+
+/// When the thread has to be drawn again although nothing happened, or 0.
+fn App.feed_wakes(a: App) -> u64 {
+    let out: u64 = 0
+    // The light stands still where nobody looks.
+    if a.feed.shines && a.client.focused { out = a.drawn + SWEEP_STEP }
+    let forgets = a.feed.sheet.forgets_at(a.now)
+    if forgets != 0 { out = if out == 0 { forgets } else { std.num.min(out, forgets) } }
+    if a.feed.sheet.at.w > 0.0 && a.client.at_work() {
+        let next = a.drawn + 1_000_000_000
+        out = if out == 0 { next } else { std.num.min(out, next) }
+    }
+    out
+}
+
+/// Scrolls the thread by keys: a page, or to one of its ends.
+fn App.key_feed(mut a: App, key: ui.KeyIn, mods: ui.Mods) -> bool {
+    let page = std.f32.max(80.0, a.plan.dock - a.feed.sheet.at.y - 60.0)
+    let far = mods.cmd || mods.ctrl
+    match key {
+        .PageUp => a.feed.sheet.roll.glide(a.feed.sheet.roll.to - page)
+        .PageDown => a.feed.sheet.roll.glide(a.feed.sheet.roll.to + page)
+        .Home => if far { a.feed.sheet.roll.glide(0.0) } else { return false }
+        .End => if far { a.feed.sheet.roll.glide(a.feed.sheet.roll.most()) } else { return false }
+        _ => return false
+    }
+    a.feed.sheet.roll.moved = a.now
+    a.scrolled()
+    true
+}
+
+/// A person moved the thread: it follows what is new only from its end.
+fn App.scrolled(mut a: App) {
+    a.feed.stick = a.feed.sheet.roll.most() - a.feed.sheet.roll.to < FOLLOW
+    if !a.feed.stick { a.feed.held = false }
+}

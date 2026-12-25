@@ -1,0 +1,525 @@
+/// Draws the usage page: see `gui.Figures`.
+namespace figures_view
+
+pub fn draw(mut v: ui.View<gui.Msg>, a: gui.App) {
+    head(mut v, a)
+    paper_view.scroll(mut v, a, a.figures.tall) { mut v =>
+        says(mut v, a)
+        match a.figures.stage {
+            .Reading => reading(mut v, a)
+            .Failed => again(mut v, a)
+            .Asks => asks(mut v, a)
+            .Empty => empty(mut v, a)
+            .Read => read(mut v, a)
+            .Limits => limits(mut v, a)
+            .NoLimits => lone(mut v, a, sign.GAUGE, "No limits", "None of the server's agents report one.")
+        }
+    }
+}
+
+// The strip.
+
+priv fn head(mut v: ui.View<gui.Msg>, a: gui.App) {
+    let s = a.skin
+    let r = a.paper.at
+    let f: view gui.Figures = a.figures
+    let metric = a.client.usage.metric
+    let end = if f.periods.at.w > 0.0 { f.periods.at.x } else { f.metrics.at.x }
+    parts.at(mut v, "head", 0, ui.Rect.new(r.x, r.y, end - r.x - 8.0, gui.TOP - 1.0), ui.Style { clip_children: true }) { mut v =>
+        let tall = gui.TOP - 1.0
+        let title = parts.ink(14.0, faces.MEDIUM, s.text)
+        parts.text(mut v, a, "Usage", 24.0, 0.0, 60.0, tall, title)
+        let x = 24.0 + v.measure_text("Usage", ui.Font.sized(14.0, a.faces.slot(faces.MEDIUM)))
+        let room = end - r.x - 16.0
+        if room - x > 90.0 {
+            let name = a.client.session.server.name.clone()
+            parts.text(mut v, a, "/", x, 0.0, 20.0, tall, parts.ink(14.0, faces.TEXT, s.faint(0.35)).centered())
+            x += 20.0
+            let w = v.measure_text(name, ui.Font.sized(14.0, a.faces.slot(faces.TEXT))) + 4.0
+            parts.text(mut v, a, name, x, 0.0, std.f32.min(w, room - x), tall, parts.ink(14.0, faces.TEXT, s.muted))
+            x += w + 12.0
+            if room - x > 130.0 { parts.text(mut v, a, a.range(), x, 0.0, room - x, tall, parts.ink(12.0, faces.TEXT, s.muted)) }
+        }
+    }
+    let on: i64 = match metric {
+        .Cost => 0
+        .Tokens => 1
+        .Limits => 2
+    }
+    parts.cuts(mut v, a, "metrics", f.metrics, f.metrics.at.x, f.metrics.at.y, gui.metric_names(), on, .Metric, s.canvas)
+    if f.periods.at.w > 0.0 {
+        let period: i64 = -1
+        for i in 0..usage.PERIODS.len() {
+            if usage.PERIODS[i].0 == a.client.usage.days { period = i.to_i64() }
+        }
+        parts.cuts(mut v, a, "periods", f.periods, f.periods.at.x, f.periods.at.y, a.period_names(), period, .Period, s.canvas)
+    }
+    let at = ui.Rect.new(r.x + r.w - 74.0, r.y + 10.0, 28.0, 28.0)
+    if usage.loading(a.client) {
+        parts.at(mut v, "reading", 1, at, ui.Style {}) { mut v => head_view.turning(mut v, a, 6.0, 6.0, 16.0, s.muted) }
+        return
+    }
+    let age = read_age(a)
+    let quiet = parts.Quiet { color: s.muted, over: s.text, fill: s.hover }
+    parts.sign_button(mut v, a, "refresh", at, sign.REFRESH_CW, if age == "" { "Read it again (R)" } else { "Read $age. Read it again (R)" }, quiet, gui.msg(.Refresh))
+}
+
+/// How long ago the figures were read, or "".
+priv fn read_age(a: gui.App) -> str {
+    let at: i64 = if a.client.usage.metric is .Limits { 0 } else if usage.summary(a.client) is .Some(s) { s.read_at } else { 0 }
+    if at <= 0 { return "" }
+    let said = format.ago(at, a.client.now)
+    if said == "now" { "just now" } else { "$said ago" }
+}
+
+priv fn says(mut v: ui.View<gui.Msg>, a: gui.App) {
+    let s = a.skin
+    for each in a.figures.says { parts.lines(mut v, a, each.text, each.rows, a.paper.x, each.y, 20.0, parts.ink(14.0, faces.TEXT, if each.bad { s.bad_text } else { s.muted })) }
+}
+
+// What there is instead of figures.
+
+/// A few words in the middle, under an icon.
+priv fn lone(mut v: ui.View<gui.Msg>, a: gui.App, which: str, said: str, more: str) {
+    let s = a.skin
+    let w = a.paper.body.w
+    let y = std.f32.max(60.0, a.paper.body.h * 0.34)
+    parts.icon(mut v, a, which, w / 2.0 - 11.0, y, 22.0, s.muted)
+    parts.text(mut v, a, said, 0.0, y + 34.0, w, 22.0, parts.ink(14.0, faces.MEDIUM, s.text).centered())
+    parts.text(mut v, a, more, 16.0, y + 58.0, w - 32.0, 20.0, parts.ink(13.0, faces.TEXT, s.muted).centered())
+}
+
+priv fn empty(mut v: ui.View<gui.Msg>, a: gui.App) {
+    let days = a.client.usage.days
+    lone(mut v, a, sign.CHART_NO_AXES_COLUMN, "Nothing was used", if days == 1 { "No agent ran in the last 24 hours." } else { "No agent ran in the last $days days." })
+}
+
+priv fn again(mut v: ui.View<gui.Msg>, a: gui.App) {
+    let last = a.figures.says.len()
+    let y = if last == 0 { 28.0 } else { a.figures.says[last - 1].y + a.figures.says[last - 1].rows.len().to_f32() * 20.0 + 14.0 }
+    parts.button(mut v, a, "again", ui.Rect.new(a.paper.x, y, 92.0, 30.0), "Try again", .Plain, true, gui.msg(.Refresh))
+}
+
+/// The shape of the page while nothing was read yet.
+priv fn reading(mut v: ui.View<gui.Msg>, a: gui.App) {
+    let s = a.skin
+    if a.client.usage.metric is .Limits {
+        lone(mut v, a, sign.GAUGE, "Reading the limits", "")
+        return
+    }
+    let fill = skin.over(s.canvas, s.text, 0.06)
+    let (x, w): (f32, f32) = (a.paper.x, a.paper.wide)
+    let beside = w >= 720.0
+    parts.text(mut v, a, "Reading what the agents used. The first time can take a while.", x, 28.0, w, 20.0, parts.ink(13.0, faces.TEXT, s.muted))
+    parts.fill(mut v, x, 66.0, 150.0, 34.0, fill, 8.0)
+    parts.fill(mut v, x, 110.0, 120.0, 12.0, fill, 6.0)
+    for i in 0..3 {
+        let y = 150.0 + i.to_f32() * gui.AGENT_ROW
+        parts.fill(mut v, x, y, 110.0, 14.0, fill, 7.0)
+        parts.fill(mut v, x + gui.SUMS - 64.0, y, 64.0, 14.0, fill, 7.0)
+        parts.fill(mut v, x, y + 22.0, 160.0, 12.0, fill, 6.0)
+    }
+    if beside { parts.fill(mut v, x + gui.SUMS + 24.0 + gui.GUTTER, 66.0, w - gui.SUMS - 24.0 - gui.GUTTER, 252.0, fill, 8.0) }
+}
+
+/// Which agents' files T3 Code may read: its own question, before anything is read.
+priv fn asks(mut v: ui.View<gui.Msg>, a: gui.App) {
+    let s = a.skin
+    let all = usage.asked(a.client)
+    let w = std.f32.min(gui.ASKED_WIDE, a.paper.wide)
+    let x = std.f32.floor((a.paper.body.w - w) / 2.0)
+    let y: f32 = 48.0
+    parts.text(mut v, a, "Show agent usage?", x, y, w, 28.0, parts.ink(20.0, faces.STRONG, s.text))
+    parts.text(mut v, a, "T3 Code reads these from each agent, everywhere on the", x, y + 36.0, w + 8.0, 20.0, parts.ink(14.0, faces.TEXT, s.muted))
+    parts.text(mut v, a, "server's machine. Pick which agents to allow.", x, y + 56.0, w + 8.0, 20.0, parts.ink(14.0, faces.TEXT, s.muted))
+    let top = y + 96.0
+    let tall = all.len().to_f32() * gui.ASKED_ROW
+    parts.frame(mut v, x, top, w, tall, skin.over(s.canvas, s.card, 0.55), 12.0, s.line)
+    for i in 0..all.len() {
+        let row = top + i.to_f32() * gui.ASKED_ROW
+        if i > 0 { parts.fill(mut v, x + 1.0, row, w - 2.0, 1.0, s.line, 0.0) }
+        let mark = signs.of_driver(all[i].driver)
+        parts.icon(mut v, a, if mark == "" { sign.BOT } else { mark }, x + 16.0, row + 21.0, 20.0, s.text)
+        parts.text(mut v, a, all[i].name, x + 50.0, row + 11.0, w - 110.0, 20.0, parts.ink(14.0, faces.MEDIUM, s.text))
+        parts.text(mut v, a, format.one_line(all[i].reads), x + 50.0, row + 32.0, w - 110.0, 18.0, parts.ink(12.0, faces.TEXT, s.muted))
+    }
+    for i in 0..all.len() { parts.switch(mut v, a, "allowed", i, x + w - 46.0, top + i.to_f32() * gui.ASKED_ROW + 22.0, !a.client.usage.declined.contains(all[i].id), all[i].name, gui.about(.AllowOne, all[i].id)) }
+    answers(mut v, a, x + w, top + tall + 20.0, all)
+}
+
+priv fn answers(mut v: ui.View<gui.Msg>, a: gui.App, right: f32, y: f32, all: Vec<usage.Asked>) {
+    let any = false
+    for each in all {
+        if !a.client.usage.declined.contains(each.id) { any = true }
+    }
+    let busy = a.client.usage.answering
+    parts.button(mut v, a, "allow", ui.Rect.new(right - 76.0, y, 76.0, 32.0), if busy { "Saving" } else { "Allow" }, .Primary, any && !busy, gui.at(.Allow, 1))
+    parts.button(mut v, a, "deny", ui.Rect.new(right - 76.0 - 8.0 - 100.0, y, 100.0, 32.0), "Don't allow", .Plain, !busy, gui.at(.Allow, 0))
+}
+
+// The figures.
+
+priv fn read(mut v: ui.View<gui.Msg>, a: gui.App) {
+    let .Some(s) = usage.summary(a.client) else { return }
+    sums(mut v, a, s)
+    chart(mut v, a, s)
+    totals(mut v, a, s)
+    shares(mut v, a)
+    let top = a.figures.table_y
+    parts.text(mut v, a, "Breakdown", a.paper.x, top, 200.0, 28.0, parts.ink(14.0, faces.MEDIUM, a.skin.text))
+    if a.client.usage.by_time { times(mut v, a, s, top + 40.0) } else { models(mut v, a, s, top + 40.0) }
+    // All that is painted comes before what stands on its own.
+    parts.cuts(mut v, a, "split", a.figures.splits, a.paper.x + a.figures.splits.at.x, a.figures.splits.at.y, a.split_names(), if a.client.usage.by_time { 1 } else { 0 }, .ByTime, a.skin.canvas)
+    pointed(mut v, a, s)
+}
+
+/// The mark of an agent, in the color that its part of the chart has.
+priv fn mark_of(mut v: ui.View<gui.Msg>, a: gui.App, index: u64, x: f32, y: f32, size: f32) {
+    let which = signs.of_driver(usage.AGENTS[index].kind)
+    parts.icon(mut v, a, if which == "" { sign.BOT } else { which }, x, y, size, a.skin.text)
+}
+
+/// The sum, and each agent's part of it.
+priv fn sums(mut v: ui.View<gui.Msg>, a: gui.App, sum: usage.Summary) {
+    let s = a.skin
+    let metric = a.client.usage.metric
+    let x = a.paper.x
+    let y = a.figures.sums_y
+    let w = if a.figures.beside { gui.SUMS } else { a.paper.wide }
+    let total = gui.value_of(metric, sum.cost, sum.tokens)
+    parts.text(mut v, a, gui.say_value(metric, total), x, y, w, 40.0, parts.ink(34.0, faces.STRONG, s.text))
+    parts.text(mut v, a, "${usage.counted(sum.sessions)}${if metric is .Cost { " · at API prices" } else { "" }}", x, y + 42.0, w, 18.0, parts.ink(12.0, faces.TEXT, s.muted))
+    let at = y + 76.0
+    for agent in a.figures.agents {
+        let value = gui.value_of(metric, agent.cost, agent.tokens)
+        parts.fill(mut v, x, at + 6.0, 8.0, 8.0, s.agent(agent.index), 4.0)
+        mark_of(mut v, a, agent.index, x + 16.0, at + 2.0, 16.0)
+        let said = gui.say_value(metric, value)
+        let said_w = v.measure_text(said, ui.Font.sized(14.0, a.faces.slot(faces.MEDIUM))) + 2.0
+        let name = usage.AGENTS[agent.index].name.clone()
+        let name_w = v.measure_text(name, ui.Font.sized(14.0, a.faces.slot(faces.TEXT))) + 4.0
+        parts.text(mut v, a, name, x + 40.0, at, std.f32.min(name_w, w - 40.0 - said_w), 20.0, parts.ink(14.0, faces.TEXT, s.text))
+        if 40.0 + name_w + 80.0 + said_w < w { parts.text(mut v, a, usage.counted(agent.sessions), x + 40.0 + name_w + 3.0, at + 1.0, 90.0, 20.0, parts.ink(11.0, faces.TEXT, s.muted)) }
+        parts.text(mut v, a, said, x + w - said_w - 20.0, at, said_w + 20.0, 20.0, parts.ink(14.0, faces.MEDIUM, s.text).at_end())
+        let part = usage.percent(if total == 0.0 { 0.0 } else { value / total })
+        parts.text(mut v, a, if metric is .Tokens { "$part of tokens · ${usage.usd(agent.cost)}" } else { "$part of cost · ${usage.amount(agent.tokens)} tokens" }, x, at + 24.0, w, 16.0, parts.ink(12.0, faces.TEXT, s.muted))
+        at += gui.AGENT_ROW
+    }
+}
+
+/// A tick's figure, as short as it can be.
+priv fn tick_text(metric: usage.Metric, tick: f64, max: f64) -> str {
+    if metric is .Tokens { return usage.amount(tick) }
+    if tick >= 1000.0 { "$$${usage.amount(tick)}" } else if max < 10.0 { "$$${std.text.fmt_f64_fixed(tick, 2)}" } else { "$$${std.f64.floor(tick + 0.5).to_i64()}" }
+}
+
+/// Bars, one for each hour or day, with each agent's part on top of the one before.
+priv fn chart(mut v: ui.View<gui.Msg>, a: gui.App, sum: usage.Summary) {
+    let s = a.skin
+    let metric = a.client.usage.metric
+    let c: view gui.Chart = a.figures.chart
+    let r = ui.Rect.new(a.paper.x + c.at.x, c.at.y, c.at.w, c.at.h)
+    let each = if a.client.usage.days == 1 { "Hourly" } else { "Daily" }
+    parts.text(mut v, a, "$each ${if metric is .Tokens { "tokens" } else { "cost" }}", r.x - gui.GUTTER, r.y - 32.0, 200.0, 20.0, parts.ink(14.0, faces.MEDIUM, s.text))
+    let max = std.f64.max(c.axis.max, 1e-9)
+    let small = parts.ink(11.0, faces.TEXT, s.muted)
+    for tick in c.axis.ticks {
+        let y = std.f32.round(r.y + r.h - (tick / max).to_f32() * r.h)
+        parts.fill(mut v, r.x, y, r.w, 1.0, skin.over(s.canvas, s.line, 0.75), 0.0)
+        parts.text(mut v, a, tick_text(metric, tick, max), r.x - gui.GUTTER, y - 8.0, gui.GUTTER - 10.0, 16.0, small.at_end())
+    }
+    if c.over >= 0 && c.over < c.sums.len().to_i64() { parts.fill(mut v, r.x + c.over.to_f32() * c.step, r.y, c.step, r.h, skin.over(s.canvas, s.text, 0.06), std.f32.min(4.0, c.step / 4.0)) }
+    // Two points or a quarter are left between two bars.
+    let wide = std.f32.max(1.0, std.f32.min(36.0, c.step - std.f32.max(if c.step > 5.0 { 2.0 } else { 1.0 }, c.step * 0.25)))
+    for i in 0..sum.slots.len() {
+        if c.sums[i] > 0.0 { bar(mut v, a, gui.parts_of(metric, sum.slots[i]), c.sums[i], max, r.x + i.to_f32() * c.step + (c.step - wide) / 2.0, r, wide) }
+    }
+    parts.fill(mut v, r.x, r.y + r.h, r.w, 1.0, skin.over(s.canvas, s.text, 0.22), 0.0)
+    parts.text(mut v, a, "0", r.x - gui.GUTTER, r.y + r.h - 8.0, gui.GUTTER - 10.0, 16.0, small.at_end())
+    // Labels from the newest on, as many as there is room for.
+    let apart = std.num.max(1, std.f32.ceil(64.0 / std.f32.max(c.step, 0.5)).to_i64())
+    let at = sum.slots.len().to_i64() - 1
+    while at >= 0 {
+        let mid = r.x + (at.to_f32() + 0.5) * c.step
+        let x = std.f32.max(r.x - 8.0, std.f32.min(mid - 32.0, r.x + r.w - 64.0 + 4.0))
+        let how = if mid + 32.0 > r.x + r.w + 4.0 { small.at_end() } else { small.centered() }
+        parts.text(mut v, a, sum.slots[at.to_u64()].label, x, r.y + r.h + 7.0, 64.0, 16.0, how)
+        at -= apart
+    }
+}
+
+/// One bar, from the bottom up.
+priv fn bar(mut v: ui.View<gui.Msg>, a: gui.App, parts_in: Vec<f64>, total: f64, max: f64, x: f32, r: ui.Rect, wide: f32) {
+    let foot = r.y + r.h
+    let tall = std.f32.max(1.5, (total / max).to_f32() * r.h)
+    let round = std.f32.min(3.0, std.f32.min(wide / 2.0, tall / 2.0))
+    let last: u64 = 0
+    for each in a.figures.agents {
+        if parts_in[each.index] > 0.0 { last = each.index }
+    }
+    // The round top belongs to the last part, and its other end goes under the part before.
+    let passed: f64 = 0.0
+    for each in a.figures.agents {
+        let i = each.index
+        if parts_in[i] <= 0.0 { continue }
+        let from = (passed / total).to_f32() * tall
+        passed += parts_in[i]
+        let to = (passed / total).to_f32() * tall
+        let color = a.skin.agent(i)
+        if i == last {
+            parts.fill(mut v, x, foot - to, wide, to - from, color, round)
+            if to - from > round { parts.fill(mut v, x, foot - to + round, wide, to - from - round, color, 0.0) }
+        } else {
+            // A point of the page shows between two parts that are high enough.
+            let gap: f32 = if to - from > 4.0 { 1.0 } else { 0.0 }
+            parts.fill(mut v, x, foot - to + gap, wide, to - from - gap, color, 0.0)
+        }
+    }
+}
+
+/// What the bar under the pointer is made of.
+priv fn pointed(mut v: ui.View<gui.Msg>, a: gui.App, sum: usage.Summary) {
+    let c: view gui.Chart = a.figures.chart
+    if c.over < 0 || c.over >= sum.slots.len().to_i64() { return }
+    let s = a.skin
+    let metric = a.client.usage.metric
+    let slot: view usage.Slot = sum.slots[c.over.to_u64()]
+    let own: view Vec<f64> = gui.parts_of(metric, slot)
+    let rows: Vec<u64> = []
+    for each in a.figures.agents {
+        if own[each.index] > 0.0 { rows.push(each.index) }
+    }
+    let wide: f32 = 200.0
+    let more = rows.len() > 1
+    let tall = 34.0 + rows.len().to_f32() * 20.0 + (if more { 30.0 } else { 4.0 })
+    let left = a.paper.x + c.at.x + (c.over.to_f32() + 1.0) * c.step + 8.0
+    if left + wide > a.paper.x + a.paper.wide { left = a.paper.x + c.at.x + c.over.to_f32() * c.step - 8.0 - wide }
+    parts.at(mut v, "pointed", 0, ui.Rect.new(std.f32.floor(std.f32.max(4.0, left)), c.at.y, wide, tall), ui.Style { shadow_blur: 16.0, shadow_dy: 5.0, shadow_alpha: if s.dark { 0.5 } else { 0.12 }, ..parts.raised(s, 10.0) }) { mut v =>
+        let label = parts.ink(12.0, faces.TEXT, s.muted)
+        let value = parts.ink(12.0, faces.MEDIUM, s.text).at_end()
+        parts.text(mut v, a, slot.label, 12.0, 8.0, wide - 24.0, 18.0, label)
+        if rows.len() == 0 { parts.text(mut v, a, "Nothing", 60.0, 8.0, wide - 72.0, 18.0, value) }
+        let y: f32 = 30.0
+        for i in rows {
+            parts.fill(mut v, 12.0, y + 6.0, 8.0, 8.0, s.agent(i), 4.0)
+            parts.text(mut v, a, usage.AGENTS[i].name, 26.0, y, wide - 110.0, 20.0, label)
+            parts.text(mut v, a, gui.say_value(metric, own[i]), wide - 92.0, y, 80.0, 20.0, value)
+            y += 20.0
+        }
+        if more {
+            parts.fill(mut v, 1.0, y + 4.0, wide - 2.0, 1.0, s.card_line, 0.0)
+            parts.text(mut v, a, "Total", 12.0, y + 8.0, 80.0, 20.0, label)
+            parts.text(mut v, a, gui.say_value(metric, usage.sum(own)), wide - 92.0, y + 8.0, 80.0, 20.0, value)
+        }
+    }
+}
+
+priv fn totals(mut v: ui.View<gui.Msg>, a: gui.App, sum: usage.Summary) {
+    let s = a.skin
+    let y = a.figures.totals_y
+    let tokens = a.client.usage.metric is .Tokens
+    let saved = match sum.savings_known {
+        .Nothing => "Unknown"
+        .Some => "${usage.usd(sum.savings)}+"
+        .All => usage.usd(sum.savings)
+    }
+    let all: Vec<(str, str)> = [
+        (if tokens { "Cost" } else { "Processed tokens" }, if tokens { usage.usd(sum.cost) } else { usage.amount(sum.tokens) })
+        ("Cached input", usage.amount(sum.cached))
+        ("Uncached input", usage.amount(sum.input))
+        ("Output", usage.amount(sum.output))
+        ("Saved by caching", saved)
+    ]
+    parts.text(mut v, a, "Totals", a.paper.x, y, 200.0, 20.0, parts.ink(14.0, faces.MEDIUM, s.text))
+    let across = a.figures.across
+    let w = a.paper.wide / across.to_f32()
+    for i in 0..all.len() {
+        let n = i.to_i64()
+        let (x, top): (f32, f32) = (a.paper.x + (n % across).to_f32() * w, y + 30.0 + (n / across).to_f32() * 56.0)
+        parts.text(mut v, a, all[i].0, x, top, w - 8.0, 16.0, parts.ink(12.0, faces.TEXT, s.muted))
+        parts.text(mut v, a, all[i].1, x, top + 18.0, w - 8.0, 24.0, parts.ink(16.0, faces.MEDIUM, s.text))
+    }
+}
+
+/// What the money or the tokens went to, as one bar of which each kind is a part.
+priv fn shares(mut v: ui.View<gui.Msg>, a: gui.App) {
+    let s = a.skin
+    let y = a.figures.shares_y
+    let all: view Vec<gui.Share> = a.figures.shares
+    parts.text(mut v, a, if a.client.usage.metric is .Tokens { "Tokens by type" } else { "Cost by type" }, a.paper.x, y, 200.0, 20.0, parts.ink(14.0, faces.MEDIUM, s.text))
+    let total: f64 = 0.0
+    for each in a.figures.shares { total += each.value }
+    if total <= 0.0 { return }
+    let room = a.paper.wide - (all.len().to_f32() - 1.0) * 2.0
+    let x = a.paper.x
+    for i in 0..all.len() {
+        let each: view gui.Share = all[i]
+        let w = std.f32.max(4.0, (each.value / total).to_f32() * room)
+        if i + 1 == all.len() { w = std.f32.max(4.0, a.paper.x + a.paper.wide - x) }
+        let color = s.faint(each.part)
+        parts.fill(mut v, x, y + 30.0, w, 8.0, color, 2.0)
+        x += w + 2.0
+        let at = a.paper.x + each.x
+        parts.fill(mut v, at, each.y + 5.0, 8.0, 8.0, color, 2.0)
+        parts.text(mut v, a, each.label, at + 14.0, each.y, each.label_w + 4.0, 18.0, parts.ink(12.0, faces.TEXT, s.muted))
+        parts.text(mut v, a, each.said, at + 14.0 + each.label_w + 6.0, each.y, 90.0, 18.0, parts.ink(12.0, faces.TEXT, s.text))
+    }
+}
+
+/// A line under a row of a table, and the light on the one that the pointer is on.
+priv fn line(mut v: ui.View<gui.Msg>, a: gui.App, y: f32, tall: f32) {
+    let s = a.skin
+    let at = a.paper.body.y - a.paper.roll.at + y
+    if !a.covered() && a.y >= at && a.y < at + tall && gui.within(a.paper.body, a.x, a.y) && a.x >= a.paper.body.x + a.paper.x && a.x < a.paper.body.x + a.paper.x + a.paper.wide { parts.fill(mut v, a.paper.x, y, a.paper.wide, tall, skin.over(s.canvas, s.text, 0.04), 0.0) }
+    parts.fill(mut v, a.paper.x, y + tall - 1.0, a.paper.wide, 1.0, skin.over(s.canvas, s.line, 0.6), 0.0)
+}
+
+/// The names of columns, from the right, each so wide.
+priv fn columns(mut v: ui.View<gui.Msg>, a: gui.App, y: f32, first: str, all: Vec<(str, f32)>) {
+    let s = a.skin
+    let small = parts.ink(12.0, faces.TEXT, s.muted)
+    parts.text(mut v, a, first, a.paper.x + 8.0, y, 200.0, gui.TABLE_HEAD - 1.0, small)
+    let right = a.paper.x + a.paper.wide - 8.0
+    for (name, w) in all {
+        parts.text(mut v, a, name, right - w, y, w, gui.TABLE_HEAD - 1.0, small.at_end())
+        right -= w
+    }
+    parts.fill(mut v, a.paper.x, y + gui.TABLE_HEAD - 1.0, a.paper.wide, 1.0, s.line, 0.0)
+}
+
+priv fn models(mut v: ui.View<gui.Msg>, a: gui.App, sum: usage.Summary, top: f32) {
+    let s = a.skin
+    let metric = a.client.usage.metric
+    let tokens = metric is .Tokens
+    let narrow = a.paper.wide < 520.0
+    let (first, second): (str, str) = if tokens { ("Cost", "Tokens") } else { ("Tokens", "Cost") }
+    let share: f32 = if narrow { 0.0 } else { 84.0 }
+    columns(mut v, a, top, "Model", if narrow { [(first, 80.0), (second, 100.0)] } else { [(first, 84.0), ("Share", 84.0), (second, 110.0)] })
+    let total = gui.value_of(metric, sum.cost, sum.tokens)
+    let most: f64 = 1e-9
+    if a.figures.order.len() > 0 { most = std.f64.max(most, gui.value_of(metric, sum.models[a.figures.order[0]].cost, sum.models[a.figures.order[0]].tokens)) }
+    let right = a.paper.x + a.paper.wide - 8.0
+    for i in 0..a.figures.order.len() {
+        let y = top + gui.TABLE_HEAD + i.to_f32() * gui.MODEL_ROW
+        if !paper_view.seen(a, y, gui.MODEL_ROW) { continue }
+        let model: view usage.ModelUse = sum.models[a.figures.order[i]]
+        line(mut v, a, y, gui.MODEL_ROW)
+        let value = gui.value_of(metric, model.cost, model.tokens)
+        let x = a.paper.x + 8.0
+        mark_of(mut v, a, model.index, x, y + 11.0, 16.0)
+        parts.text(mut v, a, model.model, x + 26.0, y + 9.0, a.paper.wide - 26.0 - 200.0 - share, 20.0, parts.ink(14.0, faces.TEXT, s.text))
+        if value > 0.0 { parts.fill(mut v, x + 26.0, y + 36.0, std.f32.max(6.0, (value / most).to_f32() * 192.0), 3.0, s.agent(model.index), 1.5) }
+        let unknown = model.records > 0 && model.unpriced >= model.records
+        let cost = if unknown { "No price" } else { usage.usd(model.cost) }
+        let (strong, weak): (parts.Ink, parts.Ink) = (parts.ink(14.0, faces.TEXT, s.text).at_end(), parts.ink(14.0, faces.TEXT, s.muted).at_end())
+        let tail: f32 = if narrow { 80.0 } else { 84.0 }
+        parts.text(mut v, a, if tokens { cost.clone() } else { usage.amount(model.tokens) }, right - tail, y, tail, gui.MODEL_ROW - 1.0, weak)
+        if !narrow { parts.text(mut v, a, if !tokens && unknown { "" } else { usage.percent(if total == 0.0 { 0.0 } else { value / total }) }, right - 168.0, y, 84.0, gui.MODEL_ROW - 1.0, weak) }
+        parts.text(mut v, a, if tokens { usage.amount(model.tokens) } else { cost }, right - tail - share - 110.0, y, 110.0, gui.MODEL_ROW - 1.0, if !tokens && unknown { weak } else { strong })
+    }
+}
+
+priv fn times(mut v: ui.View<gui.Msg>, a: gui.App, sum: usage.Summary, top: f32) {
+    let s = a.skin
+    let metric = a.client.usage.metric
+    let tokens = metric is .Tokens
+    let names: Vec<(str, f32)> = [(if tokens { "Cost" } else { "Tokens" }, gui.COLUMN), (if tokens { "Tokens" } else { "Cost" }, gui.COLUMN)]
+    let all: view Vec<gui.Column> = a.figures.columns
+    let left = all.len()
+    while left > 0 {
+        left -= 1
+        names.push((all[left].name.clone(), gui.COLUMN))
+    }
+    columns(mut v, a, top, if a.client.usage.days == 1 { "Hour" } else { "Day" }, names)
+    let rows = a.times()
+    let right = a.paper.x + a.paper.wide - 8.0
+    let weak = parts.ink(14.0, faces.TEXT, s.muted).at_end()
+    for i in 0..rows.len() {
+        let y = top + gui.TABLE_HEAD + i.to_f32() * gui.TIME_ROW
+        if !paper_view.seen(a, y, gui.TIME_ROW) { continue }
+        let slot: view usage.Slot = sum.slots[rows[i]]
+        let tall = gui.TIME_ROW - 1.0
+        line(mut v, a, y, gui.TIME_ROW)
+        parts.text(mut v, a, slot.label, a.paper.x + 8.0, y, gui.WHEN, tall, parts.ink(14.0, faces.TEXT, s.text))
+        let (used, cost): (str, str) = (usage.amount(usage.sum(slot.tokens)), usage.usd(usage.sum(slot.cost)))
+        parts.text(mut v, a, if tokens { cost.clone() } else { used.clone() }, right - gui.COLUMN, y, gui.COLUMN, tall, weak)
+        parts.text(mut v, a, if tokens { used } else { cost }, right - gui.COLUMN * 2.0, y, gui.COLUMN, tall, parts.ink(14.0, faces.TEXT, s.text).at_end())
+        let own: view Vec<f64> = gui.parts_of(metric, slot)
+        for n in 0..all.len() {
+            let value: f64 = 0.0
+            for index in all[n].of { value += own[index] }
+            let x = right - gui.COLUMN * (2 + all.len() - n).to_f32()
+            parts.text(mut v, a, if value == 0.0 { "–" } else { gui.say_value(metric, value) }, x, y, gui.COLUMN, tall, weak)
+        }
+    }
+}
+
+// The limits.
+
+priv fn limits(mut v: ui.View<gui.Msg>, a: gui.App) {
+    let s = a.skin
+    for bill in a.figures.bills {
+        let provider: view store.Provider = a.client.session.providers[bill.account.at]
+        let x = a.paper.x
+        let mark = signs.of_driver(provider.driver)
+        parts.icon(mut v, a, if mark == "" { sign.BOT } else { mark }, x, bill.y + 2.0, 16.0, s.text)
+        parts.text(mut v, a, format.clean(bill.account.names), x + 26.0, bill.y, bill.names_w + 4.0, 20.0, parts.ink(14.0, faces.MEDIUM, s.text))
+        let plan = format.clean(provider.plan)
+        if plan != "" && plan != bill.account.names { parts.text(mut v, a, plan, x + 26.0 + bill.names_w + 10.0, bill.y, a.paper.wide - bill.names_w - 180.0, 20.0, parts.ink(12.0, faces.TEXT, s.muted)) }
+        if provider.limits_at > 0 {
+            let age = format.ago(provider.limits_at, a.client.now)
+            parts.text(mut v, a, if age == "now" { "just now" } else { "$age ago" }, x + a.paper.wide - 120.0, bill.y, 120.0, 20.0, parts.ink(12.0, faces.TEXT, s.muted).at_end())
+        }
+        let y = bill.y + 32.0
+        let tall = a.limit_tall(a.figures.beside)
+        for limit in provider.limits {
+            if paper_view.seen(a, y, tall) { one_limit(mut v, a, limit, x, y, tall) }
+            y += tall + 12.0
+        }
+        let rest = if provider.resets > 0 { "${format.plural(provider.resets, "reset")} set aside, to use in T3 Code" } else { format.one_line(format.clean(provider.limits_note)) }
+        if rest != "" { parts.text(mut v, a, rest, x, y, a.paper.wide, 20.0, parts.ink(12.0, faces.TEXT, s.muted)) }
+    }
+}
+
+priv fn whole(value: f64) -> i64 { std.f64.floor(value + 0.5).to_i64() }
+
+/// One limit: how much of it is gone, and a line in its bar where even use would be by now.
+priv fn one_limit(mut v: ui.View<gui.Msg>, a: gui.App, limit: store.Limit, x: f32, y: f32, tall: f32) {
+    let s = a.skin
+    let now = a.client.now
+    let wide = a.paper.wide
+    parts.frame(mut v, x, y, wide, tall, skin.over(s.canvas, s.card, if s.dark { 0.55 } else { 1.0 }), 12.0, s.line)
+    let rate = usage.pace_of(limit.used, limit.resets_at, limit.minutes, now)
+    let beside = a.figures.beside
+    parts.text(mut v, a, format.clean(limit.label), x + 16.0, y + 16.0, if beside { 170.0 } else { wide - 32.0 }, 20.0, parts.ink(14.0, faces.MEDIUM, s.text))
+    let said = "${whole(limit.used)}%"
+    let said_w = v.measure_text(said, ui.Font.sized(28.0, a.faces.slot(faces.STRONG)))
+    parts.text(mut v, a, said, x + 16.0, y + 42.0, said_w + 4.0, 36.0, parts.ink(28.0, faces.STRONG, if limit.used >= 90.0 { s.bad_text } else { s.text }))
+    parts.text(mut v, a, "used", x + 16.0 + said_w + 8.0, y + 50.0, 60.0, 24.0, parts.ink(14.0, faces.TEXT, s.muted))
+    let (left, top): (f32, f32) = if beside { (x + 208.0, y + 34.0) } else { (x + 16.0, y + 92.0) }
+    let room = x + wide - 16.0 - left
+    let high: f32 = 10.0
+    let part = std.f32.max(0.0, std.f32.min(1.0, (limit.used / 100.0).to_f32()))
+    let color = if limit.used >= 90.0 { s.bad } else if limit.used >= 75.0 { s.warn } else { s.primary }
+    parts.fill(mut v, left, top, room, high, skin.over(s.canvas, s.text, 0.1), high / 2.0)
+    if part > 0.0 { parts.fill(mut v, left, top, std.f32.max(high, room * part), high, color, high / 2.0) }
+    if rate.passed >= 0.0 {
+        let mark = left + std.f32.max(0.0, std.f32.min(room - 2.0, rate.passed.to_f32() * room))
+        parts.fill(mut v, mark - 2.0, top - 3.0, 6.0, high + 6.0, skin.over(s.canvas, s.card, if s.dark { 0.55 } else { 1.0 }), 3.0)
+        parts.fill(mut v, mark, top - 3.0, 2.0, high + 6.0, s.text, 1.0)
+    }
+    let (words, bad): (str, ui.Color) = if limit.used >= 100.0 {
+        ("Used up", s.bad_text)
+    } else if rate.full_at > 0 {
+        ("Full in about ${gui.until(rate.full_at, now)} at this rate", s.warn_text)
+    } else {
+        match rate.pace {
+            .Ahead => ("Ahead of an even pace", s.muted)
+            .On => ("On an even pace", s.muted)
+            .Under => ("Under an even pace", s.muted)
+            .Unknown => ("", s.muted)
+        }
+    }
+    parts.text(mut v, a, words, left, top + 18.0, room - 130.0, 18.0, parts.ink(12.0, faces.TEXT, bad))
+    if limit.resets_at != 0 { parts.text(mut v, a, if limit.resets_at <= now { "Resets now" } else { "Resets in ${gui.until(limit.resets_at, now)}" }, left + room - 130.0, top + 18.0, 130.0, 18.0, parts.ink(12.0, faces.TEXT, s.muted).at_end()) }
+}

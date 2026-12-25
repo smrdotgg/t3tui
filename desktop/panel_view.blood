@@ -1,0 +1,125 @@
+/// Draws the panel on the right: see `gui.Book`.
+namespace panel_view
+
+pub fn draw(mut v: ui.View<gui.Msg>, a: gui.App) {
+    let p = a.plan.panel
+    if p.w < 120.0 { return }
+    let s = a.skin
+    let edge = p.x > 0.0
+    parts.at(mut v, "panel", 0, p, parts.still(ui.Style { bg: .Some(s.canvas), clip_children: true })) { mut v =>
+        if edge { parts.fill(mut v, 0.0, 0.0, 1.0, p.h, s.line, 0.0) }
+    }
+    let f: view sheet.Sheet = a.book.sheet
+    parts.at(mut v, "book", 0, f.at, parts.still(ui.Style { clip_children: true })) { mut v => sheet_view.draw(mut v, a, f, .Leaf) }
+    pinned(mut v, a)
+    if f.rows.len() == 0 { empty(mut v, a) }
+    tabs(mut v, a)
+    if a.tab is .Changes { head(mut v, a) }
+    parts.bar(mut v, a, "book-bar", f.roll, f.at.x + f.at.w - 9.0, f.at.y)
+    sheet_view.tools(mut v, a, f.tools, f.copies, 1)
+}
+
+/// The head of the file at the top, which stays while its lines go by under it.
+priv fn pinned(mut v: ui.View<gui.Msg>, a: gui.App) {
+    let f: view sheet.Sheet = a.book.sheet
+    if a.book.pinned < 0 { return }
+    let at = a.book.pinned.to_u64()
+    if f.rows[at].y - f.roll.at >= 0.0 { return }
+    let y = a.book.pinned_y
+    let left = f.left - f.at.x
+    parts.at(mut v, "pinned", 0, ui.Rect.new(f.at.x, f.at.y, f.at.w - 10.0, gui.LEAF + y), parts.still(ui.Style { bg: .Some(a.skin.canvas), clip_children: true })) { mut v => sheet_view.one(mut v, a, f, .Leaf, at, left, y) }
+}
+
+/// The tabs, and the buttons for the window's parts at their end.
+priv fn tabs(mut v: ui.View<gui.Msg>, a: gui.App) {
+    let s = a.skin
+    let p = a.plan.panel
+    let y = (a.strip - gui.BUTTON) / 2.0
+    // With all the room, it begins after the button for the sidebar.
+    let x = p.x + (if a.plan.side.w <= 0.0 && p.x <= 0.0 { a.lights + gui.TOGGLE + gui.BUTTON + 12.0 } else { 8.0 })
+    let agents = around.agents(a.client).len()
+    tab(mut v, a, 0, x, y + 2.0, "Changes", sign.FILE_DIFF, a.tab is .Changes)
+    tab(mut v, a, 1, x + a.book.tab_wide[0] + 4.0, y + 2.0, if agents > 0 { "Agents  $agents" } else { "Agents" }, sign.BOT, a.tab is .Agent)
+    let right = p.x + p.w - 12.0 - gui.BUTTON
+    let quiet = parts.Quiet { color: s.muted, over: s.text, fill: s.hover }
+    parts.sign_button(mut v, a, "widen", ui.Rect.new(right - 64.0, y, gui.BUTTON, gui.BUTTON), if a.widened { sign.MINIMIZE_2 } else { sign.MAXIMIZE_2 }, if a.widened { "Give the thread its room back (${gui.key_of("widen")})" } else { "Use all the room (${gui.key_of("widen")})" }, quiet, gui.msg(.Widen))
+    head_view.toggles(mut v, a, right - 32.0, y)
+}
+
+priv fn tab(mut v: ui.View<gui.Msg>, a: gui.App, n: u64, x: f32, y: f32, said: str, which: str, on: bool) {
+    let s = a.skin
+    let w = a.book.tab_wide[n]
+    let color = if on { s.text } else { s.muted }
+    parts.control(mut v, "tab", n, ui.Rect.new(x, y, w, 24.0), parts.lit(if on { .Some(s.hover) } else { .None }, s.hover, 6.0), said, true, gui.at(.Tab, n.to_i64())) { mut v =>
+        v.describe(if on { ui.SELECTED | ui.SELECTABLE } else { ui.SELECTABLE }, said)
+        parts.icon(mut v, a, which, 8.0, 5.0, 14.0, color)
+        parts.text(mut v, a, said, 28.0, 0.0, w - 28.0, 24.0, parts.ink(12.0, faces.MEDIUM, color))
+    }
+}
+
+/// Whose changes they are, how many, and what can be done with all of them.
+priv fn head(mut v: ui.View<gui.Msg>, a: gui.App) {
+    let s = a.skin
+    let p = a.plan.panel
+    let y = a.strip + 6.0
+    let viewer: view client.Viewer = a.client.viewer
+    let word: str = match viewer.what {
+        .Thread => "This thread"
+        .Turn => "Last turn"
+        .Files => "Uncommitted"
+    }
+    let w = a.book.scope_wide
+    let open = a.menu.on && a.menu.from is .Scope
+    parts.control(mut v, "scope", 0, ui.Rect.new(p.x + 10.0, y, w, 26.0), parts.lit(.Some(if open { s.card_hover } else { s.quiet }), s.card_hover, 6.0), "Whose changes: $word", true, gui.msg(.Scope)) { mut v =>
+        parts.text(mut v, a, word, 10.0, 0.0, w - 28.0, 26.0, parts.ink(12.0, faces.MEDIUM, s.text))
+        parts.icon(mut v, a, sign.CHEVRON_DOWN, w - 20.0, 7.0, 12.0, s.muted)
+    }
+    let (added, removed): (i64, i64) = a.leaf_sums()
+    let count = a.book.leaves.len()
+    let right = p.x + p.w - 12.0 - 28.0
+    let quiet = parts.Quiet { color: s.muted, over: s.text, fill: s.hover, size: 14.0, radius: 6.0 }
+    parts.sign_button(mut v, a, "reread", ui.Rect.new(right, y - 1.0, 28.0, 28.0), sign.REFRESH_CW, "Read them again", quiet, gui.msg(.Reread))
+    if count > 0 { parts.sign_button(mut v, a, "leaves", ui.Rect.new(right - 30.0, y - 1.0, 28.0, 28.0), if a.any_leaf() { sign.CHEVRONS_DOWN_UP } else { sign.CHEVRONS_UP_DOWN }, if a.any_leaf() { "Close all files" } else { "Open all files" }, quiet, gui.msg(.Leaves)) }
+    if count > 0 && p.w > 340.0 {
+        parts.at(mut v, "sums", 0, ui.Rect.new(p.x + 10.0 + w + 12.0, y, p.w - w - 100.0, 26.0), ui.Style {}) { mut v =>
+            let files = format.plural(count.to_i64(), "file")
+            parts.text(mut v, a, files, 0.0, 0.0, 80.0, 26.0, parts.ink(12.0, faces.TEXT, s.muted))
+            let x = a.book.files_wide + 8.0
+            parts.text(mut v, a, "+$added", x, 0.0, 70.0, 26.0, parts.ink(11.0, faces.CODE, s.good_text))
+            parts.text(mut v, a, "−$removed", x + "+$added".len().to_f32() * 6.7 + 7.0, 0.0, 70.0, 26.0, parts.ink(11.0, faces.CODE, s.bad_text))
+        }
+    }
+}
+
+/// What the panel says when it has nothing to list.
+priv fn empty(mut v: ui.View<gui.Msg>, a: gui.App) {
+    let s = a.skin
+    let at = a.book.sheet.at
+    let viewer: view client.Viewer = a.client.viewer
+    let mid = at.y + at.h * 0.4
+    if a.tab is .Changes && !viewer.loaded && viewer.error == "" {
+        parts.at(mut v, "reading", 1, ui.Rect.new(at.x + 8.0, at.y + 4.0, at.w - 24.0, 150.0), ui.Style {}) { mut v =>
+            let fill = skin.over(s.canvas, s.text, 0.07)
+            parts.fill(mut v, 0.0, 0.0, at.w - 24.0, gui.LEAF, fill, 8.0)
+            let wide: [f32; 4] = [0.7, 0.5, 0.82, 0.4]
+            for i in 0..4 { parts.fill(mut v, 40.0, 48.0 + i.to_f32() * 24.0, (at.w - 90.0) * wide[i], 10.0, fill, 5.0) }
+        }
+        return
+    }
+    let bad = a.tab is .Changes && viewer.error != ""
+    let early = !(viewer.what is .Files) && a.early()
+    let said: str = if a.tab is .Agent { "No agents yet" } else if bad { "The changes could not be read" } else if early { "No turn is done yet" } else { "No changes" }
+    let more: str = if a.tab is .Agent { "What this thread hands to other agents is listed here." } else if bad { format.one_line(viewer.error) } else if early { "The changes are shown here after the first turn." } else {
+        match viewer.what {
+            .Thread => "This thread has not changed any file."
+            .Turn => "The last turn did not change any file."
+            .Files => "Everything here is committed."
+        }
+    }
+    parts.at(mut v, "nothing", 1, ui.Rect.new(at.x, mid - 60.0, at.w, 100.0), ui.Style {}) { mut v =>
+        parts.icon(mut v, a, if a.tab is .Agent { sign.BOT } else if bad { sign.CIRCLE_ALERT } else { sign.FILE_DIFF }, at.w / 2.0 - 11.0, 0.0, 22.0, if bad { s.bad } else { s.muted })
+        parts.text(mut v, a, said, 0.0, 34.0, at.w, 22.0, parts.ink(14.0, faces.MEDIUM, s.text).centered())
+        parts.text(mut v, a, more, 16.0, 58.0, at.w - 32.0, 20.0, parts.ink(12.0, faces.TEXT, s.muted).centered())
+    }
+    if bad { parts.button(mut v, a, "again", ui.Rect.new(at.x + at.w / 2.0 - 46.0, mid + 34.0, 92.0, 30.0), "Try again", .Plain, true, gui.msg(.Reread)) }
+}

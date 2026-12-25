@@ -1,0 +1,38 @@
+namespace seek_tests
+
+/// A page of pieces, each with what is before it.
+priv fn page(pieces: [(lay.Join, str)]) -> lay.Page {
+    let out = lay.Page {}
+    for (before, text) in pieces { out.runs.push(lay.Run { x: 0.0, y: 0.0, w: 10.0, h: 20.0, text: text.clone(), size: 14.0, face: faces.TEXT, ink: ui.Color.clear(), before }) }
+    out
+}
+
+test "words are found over the ends of lines and styles" {
+    let p = page([(.Nothing, "The Port"), (.Space, "number is"), (.Nothing, " set"), (.Line, "port")])
+    assert seek.count(p, "port") == 2
+    assert seek.count(p, "port number") == 1
+    assert seek.count(p, "is set") == 1
+    // A line break is no space.
+    assert seek.count(p, "set port") == 0
+    assert seek.count(p, "") == 0
+    assert seek.count(p, "nothing") == 0
+}
+
+test "each find is told by the pieces it covers" {
+    let p = page([(.Nothing, "one two"), (.Space, "three"), (.Nothing, " four")])
+    let all = seek.parts(p, "two three f")
+    assert all.len() == 3
+    assert all[0] == seek.Part { nth: 0, run: 0, from: 4, to: 7 }
+    assert all[1] == seek.Part { nth: 0, run: 1, from: 0, to: 5 }
+    assert all[2] == seek.Part { nth: 0, run: 2, from: 0, to: 2 }
+    let each = seek.parts(p, "o")
+    assert each.len() == 3
+    assert each[2] == seek.Part { nth: 2, run: 2, from: 2, to: 3 }
+}
+
+test "what is not part of the text is passed over" {
+    let p = page([(.Nothing, "fold"), (.Line, "12"), (.Nothing, "text")])
+    p.runs[1].apart = true
+    assert seek.count(p, "12") == 0
+    assert seek.count(p, "foldtext") == 1
+}

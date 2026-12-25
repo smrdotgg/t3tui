@@ -1,0 +1,16 @@
+/// Wakes the window from a task beside it. `ui` can only be spoken to from the loop, but for this one call.
+namespace wake
+
+/// An event that `ui` does nothing with, so all it does is end the wait.
+pub const WOKEN: u32 = 9000
+
+pub shareable extern service WakeSys {
+    fn post(host: u64, kind: u64, mods: u64, a: i64, b: i64) -> u64 = "blood_ui_post_event";
+}
+
+/// Rings for the window when a task has something for it.
+pub layer Bell.Window(host: u64): bell.Bell needs { WakeSys } {
+    fn ring() {
+        if host != 0 { let _ = WakeSys.post(host, WOKEN.to_u64(), 0, 0, 0) }
+    }
+}

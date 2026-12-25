@@ -1,0 +1,282 @@
+/// What was written and not sent, which the next window goes on with: see `client.Client.left`.
+///
+/// Every window writes to a book of its own, so two that are open never get in each other's way. A window
+/// that opens takes over the books of those that are gone. To tell which are, each holds a lock for as long
+/// as it is open, which the system lets go of however it ends. Every file that goes with a message is in a
+/// pack beside the book, as it can be large and never changes.
+namespace unsent
+
+const BOOK: str = ".json"
+const LOCK: str = ".lock"
+const PACK: str = ".files"
+/// How much of the files is written at once while the window is open, and how much at its end, in bytes.
+const SOME: u64 = 4_194_304
+const ALL: u64 = 209_715_200
+
+/// Writes down what a window has, again and again while it is open and at its end.
+pub struct Keeper {
+    /// The folder of all books, and the name of this one's.
+    dir: str
+    by: str
+    /// The lock, or -1 where the system gave none.
+    pub lock: i32 = -1
+    /// How many packs it made, for their names.
+    made: i64 = 0
+    /// The pack that each file is in, by the number the client has for the file.
+    packs: Map<i64, str>
+    /// The packs that were left for each thread, until their files have such numbers.
+    given: Map<str, Vec<str>>
+    /// Those that are there and could not be read. They stay in the book, as they may be the next time.
+    shut: Map<str, Vec<str>>
+    /// Whether there are files that wait for the next time.
+    pub more: bool = false
+    /// What windows left that are gone, the oldest first. It goes once all of it is in this one's book.
+    took: Vec<Took> = []
+}
+
+struct Took { by: str, lock: i32, book: std.json.Value }
+
+/// Takes over what there is from windows that are gone. `by` is a name that no other window has.
+pub fn open(by: str) -> Keeper needs { std.sys.Env, std.sys.Fs, std.os.Libc } {
+    let dir = disk.join([disk.config_dir(), "unsent"])
+    let out = Keeper { dir, by: by.clone(), packs: std.Map.new(), given: std.Map.new(), shut: std.Map.new() }
+    disk.make_private(out.dir) catch { _ => return out }
+    out.lock = hold(out.place(by, LOCK)) ?? -1
+    for name in disk.names_in(out.dir) {
+        if !name.ends_with(BOOK) { continue }
+        let other = name[..name.len() - BOOK.len()].clone()
+        let .Some(lock) = hold(out.place(other, LOCK)) else { continue }
+        let text = disk.text_of(out.place(other, BOOK)) catch {
+            _ => {
+                // It can be there the next time, but where another window took it just now there is no more
+                // to it than this lock.
+                if disk.exists(out.place(other, BOOK)) { let_go(lock) } else { out.unlock(other, lock) }
+                continue
+            }
+        }
+        out.took.push(Took { by: other, lock, book: js.parse(text) })
+    }
+    out.took.sort_by_key(|each| js.int(each.book, "at"))
+    out
+}
+
+priv fn Keeper.place(k: Keeper, name: str, end: str) -> str { disk.join([k.dir.clone(), "$name$end"]) }
+
+/// Whether this is the name of a pack here, and no way to another file.
+priv fn is_pack(name: str) -> bool { name.ends_with(PACK) && disk.basename(name) == name }
+
+/// Takes a lock, which nobody else has then: none where a window that is open has it. Where the system has
+/// no locks it is -1, as what was written is worth more than keeping two windows apart.
+priv fn hold(path: str) -> Option<i32> needs { std.os.Libc } {
+    try {
+        // A folder on another computer only locks what is open to be written.
+        let fd = std.os.open(path, std.os.O_RDWR | std.os.O_CREAT | std.os.O_NONBLOCK | std.os.o_nofollow(), 0o600)?
+        let raw = std.os.into_raw(move fd)
+        lock(raw) catch {
+            e => {
+                let_go(raw)
+                fail e
+            }
+        }
+        .Some(raw)
+    } catch {
+        std.os.Errno { code } => if code == std.os.EAGAIN { .None } else { .Some(-1) }
+    }
+}
+
+priv fn lock(raw: i32) needs { std.os.Libc } fails { std.os.Errno } {
+    let fd = std.os.from_raw(raw)
+    let done = try { std.os.flock(fd, .ExclusiveNonBlocking)? }
+    let _ = std.os.into_raw(move fd)
+    if done is .Err(e) { fail e }
+}
+
+pub fn let_go(lock: i32) needs { std.os.Libc } {
+    if lock >= 0 { std.os.close(std.os.from_raw(lock)) catch { _ => {} } }
+}
+
+/// Lets go of a lock for good. Its file goes first: another window could have hold of it otherwise, while a
+/// third one makes it anew. Windows only takes a file away that nobody has.
+priv fn Keeper.unlock(k: Keeper, by: str, lock: i32) needs { std.sys.Fs, std.os.Libc } {
+    k.drop("$by$LOCK")
+    let_go(lock)
+    if disk.os() == .Windows { k.drop("$by$LOCK") }
+}
+
+/// What a window of this server goes on with.
+pub fn Keeper.left(mut k: Keeper, server: str) -> std.json.Value needs { std.sys.Fs } {
+    let books: Vec<std.json.Value> = []
+    for each in k.took { books.push(each.book.clone()) }
+    let packs: Map<str, std.json.Value> = std.Map.new()
+    let all = named(books)
+    for key in all.keys_view() {
+        let there: Vec<str> = []
+        let shut: Vec<str> = []
+        for name in all.get_cloned(key) ?? [] {
+            let pack = js.parse(disk.text_of(k.place(name, "")) catch { _ => "" })
+            if pack.is_object() {
+                packs.insert(name.clone(), pack)
+                there.push(name.clone())
+            } else if disk.exists(k.place(name, "")) {
+                shut.push(name.clone())
+            }
+        }
+        k.given.insert(key.clone(), there)
+        if shut.len() > 0 { k.shut.insert(key.clone(), shut) }
+    }
+    of(books, packs, server)
+}
+
+/// The packs that these books have for each thread, each once.
+priv fn named(books: Vec<std.json.Value>) -> Map<str, Vec<str>> {
+    let out: Map<str, Vec<str>> = std.Map.new()
+    for book in books {
+        let files = js.obj(book, "files")
+        for key in js.keys(files) {
+            let all = out.get_cloned(key) ?? []
+            for name in js.list(files, key) { if is_pack(js.text(name)) && !all.contains(js.text(name)) { all.push(js.text(name)) } }
+            out.insert(key.clone(), all)
+        }
+    }
+    out
+}
+
+/// The same for these books, with the file in each pack by the pack's name. Messages wait for their threads
+/// whatever server those are on, but only this one's can be opened.
+pub fn of(books: Vec<std.json.Value>, packs: Map<str, std.json.Value>, server: str) -> std.json.Value {
+    let out = js.empty()
+    let texts: Map<str, Vec<str>> = std.Map.new()
+    let answers = js.empty()
+    let unused: Vec<std.json.Value> = []
+    for book in books {
+        // The last one says what to open.
+        let same = server != "" && js.str(book, "server") == server
+        for name in ["thread", "terminal", "draft"] { js.set(mut out, name, if same { js.get(book, name) } else { .Null }) }
+        for each in js.list(book, "unused") { unused.push(each.clone()) }
+        let some = js.obj(book, "texts")
+        for key in js.keys(some) {
+            // What two windows had for one thread is all there.
+            let all = texts.get_cloned(key) ?? []
+            if js.str(some, key) != "" && !all.contains(js.str(some, key)) { all.push(js.str(some, key)) }
+            texts.insert(key.clone(), all)
+        }
+        let given = js.obj(book, "answers")
+        for id in js.keys(given) { js.set(mut answers, id, js.obj(given, id)) }
+    }
+    let written = js.empty()
+    for key in texts.keys_view() { js.set(mut written, key, js.s(std.text.join(texts.get_cloned(key) ?? [], "\n"))) }
+    let files = js.empty()
+    let names = named(books)
+    for key in names.keys_view() {
+        let some: Vec<std.json.Value> = []
+        for name in names.get_cloned(key) ?? [] { if packs.get_cloned(name) is .Some(file) { some.push(file) } }
+        js.set(mut files, key, js.items(some))
+    }
+    js.set(mut out, "unused", js.items(unused))
+    js.set(mut out, "texts", written)
+    js.set(mut out, "files", files)
+    js.set(mut out, "answers", answers)
+    out
+}
+
+/// The window has gone on with what was left. Now it is all in its own book, and those of the others go.
+pub fn Keeper.begin(mut k: Keeper, c: client.Client) -> str needs { std.sys.Fs, std.sys.Process, std.os.Libc } {
+    for key in k.given.keys_view() {
+        // The client has the files in the order they were left in.
+        let names = k.given.get_cloned(key) ?? []
+        let files = c.files_sizes(key)
+        for i in 0..std.num.min(names.len(), files.len()) { k.packs.insert(files[i].0, names[i].clone()) }
+    }
+    if k.took.is_empty() { "" } else { k.save(c, false) }
+}
+
+/// Writes it down. Gives why that could not be done with all of it, or "". What is written is there all the
+/// same where a file is not.
+pub fn Keeper.save(mut k: Keeper, c: client.Client, last: bool) -> str needs { std.sys.Fs, std.sys.Process, std.os.Libc } {
+    let why = ""
+    let room = if last { ALL } else { SOME }
+    let packs: Map<i64, str> = std.Map.new()
+    let names = k.shut.clone()
+    let fresh: Vec<str> = []
+    k.more = false
+    disk.make_private(k.dir) catch { e => return e.why }
+    for key in c.keys_left() {
+        let all = names.get_cloned(key) ?? []
+        for each in c.files_sizes(key) {
+            let (id, size): (i64, u64) = each
+            let name = k.packs.get_cloned(id) ?? ""
+            if name == "" {
+                if size > room {
+                    // What is too much to write while somebody types is written at the end.
+                    if last { why = "the files are too large" } else if size <= SOME { k.more = true }
+                    continue
+                }
+                k.made += 1
+                name = "${k.by}-${k.made}$PACK"
+                disk.replace(k.place(name, ""), std.bytes.of_str(js.encode(c.file_left(id))), 0o600) catch {
+                    e => {
+                        why = e.why
+                        continue
+                    }
+                }
+                room -= size
+                fresh.push(name.clone())
+            }
+            packs.insert(id, name.clone())
+            all.push(name)
+        }
+        if all.len() > 0 { names.insert(key.clone(), all) }
+    }
+    let book = c.left(0)
+    let files = js.empty()
+    let used: Vec<str> = []
+    for key in names.keys_view() {
+        let some: Vec<std.json.Value> = []
+        for name in names.get_cloned(key) ?? [] {
+            some.push(js.s(name))
+            used.push(name.clone())
+        }
+        js.set(mut files, key, js.items(some))
+    }
+    js.set(mut book, "files", files)
+    js.set(mut book, "at", js.n(c.now))
+    k.write(book, last || k.took.len() > 0) catch {
+        e => {
+            for name in fresh { k.drop(name) }
+            return e.why
+        }
+    }
+    for id in k.packs.keys_view() {
+        let name = k.packs.get_cloned(id) ?? ""
+        if !used.contains(name) { k.drop(name) }
+    }
+    k.packs = packs
+    for each in move std.mem.replace(mut k.took, []) {
+        k.drop("${each.by}$BOOK")
+        k.unlock(each.by, each.lock)
+    }
+    why
+}
+
+/// Writes the book. With `sure` it is on the disk after this and not only on its way there, as nothing else
+/// has what is in it.
+priv fn Keeper.write(k: Keeper, book: std.json.Value, sure: bool) needs { std.sys.Fs, std.sys.Process, std.os.Libc } fails { disk.Failed } {
+    let path = k.place(k.by, BOOK)
+    let bytes = std.bytes.of_str(js.encode(book))
+    if sure {
+        let done = try { std.os.save_atomic(path, bytes)? }
+        if done is .Ok(_) { return }
+    }
+    // Some disks cannot tell.
+    disk.replace(path, bytes, 0o600)?
+}
+
+priv fn Keeper.drop(k: Keeper, name: str) needs { std.sys.Fs } { disk.remove_file(k.place(name, "")) catch { _ => {} } }
+
+/// The window is gone, and what it wrote down is there for the next one.
+pub fn Keeper.end(mut k: Keeper) needs { std.sys.Fs, std.os.Libc } {
+    // The books of these are still there.
+    for each in move std.mem.replace(mut k.took, []) { let_go(each.lock) }
+    k.unlock(k.by.clone(), k.lock)
+    k.lock = -1
+}

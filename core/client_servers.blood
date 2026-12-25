@@ -1,0 +1,58 @@
+/// What is done to the servers that are known: their names, forgetting them, and what a server says of the
+/// agents it runs.
+namespace client
+
+/// Asks for another name for a server.
+pub fn Client.ask_server_name(mut c: Client, id: str) {
+    let .Some(known) = c.config.server(id) else { return }
+    c.ask_text("Rename server", "", known.name, act.Say { run: server_named, with: act.Args { a: id.clone() } })
+}
+
+priv fn server_named(mut c: Client, move with: act.Args, move text: str) { c.name_server(with.a, text) }
+
+/// Gives a server another name, on this computer only.
+pub fn Client.name_server(mut c: Client, id: str, text: str) {
+    let name = format.trimmed(format.one_line(text)).to_owned()
+    if name == "" { return }
+    for i in 0..c.config.servers.len() {
+        if c.config.servers[i].id == id { c.config.servers[i].name = name.clone() }
+    }
+    if c.session.server.id == id { c.session.server.name = name }
+    c.save()
+    c.redraw()
+}
+
+/// Forgets a server, and goes on to another one where this was in use. It is not told, so that the way in
+/// that this computer has stays good there until it is taken back, or ends.
+pub fn Client.forget_server(mut c: Client, id: str) {
+    if c.config.server(id) is .None { return }
+    c.config.servers.retain(|each| each.id != id)
+    let used = c.session.on && c.session.server.id == id
+    if c.config.last == id { c.config.last = "" }
+    c.save()
+    if used {
+        if c.config.servers.len() > 0 {
+            c.use_server(c.config.servers[0].clone())
+        } else {
+            session.stop(mut c)
+            c.told.push(.Served)
+            c.ask_server("")
+        }
+    }
+    c.redraw()
+}
+
+/// Has the server look at its agents again: whether each is there and signed in. What it finds comes with
+/// its settings.
+pub fn Client.look_at_agents(mut c: Client) {
+    if !c.session.on || c.looking { return }
+    c.looking = true
+    c.call("server.refreshProviders", js.empty(), act.Then { run: looked_at_agents, with: act.Args {} })
+    c.redraw()
+}
+
+priv fn looked_at_agents(mut c: Client, move _with: act.Args, move reply: act.Reply) {
+    c.looking = false
+    if reply.failed { c.say(reply.problem, true) }
+    c.redraw()
+}

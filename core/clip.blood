@@ -19,4 +19,6 @@ pub struct Clip {
     pub text: str = ""
     /// Why something could not be taken, or "".
     pub problem: str = ""
+    /// Whether the files were copied as files, and are not a picture that was copied itself.
+    pub named: bool = false
 }

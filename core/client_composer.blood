@@ -93,7 +93,12 @@ pub fn Client.take(mut c: Client, key: str, move clip: clip.Clip) {
         if added.image { c.work(.Swatches { bytes: added.bytes.clone() }, act.Then { run: attached_swatches, with: act.Args { n: id } }) }
         c.attached[slot].files.push(added)
     }
-    if clip.text != "" && key == c.thread { c.told.push(.Write(clip.text)) }
+    if clip.text != "" && key == c.thread {
+        c.told.push(.Write(clip.text))
+    } else if clip.text != "" {
+        let text = "${c.drafts.get_cloned(key) ?? ""}${clip.text}"
+        c.drafts.insert(key.clone(), text)
+    }
     if problem != "" { c.say(problem, true) }
 }
 
@@ -114,6 +119,7 @@ priv fn attached_swatches(mut c: Client, move with: act.Args, move reply: act.Re
 /// Reads the clipboard itself, for what a terminal cannot paste: images and files.
 pub fn Client.paste_clipboard(mut c: Client) {
     c.reading += 1
+    c.uses(c.draft_key())
     c.work(.Clipboard, act.Then { run: clipboard_read, with: act.Args { a: c.draft_key() } })
 }
 
@@ -345,38 +351,56 @@ pub fn Client.submit(mut c: Client, queue: bool) {
         c.launch(text)
         return
     }
-    let at = c.kept()
-    if at < 0 { return }
-    let thread = c.thread.clone()
-    c.unused.retain(|each| each != thread)
-    let waits = queue && c.session.kept[at.to_u64()].active_run().is_some()
-    let files = c.take_files()
-    let id = c.id()
-    c.sending.push(Sending { id, thread_id: thread.clone(), text: text.clone(), queued: waits })
-    c.clear_draft()
-    let then = act.Then { run: message_sent, with: act.Args { a: thread.clone(), b: text.clone(), n: id, files: files.clone() } }
-    session.send(mut c, thread, text, waits, files, then)
+    c.send_from(c.thread.clone(), text, queue)
 }
 
-/// The files of the draft on screen, which has none after this.
-priv fn Client.take_files(mut c: Client) -> Vec<clip.Attached> {
-    let at = c.files_at()
+/// Sends what is written in a thread that is not on screen anymore. False where that cannot be done from
+/// elsewhere: it is all still there then.
+pub fn Client.submit_in(mut c: Client, thread: str, queue: bool) -> bool {
+    let text = format.trimmed(c.drafts.get_cloned(thread) ?? "").to_owned()
+    if thread == "" || !c.online() || c.session.kept_at(thread) < 0 { return false }
+    if !c.has_message(thread) { return false }
+    // Those are for the thread on screen.
+    if text.starts_with("!") || c.local_commands().any(|each| each.label == text) { return false }
+    c.send_from(thread, text, queue)
+    true
+}
+
+priv fn Client.send_from(mut c: Client, thread: str, text: str, queue: bool) {
+    let at = c.session.kept_at(thread)
+    if at < 0 { return }
+    c.uses(thread)
+    let waits = queue && c.session.kept[at.to_u64()].active_run().is_some()
+    let files = c.take_files(thread)
+    let id = c.id()
+    c.sending.push(Sending { id, thread_id: thread.clone(), text: text.clone(), queued: waits, files: files.clone() })
+    if thread == c.thread { c.clear_draft() } else { c.drafts.insert(thread.clone(), "") }
+    session.send(mut c, thread, text, waits, files, act.Then { run: message_sent, with: act.Args { n: id } })
+}
+
+/// The files of a draft, which has none after this.
+priv fn Client.take_files(mut c: Client, key: str) -> Vec<clip.Attached> {
+    let at = files_of(c.attached, key)
     if at < 0 { [] } else { std.mem.replace(mut c.attached[at.to_u64()].files, []) }
 }
 
 priv fn message_sent(mut c: Client, move with: act.Args, move reply: act.Reply) {
-    c.sending.retain(|each| each.id != with.n)
     c.redraw()
-    if reply.failed {
-        c.restore(with.a, with.b, with.files)
-        c.say(reply.problem, true)
+    for i in 0..c.sending.len() {
+        if c.sending[i].id != with.n { continue }
+        let .Some(one) = c.sending.try_remove(i) else { return }
+        if reply.failed {
+            c.restore(one.thread_id, one.text, one.files.clone())
+            c.say(reply.problem, true)
+        }
+        return
     }
 }
 
 /// Puts a message that did not go out back in the composer, over nothing written since.
 pub fn Client.restore(mut c: Client, key: str, text: str, move files: Vec<clip.Attached>) {
     let since = c.drafts.get_cloned(key) ?? ""
-    c.drafts.insert(key.clone(), if since == "" { text.clone() } else if text == "" { since } else { "$text\n$since" })
+    c.drafts.insert(key.clone(), joined(text, since))
     let at = files_of(c.attached, key)
     if at >= 0 {
         for file in std.mem.replace(mut c.attached[at.to_u64()].files, []) { files.push(file.clone()) }
@@ -384,9 +408,18 @@ pub fn Client.restore(mut c: Client, key: str, text: str, move files: Vec<clip.A
     c.set_files(key, files)
 }
 
+/// Two texts as one, the first above the other.
+priv fn joined(text: str, since: str) -> str {
+    if since == "" { text.clone() } else if text == "" { since.clone() } else { "$text\n$since" }
+}
+
 /// Starts the thread that is being written with its first message.
 priv fn Client.launch(mut c: Client, text: str) {
-    if c.sending.len() > 0 { return }
+    let draft = c.draft.clone()
+    if c.sending.any(|each| each.thread_id == "" && each.draft == draft.id) {
+        c.say("This thread is still being started.", false)
+        return
+    }
     if c.draft.project_id == "" {
         c.pick_project()
         return
@@ -395,19 +428,23 @@ priv fn Client.launch(mut c: Client, text: str) {
         c.say("No provider on this server is ready to use.", true)
         return
     }
-    let files = c.take_files()
+    let files = c.take_files("")
     let id = c.id()
-    c.sending.push(Sending { id, thread_id: "", text: text.clone(), queued: false })
+    c.sending.push(Sending { id, thread_id: "", text: text.clone(), queued: false, files: files.clone(), draft: draft.id })
     c.clear_draft()
-    let draft = c.draft.clone()
-    let then = act.Then { run: thread_launched, with: act.Args { b: text.clone(), n: id, m: draft.id, files: files.clone() } }
+    c.launched.push(id)
+    let then = act.Then { run: thread_launched, with: act.Args { n: id, m: draft.id } }
     session.launch(mut c, draft, text, files, then)
 }
+
+/// Whether a thread was begun after `id` was given out, or is on its way.
+pub fn Client.launched_since(c: Client, id: i64) -> bool { c.launched.any(|each| each > id) }
 
 priv fn thread_launched(mut c: Client, move with: act.Args, move reply: act.Reply) {
     // Another thread may have been opened or begun meanwhile.
     let same = c.draft.on && c.draft.id == with.m
     let id = reply.text.clone()
+    if reply.failed { c.launched.retain(|each| each != with.n) }
     message_sent(mut c, with, reply)
     if id != "" && same { c.open_thread(id) }
 }
@@ -537,8 +574,11 @@ priv fn Client.respond(mut c: Client, key: str, move value: std.json.Value) {
 }
 
 priv fn responded(mut c: Client, move with: act.Args, move reply: act.Reply) {
-    if !reply.failed { return }
-    if c.panel.request_id == with.a { c.panel.sending = false }
+    if !reply.failed {
+        c.took_answer(with.a)
+        return
+    }
+    c.answer_back(with.a)
     c.say(reply.problem, true)
 }
 
@@ -552,6 +592,8 @@ pub fn Client.pick_option(mut c: Client, at: i64) {
     let value = question.options[at.to_u64()].value.clone()
     c.panel.at = at
     if !question.multi {
+        // Whoever picks one does not mean what is typed.
+        c.panel.custom = ""
         c.answer_with(js.s(value))
         return
     }
@@ -604,15 +646,18 @@ priv fn Client.answer_with(mut c: Client, move value: std.json.Value) {
     } else {
         js.set(mut c.panel.answers, questions[step].id, value)
     }
-    c.panel.picked = []
-    c.panel.custom = ""
+    let given = Given { at: c.panel.at, picked: std.mem.replace(mut c.panel.picked, []), custom: std.mem.replace(mut c.panel.custom, "") }
     c.panel.at = 0
     if step + 1 < questions.len() {
         c.panel.step += 1
         return
     }
+    c.panel.given = given
     c.respond("answers", c.panel.answers.clone())
 }
+
+/// How many options the question on screen has.
+pub fn Client.asked_options(c: Client) -> i64 { if c.question() is .Some(question) { question.options.len().to_i64() } else { 0 } }
 
 /// The question on screen, where the agent asks one.
 pub fn Client.asked_now(c: Client) -> Option<Question> {

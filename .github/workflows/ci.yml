@@ -27,5 +27,6 @@ jobs:
       - run: blood check --all-errors
       # The client knows nothing of the apps that show it.
       - run: sh scripts/core-alone.sh
-      - run: blood test
+      # The app in a window has tests of its own, in desktop.yml: they take more to build.
+      - run: blood test core tui
       - run: node --test test/*.test.mjs

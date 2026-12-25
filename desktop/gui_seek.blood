@@ -1,0 +1,241 @@
+/// Finds words in the thread: in what was said by the person and the agent, in plans, and in questions that
+/// were answered, as T3 Code does. The work of a turn that is folded is opened where something in it
+/// was found.
+namespace gui
+
+/// How high the field is. It is as wide as the card, and above that.
+const SEEK_TALL: f32 = 36.0
+
+/// Something that was found: the row, which of the finds in that it is, and the turn that has to be
+/// opened to see it, or "".
+struct Found {
+    row: str
+    nth: u64
+    turn: str = ""
+}
+
+pub struct Seek {
+    pub on: bool = false
+    pub at: ui.Rect = NOWHERE
+    /// What is looked for, in small letters, and what was found, of which one is gone to.
+    query: str = ""
+    found: Vec<Found> = []
+    now: i64 = 0
+    /// Whether to bring that one into view, and whether older turns are still read.
+    show: bool = false
+    pub more: bool = false
+    /// How often it is in each page, by what that was laid out by.
+    counts: Map<u64, u64> = std.Map.new()
+    stamp: u64 = 0
+}
+
+/// Opens the field, with what is selected in the thread.
+fn App.open_seek(mut a: App) {
+    if a.client.thread == "" { return }
+    let chosen = if a.feed.sheet.chosen { format.trimmed(a.feed.sheet.text()).to_owned() } else { "" }
+    if chosen != "" && !chosen.contains("\n") && chosen.len() < 200 { a.sought.set(chosen) }
+    a.feed.sheet.chosen = false
+    a.seek.on = true
+    a.place = .Seek
+    a.sought.select_all()
+    a.redraw()
+}
+
+fn App.close_seek(mut a: App) {
+    a.seek = Seek {}
+    a.feed.sheet.hits = []
+    if a.place is .Seek { a.place = .Message }
+    a.redraw()
+}
+
+/// Goes to the next one that was found, or the one before.
+fn App.step_seek(mut a: App, by: i64) {
+    let count = a.seek.found.len().to_i64()
+    if count == 0 { return }
+    a.seek.now = stepped(a.seek.now, by, count)
+    a.go_to_found()
+    a.out.push(.Say("${a.seek.now + 1} of $count"))
+}
+
+/// Has the one that is chosen brought into view, and opens what it is in.
+fn App.go_to_found(mut a: App) {
+    let turn = a.seek.found[a.seek.now.to_u64()].turn.clone()
+    if turn != "" && a.feed.sheet.named(a.seek.found[a.seek.now.to_u64()].row) < 0 { a.turn_row(turn, "") }
+    a.seek.show = true
+    a.redraw()
+}
+
+/// What is said of how much was found, or "".
+pub fn App.said_found(a: App) -> str {
+    if a.seek.query == "" { return "" }
+    let count = a.seek.found.len()
+    "${if count == 0 { 0 } else { a.seek.now + 1 }}/$count${if a.seek.more { "…" } else { "" }}"
+}
+
+pub fn App.finds_nothing(a: App) -> bool { a.seek.query != "" && a.seek.found.len() == 0 && !a.seek.more }
+
+fn App.seek_key(mut a: App, key: ui.KeyIn, mods: ui.Mods) -> bool needs { rule.Meter } {
+    match key {
+        .Escape => a.close_seek()
+        .Enter => a.step_seek(if mods.shift { -1 } else { 1 })
+        .Up => a.step_seek(-1)
+        .Down => a.step_seek(1)
+        .Tab => a.place = .Message
+        _ => return a.key_feed(key, mods) || a.edit(.Seek, key, mods)
+    }
+    true
+}
+
+/// Places the field, before the card that makes room for it.
+fn App.place_seek(mut a: App) needs { rule.Meter } {
+    a.seek.at = NOWHERE
+    if !a.seek.on { return }
+    let body = a.plan.body
+    let w = std.f32.min(CARD, body.w - CARD_AWAY * 2.0)
+    let r = ui.Rect.new(body.x + body.w - w - CARD_AWAY, body.y + CARD_AWAY, w, SEEK_TALL)
+    a.seek.at = r
+    // The count and three buttons are at its end.
+    a.field(.Seek, ui.Rect.new(r.x, r.y, w - 136.0, r.h), r.x + 12.0, r.y + 8.0, w - 136.0 - 12.0, 14.0, faces.TEXT, 20.0)
+}
+
+/// How much lower the card is while the field is open.
+fn App.below_seek(a: App) -> f32 { if a.seek.on { SEEK_TALL + CARD_AWAY } else { 0.0 } }
+
+/// Whether a row has words that are looked for.
+priv fn is_said(kind: story.Kind) -> bool { kind is .Said | .Reply | .Plan | .Asked }
+
+/// Looks for the words again where they or the thread changed, and says where they are on screen.
+fn App.lay_seek(mut a: App, slot: u64, wide: f32) needs { rule.Meter } {
+    a.feed.sheet.hits = []
+    if !a.seek.on { return }
+    let query = seek.small(a.sought.text.trim())
+    let fresh = query != a.seek.query
+    if fresh { a.seek = Seek { on: true, at: a.seek.at, query: query.clone() } }
+    if query == "" { return }
+    let m: view store.ThreadModel = a.client.session.kept[slot]
+    let reads = m.has_more && m.error == "" && a.client.online()
+    let asks = reads && m.loaded && !m.loading_history
+    a.seek.more = reads
+    if fresh || a.seek.stamp != a.feed.stamp {
+        a.seek.stamp = a.feed.stamp
+        a.look_through(slot, wide, fresh)
+    }
+    // The rest of the thread is read as long as it is looked through.
+    if asks { a.load_earlier() }
+    if a.seek.found.len() == 0 { return }
+    if a.seek.show { a.reveal_found() }
+    a.mark_found()
+}
+
+/// Collects what was found, in the order of the thread.
+fn App.look_through(mut a: App, slot: u64, wide: f32, fresh: bool) needs { rule.Meter } {
+    let had: Option<Found> = if a.seek.found.len() > 0 { a.seek.found.try_remove(a.seek.now.to_u64()) } else { .None }
+    let found: Vec<Found> = []
+    let hand = a.hand(wide)
+    let m: view store.ThreadModel = a.client.session.kept[slot]
+    // All turns as they would be with none of them folded.
+    let turned = a.feed.turned.clone()
+    for each in story.parts(m, a.feed.turned) {
+        if !(each.kind is .Head) || each.open { continue }
+        if turned.contains(each.id) { turned.retain(|own| own != each.id) } else { turned.push(each.id.clone()) }
+    }
+    let turn = ""
+    let places = a.feed.sheet.places()
+    for part in move story.parts(m, turned) {
+        if part.kind is .Head { turn = part.id.clone() }
+        if part.kind is .Said { turn = "" }
+        if !is_said(part.kind) { continue }
+        let at = places.of(part.id)
+        let long = part.kind is .Said && !part.open
+        let key = mixed_text(mixed(7, m.items[part.at[0]].rev.to_u64()), part.id)
+        let count: u64 = if a.seek.counts.get_cloned(key) is .Some(kept) {
+            kept
+        } else if at >= 0 && !long {
+            seek.count(a.feed.sheet.rows[at.to_u64()].page, a.seek.query)
+        } else {
+            // All of a long message, and what is in a folded turn, is laid out only to be looked through.
+            part.open = true
+            seek.count(entry.page(hand, mut a.ruler, m, part, turned), a.seek.query)
+        }
+        a.seek.counts.insert(key, count)
+        for nth in 0..count { found.push(Found { row: part.id.clone(), nth, turn: if at >= 0 { "" } else { turn.clone() } }) }
+    }
+    a.seek.found = found
+    a.seek.now = 0
+    if a.seek.found.len() == 0 { return }
+    if fresh {
+        a.seek.now = a.nearest()
+        a.go_to_found()
+        return
+    }
+    let .Some(same) = had else { return }
+    for i in 0..a.seek.found.len() {
+        if a.seek.found[i].row == same.row && a.seek.found[i].nth == same.nth { a.seek.now = i.to_i64() }
+    }
+}
+
+/// The first one in view, or else the last one before that, as a thread is read from its end.
+fn App.nearest(a: App) -> i64 {
+    let (top, foot): (f32, f32) = (a.feed.sheet.roll.to, a.feed.sheet.roll.to + a.feed.sheet.foot - a.feed.sheet.at.y)
+    let out: i64 = 0
+    let places = a.feed.sheet.places()
+    for i in 0..a.seek.found.len() {
+        let own = places.of(a.seek.found[i].row)
+        let at = if own >= 0 { own } else { places.of(a.seek.found[i].turn) }
+        if at < 0 { continue }
+        let row: view sheet.Row = a.feed.sheet.rows[at.to_u64()]
+        if row.y >= foot { break }
+        out = i.to_i64()
+        if row.y + row.tall > top { break }
+    }
+    out
+}
+
+/// Moves the thread so that the one that is chosen is in view.
+fn App.reveal_found(mut a: App) {
+    let chosen: view Found = a.seek.found[a.seek.now.to_u64()]
+    let at = a.feed.sheet.named(chosen.row)
+    if at < 0 { return }
+    let nth = chosen.nth
+    let id = chosen.row.clone()
+    a.seek.show = false
+    let y: f32 = -1.0
+    for each in seek.parts(a.feed.sheet.rows[at.to_u64()].page, a.seek.query) {
+        if each.nth != nth { continue }
+        y = a.feed.sheet.rows[at.to_u64()].y + a.feed.sheet.rows[at.to_u64()].page.runs[each.run].y
+        break
+    }
+    if y < 0.0 {
+        // The rest of a long message is folded.
+        if !a.feed.turned.contains(id) {
+            a.turn_row(id, "")
+            a.seek.show = true
+        }
+        return
+    }
+    let room = a.feed.sheet.foot - a.feed.sheet.at.y
+    let to = a.feed.sheet.roll.to
+    if y < to + 64.0 || y + HIGH > to + room - 48.0 {
+        a.feed.sheet.roll.glide(y - room * 0.35)
+        a.scrolled()
+    }
+}
+
+/// Says where on screen what was found is.
+fn App.mark_found(mut a: App) needs { rule.Meter } {
+    let chosen: view Found = a.seek.found[a.seek.now.to_u64()]
+    let hits: Vec<sheet.Hit> = []
+    for i in a.feed.sheet.first_at(a.feed.sheet.roll.at)..a.feed.sheet.rows.len() {
+        if !a.feed.sheet.sees(i) { break }
+        if !is_said(a.feed.kinds[i]) { continue }
+        let row: view sheet.Row = a.feed.sheet.rows[i]
+        let own = chosen.row == row.id
+        for each in seek.parts(row.page, a.seek.query) {
+            let run: view lay.Run = row.page.runs[each.run]
+            let from = if each.from == 0 { 0.0 } else { a.ruler.width(run.text[..each.from], run.size, run.face) }
+            let to = a.ruler.width(run.text[..each.to], run.size, run.face)
+            hits.push(sheet.Hit { row: i, run: each.run, from: each.from, to: each.to, x: run.x + from, w: to - from, now: own && each.nth == chosen.nth })
+        }
+    }
+    a.feed.sheet.hits = hits
+}

@@ -1,0 +1,701 @@
+/// What stays when a window closes, when several are open, and while something is on its way.
+namespace gui
+
+priv fn test_note() -> clip.Clip { clip.Clip { files: [clip.Attached { name: "notes.txt", mime: "text/plain", bytes: [1, 2, 3] }] } }
+
+/// Shows what was opened.
+priv fn test_go(mut a: App) needs { rule.Meter } {
+    a.heed()
+    a.settle_ready()
+    a.prepare()
+}
+
+/// Opens a thread that is as this says.
+priv fn test_as(mut a: App, id: str, projection: str) needs { rule.Meter } {
+    a.client.open_thread(id)
+    test_go(mut a)
+    let slot = a.client.kept().to_u64()
+    assert a.client.session.kept[slot].apply(test_json("{'kind':'snapshot','snapshotSequence':1,'projection':{'thread':{'id':'$id'},$projection}}"))
+    a.client.sync_panel()
+    a.redraw()
+    test_go(mut a)
+}
+
+/// One that works, and has a second message in its queue.
+priv fn test_queued(mut a: App) needs { rule.Meter } {
+    test_as(mut a, "t1", "'runs':[{'id':'r1','ordinal':1,'status':'running'},{'id':'r2','ordinal':2,'status':'queued'}],'visibleTurnItems':[]")
+}
+
+/// One that asks something.
+priv fn test_asks(mut a: App) needs { rule.Meter } {
+    test_as(mut a, "t1", "'runs':[{'id':'r1','ordinal':1,'status':'running'}],'runtimeRequests':[{'id':'q1','status':'pending'}],'visibleTurnItems':[{'position':0,'visibility':'local','item':{'id':'one','requestId':'q1','ordinal':1,'runId':'r1','status':'pending','type':'user_input_request','questions':[{'id':'w','header':'Which','question':'Which one?','options':[{'label':'A'},{'label':'B'}]}]}}]")
+}
+
+/// Answers the call that was asked last with this in it.
+priv fn test_answer(mut a: App, word: str, move with: act.Reply) {
+    let found: i64 = -1
+    for each in a.client.out {
+        if each is .Call { id, payload, .. } { if js.encode(payload).contains(word) { found = id } }
+    }
+    assert found >= 0
+    a.replied(found, with)
+}
+
+/// Opens a window that goes on with what is there, as `win.open` does.
+priv fn test_opens(by: str, mut a: App) -> unsent.Keeper needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.os.Libc, rule.Meter } {
+    let out = unsent.open(by)
+    a.client.resume(out.left("s"))
+    assert out.begin(a.client) == ""
+    out
+}
+
+/// One file with this name and so many bytes.
+priv fn test_file(name: str, size: u64) -> clip.Clip {
+    let bytes: Vec<u8> = std.Vec.filled(size, 7u8)
+    clip.Clip { files: [clip.Attached { name: name.clone(), bytes }] }
+}
+
+/// The names of the files that go with the message of a thread.
+priv fn test_names(a: App, key: str) -> str {
+    let out: Vec<str> = []
+    for each in a.client.attached { if each.key == key { for file in each.files { out.push(file.name.clone()) } } }
+    std.text.join(out, " ")
+}
+
+/// The names of all that is kept, without the locks.
+priv fn test_kept() -> str needs { std.sys.Env, std.sys.Fs } {
+    let out: Vec<str> = []
+    for each in disk.names_in(disk.join([disk.config_dir(), "unsent"])) { if !each.ends_with(".lock") { out.push(each.clone()) } }
+    out.sort()
+    std.text.join(out, " ")
+}
+
+test "the next window goes on with what was written" {
+    provide { std.sys.SystemFs, std.sys.SystemProcess, std.sys.Env.Test, std.os.Libc, rule.Meter.Even } {
+        let dir = std.r#test.TempDir.new_in("/tmp", "t3desk-")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        std.sys.Env.Test.set("T3TUI_HOME", "${dir.path()}/a")
+        let a = test_app()
+        let keeper = test_opens("one", mut a)
+        assert test_kept() == ""
+        test_thread(mut a)
+        a.keeps_at = 0
+        test_type(mut a, "Half a mess")
+        assert a.keeps_at > 0
+        a.client.take("t2", test_note())
+        assert keeper.save(a.client, false) == "" && test_kept() == "one-1.files one.json"
+        // Only what changed is written again.
+        test_type(mut a, "age")
+        assert keeper.save(a.client, true) == "" && test_kept() == "one-1.files one.json"
+        keeper.end()
+        // A window of the same server opens the same thread.
+        let same = test_app()
+        same.client.thread = ""
+        let next = test_opens("two", mut same)
+        assert same.client.resuming_thread == "t1"
+        same.client.settle()
+        test_go(mut same)
+        assert same.client.thread == "t1" && same.message.text == "Half a message" && test_files(same, "t2") == 1
+        assert test_kept() == "one-1.files two.json"
+        // What has been sent goes, with its files.
+        same.client.open_thread("t2")
+        same.client.detach(0)
+        assert next.save(same.client, true) == "" && test_kept() == "two.json"
+        next.end()
+        // One of another server does not, and has it all the same.
+        let last = unsent.open("three")
+        let left = last.left("t")
+        assert js.str(left, "thread") == "" && js.str(js.obj(left, "texts"), "t1") == "Half a message"
+        last.end()
+    }
+}
+
+test "windows that are open have nothing in common" {
+    provide { std.sys.SystemFs, std.sys.SystemProcess, std.sys.Env.Test, std.os.Libc, rule.Meter.Even } {
+        let dir = std.r#test.TempDir.new_in("/tmp", "t3desk-")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        std.sys.Env.Test.set("T3TUI_HOME", "${dir.path()}/a")
+        let one = test_app()
+        let first = test_opens("one", mut one)
+        test_thread(mut one)
+        test_type(mut one, "A long plan")
+        one.client.take("t1", test_note())
+        assert first.save(one.client, false) == ""
+        // Another window opens, and does not have it.
+        let two = test_app()
+        let second = test_opens("two", mut two)
+        test_thread(mut two)
+        assert two.message.text == "" && test_files(two, "t1") == 0
+        two.client.now += 1000
+        test_type(mut two, "Something else")
+        assert second.save(two.client, true) == ""
+        second.end()
+        assert first.save(one.client, true) == ""
+        // This one ends without a word: only the system lets go of its lock.
+        unsent.let_go(first.lock)
+        // The next one has what both of them had, the last one's below, and is the only one that has it.
+        let next = test_app()
+        let third = test_opens("three", mut next)
+        assert next.client.drafts.get_cloned("t1") == .Some("A long plan\nSomething else") && test_files(next, "t1") == 1
+        assert test_kept() == "one-1.files three.json"
+        third.end()
+    }
+}
+
+test "a book can be nothing, or make no sense" {
+    let none: Map<str, std.json.Value> = std.Map.new()
+    assert js.keys(js.obj(unsent.of([], none, "s"), "texts")).is_empty()
+    let odd = unsent.of([.Null, test_json("{'server':'s','thread':5,'texts':{'t1':['x']},'files':5,'answers':[1],'unused':{}}")], none, "s")
+    let a = client.Client.new(config.Config {}, TEST_NOW, 7)
+    a.resume(odd)
+    assert a.text() == "" && a.resuming_thread == ""
+}
+
+test "large files are written down at the end" {
+    provide { std.sys.SystemFs, std.sys.SystemProcess, std.sys.Env.Test, std.os.Libc, rule.Meter.Even } {
+        let dir = std.r#test.TempDir.new_in("/tmp", "t3desk-")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        std.sys.Env.Test.set("T3TUI_HOME", "${dir.path()}/a")
+        let a = test_app()
+        let keeper = test_opens("one", mut a)
+        test_thread(mut a)
+        a.client.take("t1", test_file("film.bin", 5_000_000))
+        assert keeper.save(a.client, false) == "" && test_kept() == "one.json" && !keeper.more
+        // Many others are written in turns.
+        a.client.take("t1", test_file("a.bin", 3_000_000))
+        a.client.take("t1", test_file("b.bin", 3_000_000))
+        assert keeper.save(a.client, false) == "" && test_kept() == "one-1.files one.json" && keeper.more
+        assert keeper.save(a.client, false) == "" && test_kept() == "one-1.files one-2.files one.json" && !keeper.more
+        assert keeper.save(a.client, true) == "" && test_kept() == "one-1.files one-2.files one-3.files one.json"
+        keeper.end()
+    }
+}
+
+test "what a book has is what there was, however the window ends" {
+    provide { std.sys.SystemFs, std.sys.SystemProcess, std.sys.Env.Test, std.os.Libc, rule.Meter.Even } {
+        let dir = std.r#test.TempDir.new_in("/tmp", "t3desk-")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        std.sys.Env.Test.set("T3TUI_HOME", "${dir.path()}/a")
+        let a = test_app()
+        let keeper = test_opens("one", mut a)
+        test_thread(mut a)
+        a.client.take("t1", test_note())
+        test_type(mut a, "First")
+        assert keeper.save(a.client, false) == "" && test_kept() == "one-1.files one.json"
+        let _ = test_key(mut a, .Enter)
+        // A large file is not in the book yet, and what was sent is not there in its place.
+        a.client.take("t1", test_file("film.bin", 5_000_000))
+        a.client.take("t2", test_file("b.txt", 3))
+        a.client.take("t2", test_file("c.txt", 3))
+        assert keeper.save(a.client, false) == "" && test_kept() == "one-1.files one-2.files one-3.files one.json"
+        a.client.sending = []
+        a.client.open_thread("t2")
+        test_go(mut a)
+        a.client.detach(0)
+        test_type(mut a, "Second")
+        assert keeper.save(a.client, false) == "" && test_kept() == "one-3.files one.json"
+        unsent.let_go(keeper.lock)
+        let b = test_app()
+        let next = test_opens("two", mut b)
+        assert test_names(b, "t1") == "" && test_names(b, "t2") == "c.txt" && b.client.drafts.get_cloned("t2") == .Some("Second")
+        assert test_kept() == "one-3.files two.json"
+        next.end()
+    }
+}
+
+test "what two books have is there once" {
+    provide { std.sys.SystemFs, std.sys.SystemProcess, std.sys.Env.Test, std.os.Libc, rule.Meter.Even } {
+        let dir = std.r#test.TempDir.new_in("/tmp", "t3desk-")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        std.sys.Env.Test.set("T3TUI_HOME", "${dir.path()}/a")
+        let a = test_app()
+        let keeper = test_opens("one", mut a)
+        test_thread(mut a)
+        a.client.take("t1", test_note())
+        test_type(mut a, "Hello")
+        assert keeper.save(a.client, true) == ""
+        keeper.end()
+        let old = "${dir.path()}/a/unsent/one.json"
+        let had = disk.bytes_of(old)?
+        let b = test_app()
+        let next = test_opens("two", mut b)
+        // It ends before it has taken the old book away.
+        disk.put(old, had, 0o600)?
+        unsent.let_go(next.lock)
+        let c = test_app()
+        let last = test_opens("three", mut c)
+        assert test_names(c, "t1") == "notes.txt" && c.client.drafts.get_cloned("t1") == .Some("Hello")
+        // With the message its file goes, and then there is no more of it.
+        c.client.open_thread("t1")
+        c.client.clear_draft()
+        assert last.save(c.client, true) == "" && test_kept() == "three.json"
+        last.end()
+        assert disk.names_in("${dir.path()}/a/unsent") == ["three.json"]
+    }
+}
+
+test "text is kept where a file cannot be" {
+    provide { std.sys.SystemFs, std.sys.SystemProcess, std.sys.Env.Test, std.os.Libc, rule.Meter.Even } {
+        let dir = std.r#test.TempDir.new_in("/tmp", "t3desk-")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        std.sys.Env.Test.set("T3TUI_HOME", "${dir.path()}/a")
+        let a = test_app()
+        let keeper = test_opens("one", mut a)
+        test_thread(mut a)
+        // There is something else in its place.
+        disk.make_folder("${dir.path()}/a/unsent/one-1.files/x")?
+        a.client.take("t1", test_note())
+        test_type(mut a, "A long message")
+        assert keeper.save(a.client, false) != "" && test_kept() == "one-1.files one.json"
+        // The next time there is not.
+        assert keeper.save(a.client, true) == "" && test_kept() == "one-1.files one-2.files one.json"
+        keeper.end()
+        // One that cannot be read now may be later.
+        let pack = "${dir.path()}/a/unsent/one-2.files"
+        disk.rename(pack, "$pack.away")?
+        disk.make_folder(pack)?
+        let b = test_app()
+        let next = test_opens("two", mut b)
+        assert b.client.drafts.get_cloned("t1") == .Some("A long message") && test_names(b, "t1") == ""
+        next.end()
+        disk.remove(pack)?
+        disk.rename("$pack.away", pack)?
+        let c = test_app()
+        let last = test_opens("three", mut c)
+        assert test_names(c, "t1") == "notes.txt"
+        last.end()
+    }
+}
+
+test "a lock is of one window, and goes with it" {
+    provide { std.sys.SystemFs, std.sys.SystemProcess, std.sys.Env.Test, std.os.Libc, rule.Meter.Even } {
+        let dir = std.r#test.TempDir.new_in("/tmp", "t3desk-")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        std.sys.Env.Test.set("T3TUI_HOME", "${dir.path()}/a")
+        let a = test_app()
+        let keeper = test_opens("one", mut a)
+        test_thread(mut a)
+        test_type(mut a, "Hello")
+        assert keeper.save(a.client, true) == ""
+        unsent.let_go(keeper.lock)
+        // Two open at once, and only the first gets what there is.
+        let b = unsent.open("two")
+        let c = unsent.open("three")
+        assert js.str(js.obj(b.left("s"), "texts"), "t1") == "Hello" && js.str(js.obj(c.left("s"), "texts"), "t1") == ""
+        b.end()
+        c.end()
+        // What was not taken over is still there.
+        assert disk.names_in("${dir.path()}/a/unsent").contains("one.json") && !test_kept().contains("two")
+        let d = test_app()
+        let last = test_opens("four", mut d)
+        assert d.client.drafts.get_cloned("t1") == .Some("Hello")
+        last.end()
+        assert disk.names_in("${dir.path()}/a/unsent") == ["four.json"]
+    }
+}
+
+test "a message waits for the files that were pasted" {
+    provide { rule.Meter.Even } {
+        let a = test_app()
+        test_thread(mut a)
+        test_type(mut a, "Look at ")
+        a.pasted("/srv/notes.txt")
+        let _ = test_key(mut a, .Enter)
+        test_go(mut a)
+        assert a.client.sending.is_empty() && a.message.text == "Look at /srv/notes.txt"
+        a.tick(TEST_NOW + 2000)
+        assert a.client.toast.text.starts_with("Still reading")
+        a.replied(test_jobs(a, "copied")[0], act.Reply { clip: test_note() })
+        assert a.client.sending.len() == 1 && a.client.sending[0].text == "Look at" && a.client.sending[0].files.len() == 1
+        assert a.message.text == "" && test_files(a, "t1") == 0 && !a.client.toast.on
+    }
+}
+
+test "an empty clipboard is no message" {
+    provide { rule.Meter.Even } {
+        let a = test_app()
+        // With nothing written, Enter would begin the plan.
+        test_as(mut a, "t1", "'runs':[{'id':'r1','ordinal':1,'status':'completed'}],'visibleTurnItems':[{'position':0,'visibility':'local','item':{'id':'one','ordinal':1,'runId':'r1','status':'completed','type':'proposed_plan','markdown':'Do it.'}}]")
+        let slot = a.client.kept().to_u64()
+        js.set(mut a.client.session.kept[slot].raw, "interactionMode", js.s("plan"))
+        assert a.client.plan_ready() >= 0
+        a.pasted("")
+        let _ = test_key(mut a, .Enter)
+        a.replied(test_jobs(a, "clipboard")[0], act.Reply {})
+        test_go(mut a)
+        assert test_calls(a, "interaction-mode.set").0 == 0 && a.client.toast.text == "The clipboard is empty."
+        // The same from another thread.
+        a.pasted("")
+        let _ = test_key(mut a, .Enter)
+        a.client.open_thread("t2")
+        test_go(mut a)
+        a.replied(test_jobs(a, "clipboard")[1], act.Reply {})
+        test_go(mut a)
+        assert a.client.sending.is_empty() && !a.client.toast.bad
+        // What was written goes out all the same.
+        test_type(mut a, "Hello")
+        a.pasted("")
+        let _ = test_key(mut a, .Enter)
+        a.replied(test_jobs(a, "clipboard")[2], act.Reply {})
+        assert a.client.sending.len() == 1
+    }
+}
+
+test "a side chat stays while something is read for it" {
+    provide { rule.Meter.Even } {
+        let a = test_app()
+        test_thread(mut a)
+        a.client.unused.push("t1".clone())
+        a.pasted("")
+        a.client.open_thread("t2")
+        test_go(mut a)
+        assert test_calls(a, "thread.delete").0 == 0
+    }
+}
+
+test "whoever writes on after sending is not done" {
+    provide { rule.Meter.Even } {
+        let a = test_app()
+        test_thread(mut a)
+        a.pasted("/srv/notes.txt")
+        let _ = test_key(mut a, .Enter)
+        test_type(mut a, " and")
+        a.replied(test_jobs(a, "copied")[0], act.Reply { clip: test_note() })
+        assert a.client.sending.is_empty() && a.message.text == " and" && test_files(a, "t1") == 1
+    }
+}
+
+test "a message does not go out without a file that could not be read" {
+    provide { rule.Meter.Even } {
+        let a = test_app()
+        test_thread(mut a)
+        a.pasted("/srv/film.mp4")
+        test_type(mut a, " and ")
+        a.pasted("/srv/notes.txt")
+        let _ = test_key(mut a, .Enter)
+        a.tick(TEST_NOW + 500)
+        a.replied(test_jobs(a, "copied")[0], act.Reply { clip: clip.Clip { text: "That is too large." } })
+        // Why stays on screen.
+        a.tick(TEST_NOW + 1500)
+        assert a.client.toast.bad && a.client.toast.text == "That is too large."
+        a.replied(test_jobs(a, "copied")[1], act.Reply { clip: test_note() })
+        assert a.client.sending.is_empty() && a.message.text == "/srv/film.mp4 and " && test_files(a, "t1") == 1
+    }
+}
+
+test "a message that waits goes out from where it was written" {
+    provide { rule.Meter.Even } {
+        let a = test_app()
+        test_thread(mut a)
+        test_type(mut a, "Look at ")
+        a.pasted("/srv/notes.txt")
+        let _ = test_key(mut a, .Enter)
+        // Writing and sending in another thread has nothing to do with it.
+        a.client.open_thread("t2")
+        test_go(mut a)
+        test_type(mut a, "Two")
+        let _ = test_key(mut a, .Enter)
+        assert a.client.sending.len() == 1 && a.client.sending[0].thread_id == "t2"
+        test_type(mut a, "Three")
+        a.replied(test_jobs(a, "copied")[0], act.Reply { clip: test_note() })
+        assert a.client.sending.len() == 2
+        let one: view client.Sending = a.client.sending[1]
+        assert one.thread_id == "t1" && one.text == "Look at" && one.files.len() == 1
+        assert a.message.text == "Three" && a.client.drafts.get_cloned("t1") == .Some("") && !a.client.toast.bad
+    }
+}
+
+test "a message for a new thread does not go out in another one" {
+    provide { rule.Meter.Even } {
+        let a = test_app()
+        test_thread(mut a)
+        a.client.new_thread("p")
+        test_go(mut a)
+        a.pasted("/srv/notes.txt")
+        let _ = test_key(mut a, .Enter)
+        a.client.new_thread("p")
+        test_go(mut a)
+        a.replied(test_jobs(a, "copied")[0], act.Reply { clip: test_note() })
+        assert a.client.sending.is_empty() && a.client.toast.text.starts_with("A message was not sent") && test_files(a, "") == 1
+    }
+}
+
+test "a new thread begins while another message is on its way" {
+    provide { rule.Meter.Even } {
+        let a = test_app()
+        test_thread(mut a)
+        test_type(mut a, "Hello")
+        let _ = test_key(mut a, .Enter)
+        a.client.new_thread("p")
+        test_go(mut a)
+        test_type(mut a, "Look at ")
+        a.pasted("/srv/notes.txt")
+        let _ = test_key(mut a, .Enter)
+        a.replied(test_jobs(a, "copied")[0], act.Reply { clip: test_note() })
+        test_go(mut a)
+        assert a.client.sending.len() == 2 && a.message.text == "" && test_calls(a, "message.dispatch").0 == 1
+    }
+}
+
+test "a picture that was pasted goes with the message" {
+    provide { rule.Meter.Even } {
+        let a = test_app()
+        test_thread(mut a)
+        test_type(mut a, "This")
+        a.pasted("")
+        let _ = test_key(mut a, .Enter)
+        assert a.client.sending.is_empty()
+        a.replied(test_jobs(a, "clipboard")[0], act.Reply { clip: clip.Clip { files: [clip.Attached { name: "image.png", mime: "image/png", image: true, bytes: [1] }] } })
+        assert a.client.sending.len() == 1 && a.client.sending[0].files.len() == 1
+        // What could not be read of it is said, and so is that there was nothing.
+        a.pasted("")
+        a.replied(test_jobs(a, "clipboard")[1], act.Reply { json: js.s("That is too large.") })
+        assert a.client.toast.bad && a.client.toast.text == "That is too large."
+        a.pasted("")
+        a.replied(test_jobs(a, "clipboard")[2], act.Reply {})
+        assert a.client.toast.text == "The clipboard is empty."
+        a.pasted("")
+        a.replied(test_jobs(a, "clipboard")[3], act.Reply { clip: clip.Clip { text: "words" } })
+        assert a.message.text == "words"
+    }
+}
+
+test "pasted text makes room for its files where it was pasted" {
+    provide { rule.Meter.Even } {
+        let a = test_app()
+        test_thread(mut a)
+        // The same words are there already, after it.
+        test_type(mut a, "See  and not /srv/notes.txt")
+        for _ in 0..23 { let _ = test_key(mut a, .Left) }
+        a.pasted("/srv/notes.txt")
+        test_type(mut a, " an")
+        assert a.message.text == "See /srv/notes.txt an and not /srv/notes.txt"
+        a.replied(test_jobs(a, "copied")[0], act.Reply { clip: test_note() })
+        // Whoever was writing goes on in the same place.
+        test_type(mut a, "d this")
+        assert a.message.text == "See  and this and not /srv/notes.txt" && test_files(a, "t1") == 1
+        // Whoever took it out again does not want the file.
+        a.pasted("/srv/other.txt")
+        test_cmd(mut a, 'z')
+        assert !a.message.text.contains("other")
+        a.replied(test_jobs(a, "copied")[1], act.Reply { clip: test_note() })
+        assert test_files(a, "t1") == 1
+    }
+}
+
+test "pasted text is found again after what is written before it" {
+    provide { rule.Meter.Even } {
+        let a = test_app()
+        test_thread(mut a)
+        test_type(mut a, "/srv/a.txt is old, ")
+        a.pasted("/srv/a.txt")
+        a.message.anchor = 0
+        a.message.caret = 0
+        test_type(mut a, "Please note that ")
+        a.replied(test_jobs(a, "copied")[0], act.Reply { clip: test_note() })
+        assert a.message.text == "Please note that /srv/a.txt is old, " && a.message.caret == 17
+        // Two at once, of which the second is read first.
+        a.message.set("")
+        a.typed(.Message)
+        a.pasted("/srv/a.txt")
+        a.pasted("/srv/a.txt")
+        a.replied(test_jobs(a, "copied")[2], act.Reply { clip: test_note() })
+        a.replied(test_jobs(a, "copied")[1], act.Reply { clip: test_note() })
+        assert a.message.text == "" && test_files(a, "t1") == 3
+    }
+}
+
+test "a message that comes back moves what was pasted since" {
+    provide { rule.Meter.Even } {
+        let a = test_app()
+        test_thread(mut a)
+        test_type(mut a, "compare /srv/a.txt to the old one")
+        let _ = test_key(mut a, .Enter)
+        a.pasted("/srv/a.txt")
+        test_type(mut a, " too")
+        test_answer(mut a, "message.dispatch", act.failure("No."))
+        a.replied(test_jobs(a, "copied")[0], act.Reply { clip: test_note() })
+        assert a.message.text == "compare /srv/a.txt to the old one\n too" && test_files(a, "t1") == 1
+    }
+}
+
+test "closing twice keeps a message on its way with its files" {
+    provide { rule.Meter.Even } {
+        let a = test_app()
+        test_thread(mut a)
+        test_type(mut a, "Read this")
+        a.client.take("t1", test_note())
+        a.run(.Send, "", 0)
+        test_go(mut a)
+        assert a.client.sending.len() == 1 && a.message.text == ""
+        test_type(mut a, "And that")
+        a.quit()
+        a.quit()
+        assert test_quits(a) == 1
+        let left = a.client.left(1000)
+        assert js.str(js.obj(left, "texts"), "t1") == "Read this\nAnd that" && js.size(js.get(js.obj(left, "files"), "t1")) == 1
+    }
+}
+
+test "a message on its way is written down, and when it comes back too" {
+    provide { rule.Meter.Even } {
+        let a = test_app()
+        test_thread(mut a)
+        test_type(mut a, "Hello")
+        a.run(.Send, "", 0)
+        test_go(mut a)
+        assert js.str(js.obj(a.client.left(0), "texts"), "t1") == "Hello"
+        a.client.open_thread("t2")
+        test_go(mut a)
+        a.keeps_at = 0
+        test_answer(mut a, "message.dispatch", act.failure("No."))
+        assert a.client.drafts.get_cloned("t1") == .Some("Hello") && a.keeps_at > 0
+    }
+}
+
+test "a window waits for a queued message that it takes back" {
+    provide { rule.Meter.Even } {
+        let a = test_app()
+        test_queued(mut a)
+        a.client.edit_queued("r2", "Queued words")
+        a.quit()
+        assert test_quits(a) == 0 && js.str(js.obj(a.client.left(0), "texts"), "t1") == "Queued words"
+        test_reply(mut a, "orchestration.dispatchCommand", act.Reply { on: true })
+        assert test_quits(a) == 1 && a.message.text == "Queued words"
+    }
+}
+
+test "files chosen for a thread that was begun do not go to the next one" {
+    provide { rule.Meter.Even } {
+        let a = test_app()
+        test_thread(mut a)
+        a.client.new_thread("p")
+        test_go(mut a)
+        test_type(mut a, "Make a thing")
+        a.run(.Attach, "", 0)
+        a.heed()
+        a.replied(test_jobs(a, "attach")[0], act.Reply { on: true, clip: test_note() })
+        assert test_files(a, "") == 1
+        a.run(.Attach, "", 0)
+        a.heed()
+        a.run(.Send, "", 0)
+        test_go(mut a)
+        assert a.client.sending.len() == 1
+        a.client.open_thread("t2")
+        test_go(mut a)
+        a.replied(test_jobs(a, "attach")[1], act.Reply { on: true, clip: test_note() })
+        assert test_files(a, "") == 0 && a.client.toast.bad
+    }
+}
+
+test "files are for the thread that was begun after another one failed" {
+    provide { rule.Meter.Even } {
+        let a = test_app()
+        test_thread(mut a)
+        a.client.new_thread("p")
+        test_go(mut a)
+        test_type(mut a, "First")
+        a.run(.Send, "", 0)
+        test_go(mut a)
+        a.client.new_thread("p")
+        test_go(mut a)
+        test_type(mut a, "Second")
+        a.run(.Attach, "", 0)
+        a.heed()
+        test_reply(mut a, "orchestration.launchThread", act.failure("No."))
+        a.replied(test_jobs(a, "attach")[0], act.Reply { on: true, clip: test_note() })
+        assert test_files(a, "") == 1
+    }
+}
+
+test "the second press of a double click answers nothing, however long it takes" {
+    provide { rule.Meter.Even } {
+        let a = test_app()
+        test_asks(mut a)
+        a.tick(TEST_NOW + 1000)
+        a.now = 50_000_000_000
+        let (x, y): (f32, f32) = (a.plan.composer.x + 30.0, a.plan.composer.y + 20.0)
+        let _ = a.down(x, y, false)
+        let _ = a.up()
+        a.now += 150_000_000
+        let _ = a.down(x, y, false)
+        a.now += 420_000_000
+        let _ = a.up()
+        a.run(.Option, "", 0)
+        assert test_calls(a, "runtime-request.respond").0 == 0
+    }
+}
+
+test "after a refusal the same answer is there" {
+    provide { rule.Meter.Even } {
+        let a = test_app()
+        test_asks(mut a)
+        a.tick(TEST_NOW + 1000)
+        a.run(.Option, "", 1)
+        a.heed()
+        test_answer(mut a, "runtime-request.respond", act.failure("No."))
+        let _ = test_key(mut a, .Enter)
+        assert test_calls(a, "runtime-request.respond").0 == 2 && test_calls(a, "runtime-request.respond").1.contains("\"B\"")
+        // What was typed meanwhile is not lost either.
+        test_type(mut a, "And a second thought")
+        test_answer(mut a, "runtime-request.respond", act.failure("No."))
+        assert a.answer.text == "And a second thought"
+    }
+}
+
+test "a key answers long after two quick clicks somewhere" {
+    provide { rule.Meter.Even } {
+        let a = test_app()
+        test_asks(mut a)
+        a.tick(TEST_NOW + 1000)
+        a.now = 50_000_000_000
+        let (x, y): (f32, f32) = (a.plan.composer.x + 30.0, a.plan.composer.y + 20.0)
+        for _ in 0..2 {
+            let _ = a.down(x, y, false)
+            let _ = a.up()
+        }
+        assert a.pressed.clicks == 2
+        a.run(.Option, "", 0)
+        assert test_calls(a, "runtime-request.respond").0 == 0
+        a.now += 1_000_000_000
+        a.run(.Option, "", 0)
+        assert test_calls(a, "runtime-request.respond").0 == 1
+    }
+}
+
+test "an answer that was begun is there again" {
+    provide { rule.Meter.Even } {
+        let a = test_app()
+        test_asks(mut a)
+        assert a.asked_here()
+        a.keeps_at = 0
+        test_type(mut a, "None of them, because")
+        assert a.keeps_at > 0
+        // After another thread,
+        a.client.open_thread("t2")
+        test_go(mut a)
+        assert !a.asked_here() && a.answer.text == ""
+        a.client.open_thread("t1")
+        test_go(mut a)
+        assert a.asked_here() && a.answer.text == "None of them, because"
+        // and in the next window.
+        let next = test_app()
+        next.client.resume(a.client.left(0))
+        test_asks(mut next)
+        assert next.answer.text == "None of them, because"
+        // One that is refused can be sent again.
+        next.tick(TEST_NOW + 1000)
+        next.run(.Answer, "", 0)
+        next.heed()
+        assert next.client.panel.sending && next.answer.text == ""
+        test_reply(mut next, "orchestration.dispatchCommand", act.failure("No."))
+        assert next.answer.text == "None of them, because"
+        // What was answered is not kept.
+        next.run(.Answer, "", 0)
+        next.client.open_thread("t2")
+        test_go(mut next)
+        assert js.keys(js.obj(next.client.left(0), "answers")).len() == 1
+        test_answer(mut next, "runtime-request.respond", act.Reply { on: true })
+        assert js.keys(js.obj(next.client.left(0), "answers")).is_empty()
+    }
+}

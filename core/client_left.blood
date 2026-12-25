@@ -1,0 +1,313 @@
+/// What a person wrote that no server has yet: what is in the fields, what is on its way, and answers that
+/// were begun. An app that starts again, or a window that closes, leaves it for the next one.
+namespace client
+
+/// The most answers that are kept half-written, or remembered as given.
+const MOST_BEGUN: u64 = 20
+/// How long a request can still be there after the server took the answer to it, in ms.
+const LATE_MS: i64 = 10_000
+
+/// How many messages are on their way: to the server, or back from its queue. Nobody else has them for sure.
+pub fn Client.going(c: Client) -> i64 {
+    let out = c.sending.len().to_i64()
+    for each in c.withdrawn { if each.asked { out += 1 } }
+    out
+}
+
+/// Whether nothing is on its way that would be lost by ending now. It says so where there is.
+pub fn Client.may_end(mut c: Client) -> bool {
+    if c.going() == 0 && c.reading == 0 { return true }
+    c.say("Still sending. Try again in a moment.", false)
+    false
+}
+
+// Answers.
+
+/// Puts the panel away, and keeps an answer that was begun in it for when its question is there again. One
+/// that is on its way stays so: it is not to be given twice.
+pub fn Client.leave_panel(mut c: Client) {
+    let panel = std.mem.replace(mut c.panel, Panel {})
+    if !c.unsent(panel) { return }
+    let id = panel.request_id.clone()
+    c.begun.retain(|each| each.request_id != id)
+    if c.begun.len() >= MOST_BEGUN { let _ = c.begun.try_remove(0) }
+    c.begun.push(panel)
+}
+
+/// Whether something was written, picked or answered in it already.
+priv fn Panel.has_more(p: Panel) -> bool { p.on && (p.kind is .Input) && (p.sending || p.custom != "" || p.picked.len() > 0 || p.step > 0) }
+
+/// Whether there is an answer in it that the server did not take yet.
+priv fn Client.unsent(c: Client, panel: Panel) -> bool { panel.has_more() && !c.answered.any(|each| each.id == panel.request_id) }
+
+/// The answer did not arrive, or nobody waits here to hear that it did. It is there again as it was given,
+/// above what was typed since.
+pub fn Panel.come_back(mut p: Panel) {
+    if !p.sending { return }
+    let given = std.mem.replace(mut p.given, Given {})
+    p.sending = false
+    p.at = given.at
+    p.picked = given.picked.clone()
+    p.custom = joined(given.custom, p.custom)
+}
+
+/// An answer did not arrive. It can be the one on screen, or of a thread that was left since.
+pub fn Client.answer_back(mut c: Client, id: str) {
+    if c.panel.request_id == id { c.panel.come_back() }
+    for i in 0..c.begun.len() { if c.begun[i].request_id == id { c.begun[i].come_back() } }
+}
+
+/// The server is left, and nobody hears anymore what became of the answers on their way to it.
+pub fn Client.answers_back(mut c: Client) {
+    for i in 0..c.begun.len() { c.begun[i].come_back() }
+}
+
+/// The server took the answer to a request.
+pub fn Client.took_answer(mut c: Client, id: str) {
+    c.begun.retain(|each| each.request_id != id)
+    c.answered.retain(|each| each.id != id)
+    if c.answered.len() >= MOST_BEGUN { let _ = c.answered.try_remove(0) }
+    c.answered.push(Answered { id: id.clone(), at: c.now })
+    let _ = c.after(LATE_MS, act.of(still_asked))
+}
+
+/// A server that still asks after it took an answer gets another one.
+priv fn still_asked(mut c: Client, move _with: act.Args) {
+    c.sync_panel()
+    c.redraw()
+}
+
+/// Whether the news that a request is done can still come: the server took the answer just now.
+priv fn Client.just_answered(c: Client, id: str) -> bool { c.answered.any(|each| each.id == id && c.now >= each.at && c.now < each.at + LATE_MS) }
+
+/// Whether the question on screen is asked long after the server took the answer to it.
+pub fn Client.asked_again(c: Client) -> bool {
+    let id = c.panel.request_id.clone()
+    c.panel.sending && c.answered.any(|each| each.id == id) && !c.just_answered(id)
+}
+
+/// The panel for a request as it was left, or a new one.
+pub fn Client.begun_with(mut c: Client, id: str, move new: Panel) -> Panel {
+    if c.just_answered(id) {
+        new.sending = true
+        return new
+    }
+    // The server took an answer, and asks all the same.
+    c.answered.retain(|each| each.id != id)
+    for i in 0..c.begun.len() {
+        if c.begun[i].request_id != id { continue }
+        if c.begun.try_remove(i) is .Some(one) { return one }
+    }
+    new
+}
+
+priv fn Panel.json(panel: Panel) -> std.json.Value {
+    let p = panel.clone()
+    p.come_back()
+    let picked: Vec<std.json.Value> = []
+    for each in p.picked { picked.push(js.s(each)) }
+    js.object([("step", js.n(p.step)), ("at", js.n(p.at)), ("custom", js.s(p.custom)), ("picked", js.items(picked)), ("answers", p.answers.clone())])
+}
+
+priv fn panel_of(id: str, json: std.json.Value) -> Panel {
+    let picked: Vec<str> = []
+    for each in js.list(json, "picked") { picked.push(js.text(each)) }
+    let answers = js.obj(json, "answers")
+    Panel { on: true, request_id: id.clone(), kind: .Input, step: js.int(json, "step"), at: js.int(json, "at"), custom: js.str(json, "custom"), picked, answers }
+}
+
+// All of it.
+
+/// The threads that something was written for and not sent, each once. "" is a thread that is new.
+pub fn Client.keys_left(c: Client) -> Vec<str> {
+    let out: Vec<str> = []
+    for key in c.drafts.keys_view() { out.push(key.clone()) }
+    for each in c.attached { if !out.contains(each.key) { out.push(each.key.clone()) } }
+    for each in c.sending { if !out.contains(each.thread_id) { out.push(each.thread_id.clone()) } }
+    for each in c.withdrawn { if each.asked && !out.contains(each.thread()) { out.push(each.thread()) } }
+    out
+}
+
+/// What was written for a thread and not sent. What is on its way is above what was written since.
+priv fn Client.text_left(c: Client, key: str) -> str {
+    let out = c.drafts.get_cloned(key) ?? ""
+    for i in 0..c.sending.len() {
+        let each: view Sending = c.sending[c.sending.len() - 1 - i]
+        if each.thread_id == key { out = joined(each.text, out) }
+    }
+    for each in c.withdrawn { if each.asked && each.thread() == key { out = joined(each.about.b, out) } }
+    out
+}
+
+/// Whether a message is written for a thread, if only files.
+pub fn Client.has_message(c: Client, key: str) -> bool {
+    let at = files_of(c.attached, key)
+    format.trimmed(c.drafts.get_cloned(key) ?? "") != "" || at >= 0 && c.attached[at.to_u64()].files.len() > 0
+}
+
+/// Whether somebody would miss something of what is `left`: words, files or answers.
+pub fn Client.leaves_some(c: Client) -> bool {
+    c.keys_left().any(|key| c.text_left(key) != "" || c.files_sizes(key).len() > 0) || c.begun.len() > 0 || c.unsent(c.panel)
+}
+
+/// The files that go with it, each by its number and with how many bytes it is.
+pub fn Client.files_sizes(c: Client, key: str) -> Vec<(i64, u64)> {
+    let out: Vec<(i64, u64)> = []
+    for each in c.sending { if each.thread_id == key { sizes(mut out, each.files) } }
+    for each in c.withdrawn { if each.asked && each.thread() == key { sizes(mut out, each.files) } }
+    let at = files_of(c.attached, key)
+    if at >= 0 { sizes(mut out, c.attached[at.to_u64()].files) }
+    out
+}
+
+priv fn sizes(mut out: Vec<(i64, u64)>, files: Vec<clip.Attached>) {
+    for file in files { out.push((file.id, file.bytes.len())) }
+}
+
+/// One of them as it is written down, or null.
+pub fn Client.file_left(c: Client, id: i64) -> std.json.Value {
+    for each in c.attached { if with_id(each.files, id) is .Some(out) { return out } }
+    for each in c.sending { if with_id(each.files, id) is .Some(out) { return out } }
+    for each in c.withdrawn { if with_id(each.files, id) is .Some(out) { return out } }
+    .Null
+}
+
+priv fn with_id(files: Vec<clip.Attached>, id: i64) -> Option<std.json.Value> {
+    for file in files { if file.id == id { return .Some(packed(file)) } }
+    .None
+}
+
+/// All of them as they are written down: as many as come to no more than `room` bytes, which is less by
+/// them after this.
+priv fn Client.files_left(c: Client, key: str, mut room: u64) -> std.json.Value {
+    let out: Vec<std.json.Value> = []
+    for each in c.sending { if each.thread_id == key { pack(mut out, mut room, each.files) } }
+    for each in c.withdrawn { if each.asked && each.thread() == key { pack(mut out, mut room, each.files) } }
+    let at = files_of(c.attached, key)
+    if at >= 0 { pack(mut out, mut room, c.attached[at.to_u64()].files) }
+    js.items(out)
+}
+
+priv fn pack(mut out: Vec<std.json.Value>, mut room: u64, files: Vec<clip.Attached>) {
+    for file in files {
+        if file.bytes.len() > room { continue }
+        room -= file.bytes.len()
+        out.push(packed(file))
+    }
+}
+
+priv fn packed(file: clip.Attached) -> std.json.Value {
+    js.object([
+        ("name", js.s(file.name)),
+        ("mime", js.s(file.mime)),
+        ("image", js.b(file.image)),
+        ("data", js.s(std.enc.base64_str(file.bytes, .Standard))),
+    ])
+}
+
+priv fn marked(mark: u64, text: str) -> u64 { std.hash.xxh64(std.bytes.of_str(text), mark) }
+
+/// What is open, with everything that was written and not sent, for an app that goes on from here:
+/// `resume` takes it. That one may be of another version, so this keeps its shape. Of the files it has
+/// those that come to no more than `most` bytes.
+///
+/// A message that is on its way is in it as if it had come back. The server can have got it all the same.
+pub fn Client.left(c: Client, most: u64) -> std.json.Value {
+    let texts = js.empty()
+    let files = js.empty()
+    let room = most
+    for key in c.keys_left() {
+        let text = c.text_left(key)
+        if text != "" { js.set(mut texts, key, js.s(text)) }
+        let some = c.files_left(key, mut room)
+        if js.size(some) > 0 { js.set(mut files, key, some) }
+    }
+    let unused: Vec<std.json.Value> = []
+    for id in c.unused { unused.push(js.s(id)) }
+    let answers = js.empty()
+    for each in c.begun { js.set(mut answers, each.request_id, each.json()) }
+    if c.unsent(c.panel) { js.set(mut answers, c.panel.request_id, c.panel.json()) }
+    let draft: std.json.Value = if c.draft.on {
+        js.object([
+            ("projectId", js.s(c.draft.project_id)),
+            ("worktree", js.b(c.draft.worktree)),
+            ("model", if c.draft.model.is_object() { c.draft.model.clone() } else { js.empty() }),
+            ("runtimeMode", js.s(c.draft.runtime_mode)),
+            ("interactionMode", js.s(c.draft.interaction_mode)),
+        ])
+    } else {
+        .Null
+    }
+    // What was to be opened, where the server has said nothing yet.
+    let early = c.thread == "" && !c.draft.on
+    let out = js.object([
+        ("server", js.s(c.session.server.id)),
+        ("thread", js.s(if early { c.resuming_thread } else { c.thread })),
+        ("terminal", js.s(if early { c.resuming_terminal } else if c.terminal.on { c.terminal.id } else { "" })),
+        ("draft", draft),
+        ("unused", js.items(unused)),
+        ("texts", texts),
+        ("files", files),
+    ])
+    if js.keys(answers).len() > 0 { js.set(mut out, "answers", answers) }
+    out
+}
+
+/// A number for all that is `left`, which is another one when any of it changes.
+pub fn Client.left_mark(c: Client) -> u64 {
+    let out: u64 = 0
+    // The order they are in says nothing.
+    for key in c.drafts.keys_view() {
+        if c.drafts.get_view(key) is .Some(text) { out = out.wrapping_add(marked(marked(1, key), text)) }
+    }
+    for each in c.attached {
+        out = marked(out, each.key)
+        for file in each.files { out = marked(out, "${file.id} ${file.name}") }
+    }
+    for each in c.sending { out = marked(out, "sending ${each.id}") }
+    for each in c.withdrawn { if each.asked { out = marked(out, "withdrawn ${each.id}") } }
+    for each in c.begun { out = marked(out, js.encode(each.json())) }
+    if c.unsent(c.panel) { out = marked(out, js.encode(c.panel.json())) }
+    let terminal: str = if c.terminal.on { c.terminal.id.clone() } else { "" }
+    if c.draft.on { out = marked(out, "${c.draft.project_id} ${c.draft.worktree} ${c.draft.runtime_mode} ${c.draft.interaction_mode} ${js.encode(c.draft.model)}") }
+    marked(out, "${c.session.server.id} ${c.thread} $terminal ${c.unused.len()}")
+}
+
+/// Goes on where the app before this one was `left`.
+pub fn Client.resume(mut c: Client, left: std.json.Value) {
+    let texts = js.obj(left, "texts")
+    for key in js.keys(texts) { let _ = c.drafts.insert(key.clone(), js.str(texts, key)) }
+    let files = js.obj(left, "files")
+    for key in js.keys(files) {
+        let some: Vec<clip.Attached> = []
+        for file in js.list(files, key) {
+            let data = js.str(file, "data")
+            let bytes: Vec<u8> = std.enc.base64_decode_vec_with(std.bytes.of_str(data), .Standard, .Lenient) catch { _ => [] }
+            some.push(clip.Attached { name: js.str(file, "name"), mime: js.str(file, "mime"), image: js.bool(file, "image"), bytes, id: c.id() })
+        }
+        c.attached.retain(|each| each.key != key)
+        c.attached.push(Files { key: key.clone(), files: some })
+    }
+    let answers = js.obj(left, "answers")
+    for id in js.keys(answers) {
+        if c.begun.len() < MOST_BEGUN { c.begun.push(panel_of(id, js.get(answers, id))) }
+    }
+    for id in js.list(left, "unused") {
+        if id.is_str() && !c.unused.contains(js.text(id)) { c.unused.push(js.text(id)) }
+    }
+    let draft = js.get(left, "draft")
+    if draft.is_object() {
+        c.draft = Draft {
+            on: true
+            project_id: js.str(draft, "projectId")
+            worktree: js.bool(draft, "worktree")
+            model: js.obj(draft, "model")
+            runtime_mode: js.str(draft, "runtimeMode")
+            interaction_mode: js.str(draft, "interactionMode")
+        }
+    } else {
+        c.resuming_thread = js.str(left, "thread")
+        c.resuming_terminal = js.str(left, "terminal")
+    }
+    c.redraw()
+}

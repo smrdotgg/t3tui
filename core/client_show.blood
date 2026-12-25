@@ -77,17 +77,24 @@ priv fn title_of_changes(what: Changes) -> str {
 /// Shows changes: they are read, and are then in `viewer`.
 pub fn Client.show_diff(mut c: Client, what: Changes) {
     if !c.session.on { return }
-    let folder = c.folder()
     // A new thread has changed nothing yet, but its folder can have changes.
     let kind: Changes = if c.thread == "" { .Files } else { what }
-    let id = c.thread.clone()
-    c.viewer = Viewer { on: true, title: title_of_changes(kind), what: kind, thread_id: id.clone() }
+    c.viewer = Viewer { on: true, title: title_of_changes(kind), what: kind, thread_id: c.thread.clone() }
     c.told.push(.Changes)
-    let then = act.Then { run: changes_read, with: act.Args { a: id.clone(), b: title_of_changes(kind) } }
-    if kind is .Files {
+    c.reread()
+}
+
+/// Reads the changes that are shown again. What was read before stays until they are here.
+pub fn Client.reread(mut c: Client) {
+    if !c.session.on || !c.viewer.on || c.viewer.reading { return }
+    c.viewer.reading = true
+    let folder = c.folder()
+    let id = c.viewer.thread_id.clone()
+    let then = act.Then { run: changes_read, with: act.Args { a: id.clone(), b: c.viewer.title.clone() } }
+    if c.viewer.what is .Files {
         session.uncommitted(mut c, folder, then)
     } else {
-        session.diff(mut c, id, kind is .Thread, then)
+        session.diff(mut c, id, c.viewer.what is .Thread, then)
     }
 }
 
@@ -95,10 +102,14 @@ priv fn changes_read(mut c: Client, move with: act.Args, move reply: act.Reply) 
     c.redraw()
     // Something else is shown by now.
     if !c.viewer.on || c.viewer.thread_id != with.a || c.viewer.title != with.b { return }
+    c.viewer.reading = false
     if reply.failed {
         c.viewer.error = reply.problem.clone()
         return
     }
+    c.reads += 1
+    c.viewer.rev = c.reads
+    c.viewer.error = ""
     c.viewer.diff = changes.read_diff(format.clean(reply.text))
     c.viewer.loaded = true
 }

@@ -156,9 +156,17 @@ pub fn after(s: str, at: u64) -> u64 {
 
 /// The start of the character before `at`.
 pub fn before(s: str, at: u64) -> u64 {
-    let from: u64 = 0
-    let last: u64 = 0
-    while from < at && from < s.len() {
+    let stop = std.num.min(at, s.len())
+    if stop == 0 { return 0 }
+    // A plain character always starts a new one, so there is no need to walk from the start.
+    let from = stop - 1
+    while from > 0 {
+        let b = s.byte(from)
+        if b == '\n' || b >= 0x20 && b < 0x7f { break }
+        from -= 1
+    }
+    let last = from
+    while from < stop {
         last = from
         from = step(s, from).end
     }

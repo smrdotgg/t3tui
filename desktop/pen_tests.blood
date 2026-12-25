@@ -1,0 +1,176 @@
+namespace pen
+
+priv fn mods(cmd: bool, shift: bool) -> ui.Mods { ui.Mods { cmd, shift } }
+
+/// Writes, with `|` where the cursor is to be.
+priv fn with(text: str, lines: bool) -> Pen {
+    let p = Pen.new(lines)
+    p.set(text.replace("|", ""))
+    p.caret = text.find("|") ?? p.text.len()
+    p.anchor = p.caret
+    p
+}
+
+/// The text with `|` where the cursor is, and `<` where the selection began.
+priv fn seen(p: Pen) -> str {
+    if p.anchor == p.caret { return "${p.text[..p.caret]}|${p.text[p.caret..]}" }
+    if p.anchor < p.caret { "${p.text[..p.anchor]}<${p.text[p.anchor..p.caret]}|${p.text[p.caret..]}" } else { "${p.text[..p.caret]}|${p.text[p.caret..p.anchor]}<${p.text[p.anchor..]}" }
+}
+
+test "types, deletes and undoes" {
+    provide { rule.Meter.Even } {
+        let p = with("ab|", true)
+        p.write("c", 1)
+        p.write("d", 2)
+        assert seen(p) == "abcd|"
+        let _ = p.key(.Backspace, mods(false, false), 3)
+        assert seen(p) == "abc|"
+        let _ = p.key(.Char { ch: 'z' }, mods(true, false), 4)
+        assert seen(p) == "abcd|"
+        // Letters typed together go together.
+        let _ = p.key(.Char { ch: 'z' }, mods(true, false), 5)
+        assert seen(p) == "ab|"
+        let _ = p.key(.Char { ch: 'z' }, mods(true, true), 6)
+        assert seen(p) == "abcd|"
+    }
+}
+
+test "writes over what is selected" {
+    provide { rule.Meter.Even } {
+        let p = with("one two|", false)
+        let _ = p.key(.Left, mods(false, true), 1)
+        let _ = p.key(.Left, mods(false, true), 2)
+        assert seen(p) == "one t|wo<"
+        p.write("X", 3)
+        assert seen(p) == "one tX|"
+        assert (p.key(.Char { ch: 'a' }, mods(true, false), 4) is .Moved)
+        let did = p.key(.Char { ch: 'x' }, mods(true, false), 5)
+        assert (did is .Copied { text, cut } && text == "one tX" && cut)
+        assert p.text == ""
+    }
+}
+
+test "a field of one line keeps no line breaks" {
+    let p = Pen.new(false)
+    p.write("a\nb", 1)
+    p.write(" ", 2)
+    p.write("c", 3)
+    assert p.text == "a b c"
+}
+
+test "goes up and down between rows, and back to where it was in them" {
+    provide { rule.Meter.Even } {
+        let r = rule.Ruler.new()
+        let p = with("abcdef|gh\nab\nabcdefgh", true)
+        p.lay(mut r, 10.0, 16, 200.0)
+        assert p.rows.len() == 3
+        assert !p.climb(false, false, mut r, 10.0, 16, 1)
+        assert p.climb(true, false, mut r, 10.0, 16, 1)
+        assert seen(p) == "abcdefgh\nab|\nabcdefgh"
+        assert p.climb(true, false, mut r, 10.0, 16, 1)
+        assert seen(p) == "abcdefgh\nab\nabcdef|gh"
+        assert !p.climb(true, false, mut r, 10.0, 16, 1)
+        assert p.at_edge(true) && !p.at_edge(false)
+    }
+}
+
+test "home and end go by the rows that are seen" {
+    provide { rule.Meter.Even } {
+        let r = rule.Ruler.new()
+        let p = with("the quick bro|wn fox", true)
+        p.lay(mut r, 10.0, 16, 50.0)
+        let _ = p.key(.Home, mods(false, false), 1)
+        assert seen(p) == "the quick |brown fox"
+        let _ = p.key(.Left, mods(false, false), 1)
+        let _ = p.key(.Home, mods(false, false), 1)
+        let _ = p.key(.End, mods(false, false), 1)
+        assert seen(p) == "the quick| brown fox"
+    }
+}
+
+test "the pointer selects letters, words and lines" {
+    provide { rule.Meter.Even } {
+        let r = rule.Ruler.new()
+        let p = with("one two\nthree four", true)
+        p.lay(mut r, 10.0, 16, 200.0)
+        p.press(11.0, 5.0, 1, false, mut r, 10.0, 16, 20.0, 1)
+        assert seen(p) == "on|e two\nthree four"
+        p.drag(16.0, 25.0, mut r, 10.0, 16, 20.0, 2)
+        assert seen(p) == "on<e two\nthr|ee four"
+        p.let_go()
+        p.press(21.0, 5.0, 2, false, mut r, 10.0, 16, 20.0, 3)
+        assert seen(p) == "one <two|\nthree four"
+        p.drag(1.0, 5.0, mut r, 10.0, 16, 20.0, 4)
+        assert seen(p) == "|one two<\nthree four"
+        p.press(1.0, 25.0, 3, false, mut r, 10.0, 16, 20.0, 5)
+        assert seen(p) == "one two\n<three four|"
+        p.lay(mut r, 10.0, 16, 200.0)
+        assert p.chosen.len() == 1 && p.chosen[0].row == 1 && p.chosen[0].to == 50.0
+    }
+}
+
+test "a long line moves so that the cursor is seen" {
+    provide { rule.Meter.Even } {
+        let r = rule.Ruler.new()
+        let p = with("abcdefghijklmnopqrstuvwxyz", false)
+        p.lay(mut r, 10.0, 16, 50.0)
+        assert p.scroll == 82.0
+        let _ = p.key(.Home, mods(false, false), 1)
+        p.lay(mut r, 10.0, 16, 50.0)
+        assert p.scroll == 0.0
+    }
+}
+
+test "what an input method puts together is seen and not yet written" {
+    provide { rule.Meter.Even } {
+        let r = rule.Ruler.new()
+        let p = with("a|b", true)
+        p.composing = "xy"
+        p.lay(mut r, 10.0, 16, 50.0)
+        assert p.shown() == "axyb" && p.text == "ab" && p.caret_x == 15.0
+        p.write("z", 1)
+        assert seen(p) == "az|b" && p.composing == ""
+    }
+}
+
+test "several keys can come before the text is laid out again" {
+    provide { rule.Meter.Even } {
+        let r = rule.Ruler.new()
+        let p = with("abc|\ndef", true)
+        p.lay(mut r, 10.0, 16, 200.0)
+        let _ = p.key(.Backspace, mods(false, false), 1)
+        assert p.climb(true, false, mut r, 10.0, 16, 2)
+        assert seen(p) == "ab\nde|f"
+        p.write("\n", 3)
+        assert !p.at_edge(false) && p.at_edge(true)
+        assert p.climb(false, false, mut r, 10.0, 16, 4)
+        assert seen(p) == "ab\n|de\nf"
+        // Home goes by the lines of the text as it is.
+        let q = with("|ab\ncd", true)
+        q.lay(mut r, 10.0, 16, 200.0)
+        q.write("ééé", 1)
+        let _ = q.key(.Home, mods(false, false), 2)
+        q.write("x", 3)
+        assert seen(q) == "x|éééab\ncd"
+        q.press(1000.0, 25.0, 1, false, mut r, 10.0, 16, 20.0, 4)
+        assert seen(q) == "xéééab\ncd|"
+    }
+}
+
+test "a press while an input method puts letters together" {
+    provide { rule.Meter.Even } {
+        let r = rule.Ruler.new()
+        let p = with("ab|cd", true)
+        p.composing = "xyz"
+        p.lay(mut r, 10.0, 16, 200.0)
+        p.press(1000.0, 5.0, 1, false, mut r, 10.0, 16, 20.0, 1)
+        assert seen(p) == "abcd|"
+        p.caret = 2
+        p.anchor = 2
+        p.press(r.width("abx", 10.0, 16), 5.0, 1, false, mut r, 10.0, 16, 20.0, 1)
+        assert seen(p) == "ab|cd"
+        p.press(r.width("abxyzc", 10.0, 16), 5.0, 1, false, mut r, 10.0, 16, 20.0, 1)
+        assert seen(p) == "abc|d"
+        assert !p.climb(true, false, mut r, 10.0, 16, 2)
+    }
+}

@@ -1,0 +1,110 @@
+/// Pictures: those that go with a message, and those in a thread. A task beside the loop takes them apart,
+/// and the window keeps their pixels.
+namespace gui
+
+/// How many are kept: more than a message can have, which are all on screen together. The window has room
+/// for 256 in all.
+const PICTURES: u64 = 160
+/// Whatever was wanted within this long is on screen still, in ns.
+const IN_VIEW: u64 = 2_000_000_000
+
+@derive(Copy, Eq, Show)
+pub enum Shown { Asked, Here, Broken }
+
+pub struct Picture {
+    pub key: str
+    pub state: Shown = .Asked
+    pub image: ui.ImageId = ui.ImageId.none()
+    /// Its size, in points.
+    pub w: f32 = 0.0
+    pub h: f32 = 0.0
+    /// When it was last on screen.
+    pub used: u64 = 0
+}
+
+/// The picture with this name, where it was asked for.
+pub fn App.picture(a: App, key: str) -> Option<view Picture> {
+    for i in 0..a.pictures.len() {
+        if a.pictures[i].key == key { return .Some(a.pictures[i]) }
+    }
+    .None
+}
+
+/// Says that a picture is on screen. True where nobody asked for it yet, and whoever calls does that now.
+/// Where all that are kept are on screen too it is left out, or each would take the place of another in turn.
+fn App.wants_picture(mut a: App, key: str) -> bool {
+    let now = a.now
+    for i in 0..a.pictures.len() {
+        if a.pictures[i].key == key {
+            a.pictures[i].used = now
+            return false
+        }
+    }
+    while a.pictures.len() >= PICTURES {
+        let old: u64 = 0
+        for i in 1..a.pictures.len() {
+            if a.pictures[i].used < a.pictures[old].used { old = i }
+        }
+        if a.pictures[old].used + IN_VIEW > now { return false }
+        if a.pictures.try_remove(old) is .Some(gone) && gone.state is .Here { a.out.push(.Forget(gone.image)) }
+    }
+    a.pictures.push(Picture { key: key.clone(), used: now })
+    true
+}
+
+/// Has a task take the bytes of a picture apart.
+priv fn take_apart(mut c: client.Client, key: str, move bytes: Vec<u8>) { c.work(.Own { name: "picture", bytes }, act.back("picture", key)) }
+
+/// The name of the picture that a file of the message is.
+pub fn key_of_file(id: i64) -> str { "file:$id" }
+
+/// Asks for the pictures that go with the message.
+fn App.ask_for_files(mut a: App) {
+    let slot = a.client.files_at()
+    if slot < 0 { return }
+    for i in 0..a.client.attached[slot.to_u64()].files.len() {
+        if !a.client.attached[slot.to_u64()].files[i].image { continue }
+        let key = key_of_file(a.client.attached[slot.to_u64()].files[i].id)
+        if a.wants_picture(key) {
+            let bytes = a.client.attached[slot.to_u64()].files[i].bytes.clone()
+            take_apart(mut a.client, key, bytes)
+        }
+    }
+}
+
+priv fn sent_picture(mut c: client.Client, move with: act.Args, move reply: act.Reply) {
+    if reply.failed { c.told.push(.Do { name: "picture", with }) } else { take_apart(mut c, with.a, std.mem.replace(mut reply.bytes, [])) }
+}
+
+/// Asks for a picture that was sent with a message, by its id on the server.
+fn App.ask_for_sent(mut a: App, id: str) {
+    if a.client.online() && a.wants_picture(id) { session.attachment(mut a.client, id, act.Then { run: sent_picture, with: act.Args { a: id.clone() } }) }
+}
+
+/// Takes the pixels of a picture on their way to the window.
+fn App.picture_apart(mut a: App, move with: act.Args) {
+    if with.on && with.files.len() == 1 {
+        let file = with.files.try_remove(0)
+        if move file is .Some(file) && file.swatches.len() == 2 {
+            a.out.push(.Upload { key: with.a, w: file.swatches[0], h: file.swatches[1], pixels: file.bytes })
+            return
+        }
+    }
+    a.pictured(with.a, ui.ImageId.none(), 0.0, 0.0)
+}
+
+/// The window has a picture now, or cannot show it.
+pub fn App.pictured(mut a: App, key: str, image: ui.ImageId, w: f32, h: f32) {
+    for i in 0..a.pictures.len() {
+        if a.pictures[i].key != key { continue }
+        a.pictures[i].state = if image.is_none() { .Broken } else { .Here }
+        a.pictures[i].image = image
+        a.pictures[i].w = w
+        a.pictures[i].h = h
+    }
+    if w > 0.0 {
+        a.sizes.insert(key.clone(), entry.Size { w, h })
+        a.sized += 1
+    }
+    a.redraw()
+}

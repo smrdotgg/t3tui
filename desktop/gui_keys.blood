@@ -1,0 +1,829 @@
+/// What the keys and the pointer do.
+namespace gui
+
+/// The keys of the window's own commands: a letter, and what is held with it. `cmd` is the command key on
+/// a Mac, and control elsewhere.
+priv struct Short { name: str, key: u32, shift: bool = false, opt: bool = false }
+
+priv fn shorts() -> Vec<Short> {
+    [
+        Short { name: "palette", key: 'k' }
+        Short { name: "side", key: 'b' }
+        Short { name: "details", key: 'b', shift: true }
+        Short { name: "panel", key: 'b', opt: true }
+        Short { name: "widen", key: 'e', opt: true }
+        Short { name: "terminal", key: 'j' }
+        Short { name: "new", key: 'n' }
+        Short { name: "changes", key: 'd' }
+        Short { name: "usage", key: 'u' }
+        Short { name: "settings", key: ',' }
+        Short { name: "editor", key: 'o' }
+        Short { name: "model", key: 'm', shift: true }
+        Short { name: "options", key: 'e', shift: true }
+        Short { name: "mode", key: 'a', shift: true }
+        Short { name: "settle", key: 's', shift: true }
+        Short { name: "pin", key: 'p', shift: true }
+        Short { name: "seek", key: 'f' }
+        Short { name: "search", key: 'f', shift: true }
+        // Not Shift+Q: the window on Linux closes with that too, and a Mac logs out.
+        Short { name: "queued", key: 'l', shift: true }
+        Short { name: "larger", key: '=' }
+        Short { name: "smaller", key: '-' }
+        Short { name: "size", key: '0' }
+        Short { name: "quit", key: 'q' }
+    ]
+}
+
+/// How the keys of a command are written, as in "⌘K" or "Ctrl+K", or "".
+pub fn key_of(command: str) -> str {
+    if command == "stop" { return "Esc" }
+    if command == "plan" { return if disk.os() == .Mac { "⇧Tab" } else { "Shift+Tab" } }
+    for each in shorts() {
+        if each.name == command { return written(each.key, each.shift, each.opt) }
+    }
+    ""
+}
+
+priv fn written(key: u32, shift: bool, opt: bool) -> str {
+    let mac = disk.os() == .Mac
+    let out: str = if mac { "⌘" } else { "Ctrl+" }
+    if opt { out.push(if mac { "⌥" } else { "Alt+" }) }
+    if shift { out.push(if mac { "⇧" } else { "Shift+" }) }
+    let letter = std.text.ascii_upper(key.to_u8())
+    out.push_char(std.text.Char(letter.to_u32()))
+    out
+}
+
+/// The name of the command that these keys are for, or "".
+priv fn named(key: ui.KeyIn, mods: ui.Mods) -> str {
+    if !mods.cmd || mods.ctrl { return "" }
+    let .Char { ch } = key else { return "" }
+    let letter = if ch < 128 { std.text.ascii_lower(ch.to_u8()).to_u32() } else { ch }
+    // A plus is a shifted equals sign on many keyboards.
+    if letter == '+' { return "larger" }
+    for each in shorts() {
+        if each.key == letter && each.shift == mods.shift && each.opt == mods.opt { return each.name.clone() }
+    }
+    ""
+}
+
+/// Takes a key. False where it is for nobody here.
+pub fn App.key(mut a: App, key: ui.KeyIn, mods: ui.Mods) -> bool needs { rule.Meter } {
+    a.tip.open = false
+    // Many keys go by what is laid out, and several of them can come before the next frame.
+    if a.client.dirty { a.prepare() }
+    let taken = a.press_key(key, mods)
+    if taken {
+        a.heed()
+        a.settle_ready()
+        a.redraw()
+    }
+    taken
+}
+
+fn App.press_key(mut a: App, key: ui.KeyIn, mods: ui.Mods) -> bool needs { rule.Meter } {
+    if a.menu.on { return a.menu_key(key) }
+    let place = a.typing()
+    let command = named(key, mods)
+    if (a.feed.sheet.chosen || a.book.sheet.chosen) && !(place is .Terminal) {
+        // What is selected in the thread or the panel, where nothing is in the field.
+        if key is .Char { ch } && ch == 'c' && mods.cmd && !mods.shift && (place is .Nothing || a.pen(place).from() == a.pen(place).to()) {
+            if a.book.sheet.chosen { a.copy_book() } else { a.copy_chosen() }
+            return true
+        }
+        if key is .Escape {
+            a.feed.sheet.chosen = false
+            a.book.sheet.chosen = false
+            return true
+        }
+    }
+    if command != "" && !(place is .Terminal && a.kept_by_terminal(command, mods)) && a.command(command) { return true }
+    match place {
+        .Query => a.query_key(key, mods)
+        .Path => a.path_key(key, mods)
+        .Link => a.link_key(key, mods)
+        .Name => a.name_key(key, mods)
+        .Search => a.search_key(key, mods)
+        .Answer => a.answer_key(key, mods)
+        .Message => a.message_key(key, mods)
+        .Terminal => a.shell_key(key, mods)
+        .Find => a.find_key(key, mods)
+        .Seek => a.seek_key(key, mods)
+        .Nothing => a.page is .Usage && a.usage_key(key, mods)
+    }
+}
+
+/// Whether the program in a terminal gets these keys, and not the window: control and a letter are the
+/// program's, but for a few that lead out. With shift or alt too they are the window's.
+fn App.kept_by_terminal(a: App, command: str, mods: ui.Mods) -> bool {
+    if disk.os() == .Mac || mods.shift || mods.opt { return false }
+    !(command == "terminal" || command == "larger" || command == "smaller" || command == "size")
+}
+
+fn App.command(mut a: App, name: str) -> bool {
+    let over = a.client.picker.on || a.client.browser.on || a.client.connect.on
+    if over && !(name == "palette" || name == "larger" || name == "smaller" || name == "size" || name == "quit") { return false }
+    // On a page, only what leads to it or away from it works, and nothing in the thread under it.
+    let apart = name is "palette" | "settings" | "usage" | "new" | "larger" | "smaller" | "size" | "quit"
+    if a.page != .Thread && !apart { return true }
+    match name {
+        "palette" => a.open_palette()
+        "side" => a.run(.Side, "", 0)
+        "details" => a.run(.Details, "", 0)
+        "panel" => a.run(.Panel, "", 0)
+        "widen" => if a.panel { a.run(.Widen, "", 0) }
+        "terminal" => a.run(.Drawer, "", 0)
+        "new" => a.run(.New, "", 0)
+        "changes" => a.run(.Changes, "", 0)
+        "usage" => a.run(.Usage, "", 0)
+        "settings" => a.run(.Settings, "", 0)
+        "editor" => a.run(.Editor, "", 0)
+        "model" => a.run(.Model, "", 0)
+        "options" => a.run(.Options, "", 0)
+        "mode" => a.run(.Mode, "", 0)
+        "settle" => if a.client.thread != "" { a.client.toggle_settled(a.client.thread.clone()) }
+        "pin" => if a.client.thread != "" { a.client.toggle_pinned(a.client.thread.clone()) }
+        "queued" => a.client.pick_queued()
+        "seek" => a.open_seek()
+        "search" => {
+            a.prefs.side = true
+            a.place = .Search
+            a.search.select_all()
+        }
+        "larger" => a.zoom("in")
+        "smaller" => a.zoom("out")
+        "size" => a.zoom("")
+        "quit" => a.quit()
+        _ => return false
+    }
+    true
+}
+
+/// Gives the key to a field, and does what comes of it. False where the key says nothing to it.
+fn App.edit(mut a: App, place: Place, key: ui.KeyIn, mods: ui.Mods) -> bool needs { rule.Meter } {
+    let now = a.now
+    let did = match place {
+        .Search => a.search.key(key, mods, now)
+        .Query => a.query.key(key, mods, now)
+        .Path => a.path.key(key, mods, now)
+        .Link => a.link.key(key, mods, now)
+        .Name => a.name.key(key, mods, now)
+        .Answer => a.answer.key(key, mods, now)
+        .Find => a.find.key(key, mods, now)
+        .Seek => a.sought.key(key, mods, now)
+        _ => a.message.key(key, mods, now)
+    }
+    match move did {
+        .Nothing => false
+        .Moved => {
+            if place is .Message { a.client.close_completions() }
+            true
+        }
+        .Changed => {
+            if place is .Message { a.unhold() }
+            a.typed(place)
+            true
+        }
+        .Copied { text, cut } => {
+            a.out.push(.Copy(text))
+            if cut {
+                if place is .Message { a.unhold() }
+                a.typed(place)
+            }
+            true
+        }
+        .Paste => {
+            a.out.push(.Paste)
+            true
+        }
+    }
+}
+
+/// Takes letters.
+pub fn App.text(mut a: App, text: str) -> bool {
+    a.tip.open = false
+    if a.menu.on { return true }
+    let place = a.typing()
+    let now = a.now
+    match place {
+        .Nothing => {
+            if a.page != .Usage { return false }
+            a.usage_letter(text)
+        }
+        .Terminal => a.type_shell(keys.Key { name: .Char, text: text.clone() })
+        .Search => a.search.write(text, now)
+        .Query => a.query.write(text, now)
+        .Path => a.path.write(text, now)
+        .Link => a.link.write(text, now)
+        .Name => a.name.write(text, now)
+        .Answer => a.answer.write(text, now)
+        .Find => a.find.write(text, now)
+        .Seek => a.sought.write(text, now)
+        .Message => a.message.write(text, now)
+    }
+    if place is .Message { a.unhold() }
+    a.typed(place)
+    a.heed()
+    a.settle_ready()
+    a.redraw()
+    true
+}
+
+/// What an input method is putting together, or "" when it is done.
+pub fn App.compose(mut a: App, text: str) {
+    match a.typing() {
+        .Search => a.search.composing = text.clone()
+        .Query => a.query.composing = text.clone()
+        .Path => a.path.composing = text.clone()
+        .Link => a.link.composing = text.clone()
+        .Name => a.name.composing = text.clone()
+        .Answer => a.answer.composing = text.clone()
+        .Find => a.find.composing = text.clone()
+        .Seek => a.sought.composing = text.clone()
+        .Message => a.message.composing = text.clone()
+        _ => {}
+    }
+    a.redraw()
+}
+
+/// Whether files can be what was copied when this text comes of it: the system gives their paths then, and a
+/// Mac their names.
+priv fn may_be_files(text: str) -> bool { if disk.os() == .Mac { text.len() <= 4096 } else { clip.may_be_dropped(text) } }
+
+/// Takes the text that was on the clipboard, which is "" where there was none.
+pub fn App.pasted(mut a: App, text: str) {
+    let place = a.typing()
+    // Some programs on Linux hand out a copied picture's own bytes when they are asked for text.
+    if text == "" || text.contains("\0") {
+        // The message takes pictures and files too, which only a task can read.
+        if place is .Message { a.read_pasted("clipboard", "", 0) }
+        return
+    }
+    let at = a.message.from()
+    if place is .Path {
+        a.path.write(browse.pasted_path(text), a.now)
+        a.typed(.Path)
+        a.heed()
+    } else if place is .Terminal {
+        a.type_shell(keys.Key { name: .Paste, text: text.clone() })
+        a.redraw()
+    } else {
+        let _ = a.text(text)
+        if place is .Message && may_be_files(text) { a.read_pasted("copied", text, at) }
+    }
+}
+
+// What each place does with the keys that are not for its text.
+
+fn App.menu_key(mut a: App, key: ui.KeyIn) -> bool {
+    match key {
+        .Up => a.menu_step(-1)
+        .Down | .Tab => a.menu_step(1)
+        .Enter | .Space => a.pick(a.menu.at)
+        .Escape | .Left => a.menu = Menu {}
+        _ => {}
+    }
+    true
+}
+
+/// How far a key moves in a list, or 0.
+priv fn step_of(key: ui.KeyIn) -> i64 {
+    match key {
+        .Up => -1
+        .Down => 1
+        .PageUp => -8
+        .PageDown => 8
+        _ => 0
+    }
+}
+
+/// Where a key leads in a list of so many: one step goes around, and a page stops at the end.
+fn stepped(at: i64, by: i64, count: i64) -> i64 {
+    let to = at + by
+    if by == 1 || by == -1 { (to + count) % count } else { std.num.max(0, std.num.min(count - 1, to)) }
+}
+
+fn App.query_key(mut a: App, key: ui.KeyIn, mods: ui.Mods) -> bool needs { rule.Meter } {
+    let by = step_of(key)
+    let count = a.choices.len().to_i64()
+    if by != 0 && count > 0 {
+        a.client.picker.at = stepped(a.client.picker.at, by, count)
+        return true
+    }
+    match key {
+        .Enter => a.choose(a.client.picker.at)
+        .Escape => a.close_over()
+        .Tab => {}
+        _ => return a.edit(.Query, key, mods)
+    }
+    true
+}
+
+fn App.path_key(mut a: App, key: ui.KeyIn, mods: ui.Mods) -> bool needs { rule.Meter } {
+    if key is .Escape {
+        if a.client.browser.busy || !browse.unname(mut a.client) { a.client.browser.on = false }
+        return true
+    }
+    if a.client.browser.busy { return true }
+    let by = step_of(key)
+    if by != 0 {
+        a.client.browser.move_by(by, by == 1 || by == -1)
+        return true
+    }
+    let typed = browse.parts(a.path.text)
+    let at_end = a.path.caret == a.path.text.len() && a.path.anchor == a.path.caret
+    let into = a.client.browser.is_at(a.client.browser.at, "folder")
+    match key {
+        .Enter => browse.choose(mut a.client, a.client.browser.at)
+        .Tab => {
+            if mods.shift { browse.rise(mut a.client) } else if into { browse.choose(mut a.client, a.client.browser.at) }
+        }
+        .Right => {
+            if at_end && into { browse.choose(mut a.client, a.client.browser.at) } else { return a.edit(.Path, key, mods) }
+        }
+        .Left => {
+            if at_end && a.client.browser.can_rise() { browse.rise(mut a.client) } else { return a.edit(.Path, key, mods) }
+        }
+        .Backspace => {
+            if at_end && typed.leaf == "" && a.client.browser.naming {
+                let _ = browse.unname(mut a.client)
+            } else if at_end && a.path.text != "" && typed.leaf == "" && !(a.client.browser.state() is .Missing) {
+                // From the top or the home folder, on to the list of places.
+                if browse.above(typed.folder) == "" { browse.go(mut a.client, "", .None) } else { browse.rise(mut a.client) }
+            } else {
+                return a.edit(.Path, key, mods)
+            }
+        }
+        _ => return a.edit(.Path, key, mods)
+    }
+    true
+}
+
+fn App.link_key(mut a: App, key: ui.KeyIn, mods: ui.Mods) -> bool needs { rule.Meter } {
+    match key {
+        .Enter => a.client.submit_connect()
+        .Escape => a.close_over()
+        _ => return a.edit(.Link, key, mods)
+    }
+    true
+}
+
+fn App.name_key(mut a: App, key: ui.KeyIn, mods: ui.Mods) -> bool needs { rule.Meter } {
+    match key {
+        .Enter | .Tab => a.save_name()
+        .Escape => a.renaming = ""
+        _ => return a.edit(.Name, key, mods)
+    }
+    true
+}
+
+fn App.search_key(mut a: App, key: ui.KeyIn, mods: ui.Mods) -> bool needs { rule.Meter } {
+    let by = step_of(key)
+    if by != 0 && a.search.text != "" && a.side.threads > 0 {
+        a.side.at = stepped(a.side.at, by, a.side.threads)
+        let line: view Line = a.side.lines[a.side.at.to_u64()]
+        let (y, tall): (f32, f32) = (line.y, line.tall)
+        a.side.roll.reveal(y, y + tall, 8.0)
+        return true
+    }
+    match key {
+        .Enter => {
+            if a.search.text != "" && a.side.threads > 0 {
+                let id = a.side.lines[a.side.at.to_u64()].id.clone()
+                a.search.set("")
+                a.place = .Message
+                a.client.open_thread(id)
+            }
+        }
+        .Escape => {
+            a.search.set("")
+            a.place = .Message
+        }
+        .Tab => a.place = .Message
+        _ => return a.edit(.Search, key, mods)
+    }
+    true
+}
+
+fn App.answer_key(mut a: App, key: ui.KeyIn, mods: ui.Mods) -> bool needs { rule.Meter } {
+    match key {
+        .Enter => {
+            if mods.shift { return a.edit(.Answer, key, mods) }
+            // The enter that ended what was typed before the question came is no answer.
+            if a.client.now >= a.client.panel.armed_at { a.client.answer_current() }
+        }
+        .Up | .Down => {
+            let count = a.client.asked_options()
+            if a.answer.text != "" || count == 0 { return a.edit(.Answer, key, mods) }
+            a.client.panel.at = (a.client.panel.at + (if key is .Up { count - 1 } else { 1 })) % count
+            a.reveal_answer()
+        }
+        .Space => {
+            if a.answer.text != "" || !a.asked.multi { return a.edit(.Answer, key, mods) }
+            a.client.pick_option(a.client.panel.at)
+        }
+        .Char { ch } => {
+            if ch >= '1' && ch <= '9' && (mods.opt || (a.digits_pick() && !mods.cmd && a.client.now >= a.client.panel.armed_at)) {
+                a.client.pick_option(ch.to_i64() - 49)
+                return true
+            }
+            return a.edit(.Answer, key, mods)
+        }
+        .Escape => {}
+        _ => return a.edit(.Answer, key, mods)
+    }
+    true
+}
+
+fn App.message_key(mut a: App, key: ui.KeyIn, mods: ui.Mods) -> bool needs { rule.Meter } {
+    let offered = a.client.completions.len().to_i64()
+    let plain = !mods.cmd && !mods.ctrl && !mods.opt && !mods.shift
+    if offered > 0 && plain {
+        match key {
+            .Up => {
+                a.client.completion_at = (a.client.completion_at + offered - 1) % offered
+                return true
+            }
+            .Down => {
+                a.client.completion_at = (a.client.completion_at + 1) % offered
+                return true
+            }
+            .Tab | .Enter => {
+                a.unhold()
+                a.client.accept_completion(a.client.completion_at)
+                return true
+            }
+            .Escape => {
+                a.client.close_completions()
+                return true
+            }
+            _ => {}
+        }
+    }
+    match key {
+        .Enter => {
+            if mods.shift || mods.opt || (!a.prefs.enter_sends && !mods.cmd) {
+                a.message.write("\n", a.now)
+                a.unhold()
+                a.typed(.Message)
+            } else {
+                a.send(mods.cmd && a.prefs.enter_sends)
+            }
+            true
+        }
+        .Escape => {
+            if a.popped { a.popped = false } else if a.client.busy() && a.message.text == "" { a.client.stop() } else if a.panel && a.widened { a.widened = false }
+            true
+        }
+        .Tab => {
+            if mods.shift {
+                a.client.set_planning(!a.client.planning())
+                return true
+            }
+            false
+        }
+        .Up | .Down => {
+            let down = key is .Down
+            if mods.cmd || mods.ctrl { return a.edit(.Message, key, mods) }
+            let now = a.now
+            let size = TEXT
+            if a.message.climb(down, mods.shift, mut a.ruler, size, faces.TEXT, now) { return true }
+            // Past the first and the last line are the messages that were sent before.
+            if plain && a.client.browse_history(if down { 1 } else { -1 }) { return true }
+            a.edit(.Message, key, mods)
+        }
+        _ => {
+            if a.key_feed(key, mods) { return true }
+            a.edit(.Message, key, mods)
+        }
+    }
+}
+
+// The pointer.
+
+/// The size of the text of a thread and of the message, and how high its lines are.
+pub const TEXT: f32 = 14.0
+pub const HIGH: f32 = 22.75
+/// How near the pointer has to be to an edge to take it.
+const EDGE: f32 = 4.0
+/// How near in time and place two presses are one double press.
+const AGAIN: u64 = 400_000_000
+const NEAR: f32 = 4.0
+/// How wide the part of a bar is that can be taken.
+const BAR: f32 = sheet.BAR
+
+priv fn off(a: f32, b: f32) -> f32 { std.f32.abs(a - b) }
+
+/// Takes a press of the button. False where it is for a control of the window, which `ui` knows.
+pub fn App.down(mut a: App, x: f32, y: f32, shift: bool) -> bool needs { rule.Meter } {
+    a.x = x
+    a.y = y
+    a.tip.open = false
+    let again = a.now < a.pressed.at + AGAIN && off(x, a.pressed.x) < NEAR && off(y, a.pressed.y) < NEAR
+    a.pressed = Pressed { x, y, at: a.now, clicks: if again { a.pressed.clicks + 1 } else { 1 } }
+    let taken = a.press_at(x, y, shift)
+    a.heed()
+    a.settle_ready()
+    if taken { a.redraw() }
+    taken
+}
+
+fn App.press_at(mut a: App, x: f32, y: f32, shift: bool) -> bool needs { rule.Meter } {
+    if a.menu.on {
+        if within(a.plan.menu, x, y) { return false }
+        // A press beside a menu only closes it, but what opened it is told so that it stays closed.
+        a.menu = Menu {}
+        a.redraw()
+        return true
+    }
+    if a.covered() {
+        if !within(a.plan.over, x, y) {
+            a.close_over()
+            return true
+        }
+        if a.press_bar(x, y) || a.press_field(x, y, shift) { return true }
+        return false
+    }
+    if a.page != .Thread { return a.press_paper(x, y, shift) }
+    let edge = a.edge_at(x, y)
+    if !(edge is .Nothing) {
+        a.grab = edge
+        return true
+    }
+    if a.press_bar(x, y) { return true }
+    if a.press_shell(x, y) {
+        a.feed.sheet.chosen = false
+        a.book.sheet.chosen = false
+        return true
+    }
+    if a.renaming != "" && !(a.over_field(x, y) is .Name) { a.save_name() }
+    if a.press_field(x, y, shift) {
+        // There is one selection at a time, as in a page.
+        a.feed.sheet.chosen = false
+        a.book.sheet.chosen = false
+        a.redraw()
+        return true
+    }
+    if a.press_book(x, y, shift) {
+        a.feed.sheet.chosen = false
+        return true
+    }
+    if a.press_feed(x, y, shift) {
+        a.book.sheet.chosen = false
+        return true
+    }
+    false
+}
+
+/// The edge between two parts that is at a place.
+fn App.edge_at(a: App, x: f32, y: f32) -> Grab {
+    let p = a.plan
+    if p.side.w > 0.0 && off(x, p.side.w) <= EDGE { return .SideEdge }
+    if p.panel.w > 0.0 && !a.widened && off(x, p.panel.x) <= EDGE { return .PanelEdge }
+    if p.drawer.h > 0.0 && x >= p.drawer.x && x < p.drawer.x + p.drawer.w && off(y, p.drawer.y) <= EDGE { return .DrawerEdge }
+    .Nothing
+}
+
+/// Takes the thumb of a bar, or the bar beside it.
+fn App.press_bar(mut a: App, x: f32, y: f32) -> bool {
+    let rows = a.plan.rows
+    if within(rows, x, y) && x >= rows.x + rows.w - BAR && a.list.most() > 0.0 {
+        a.list.take(y - rows.y)
+        a.grab = .ListBar
+        return true
+    }
+    if a.covered() { return false }
+    let card = a.plan.over_card
+    if within(card, x, y) && x >= card.x + card.w - BAR && a.card.most() > 0.0 {
+        a.card.take(y - card.y)
+        a.grab = .CardBar
+        return true
+    }
+    let offers = a.composer.offers_at
+    if within(offers, x, y) && x >= offers.x + offers.w - BAR && a.offers.most() > 0.0 {
+        a.offers.take(y - offers.y)
+        a.grab = .OfferBar
+        return true
+    }
+    let asked = a.asked.r
+    if a.asked.on && within(asked, x, y) && y > asked.y + ASK_HEAD && x >= asked.x + asked.w - BAR && a.asking.most() > 0.0 {
+        a.asking.take(y - asked.y - ASK_HEAD)
+        a.grab = .AskBar
+        return true
+    }
+    let feed = a.feed.sheet.at
+    if within(feed, x, y) && x >= feed.x + feed.w - BAR && a.feed.sheet.roll.most() > 0.0 {
+        a.feed.sheet.roll.take(y - feed.y)
+        a.scrolled()
+        a.grab = .FeedBar
+        return true
+    }
+    let book = a.book.sheet.at
+    if within(book, x, y) && x >= book.x + book.w - BAR && a.book.sheet.roll.most() > 0.0 {
+        a.book.sheet.roll.take(y - book.y)
+        a.grab = .PanelBar
+        return true
+    }
+    let list = a.plan.list
+    if within(ui.Rect.new(list.x, list.y, list.w + 8.0, list.h), x, y) && x >= a.plan.side.w - BAR && a.side.roll.most() > 0.0 {
+        a.side.roll.take(y - list.y)
+        a.grab = .SideBar
+        return true
+    }
+    false
+}
+
+/// Whether the pointer can get to a field: nothing is over it.
+fn App.reaches(a: App, place: Place) -> bool {
+    if a.menu.on { return false }
+    if a.covered() { return place is .Query | .Path | .Link }
+    (place is .Find) == (a.page is .Settings) && a.page != .Usage
+}
+
+/// The field at a place.
+fn App.over_field(a: App, x: f32, y: f32) -> Place {
+    for each in a.fields {
+        if within(each.at, x, y) && a.reaches(each.place) { return each.place }
+    }
+    .Nothing
+}
+
+fn App.press_field(mut a: App, x: f32, y: f32, shift: bool) -> bool needs { rule.Meter } {
+    let place = a.over_field(x, y)
+    if place is .Nothing { return false }
+    let .Some(f) = a.field_at(place) else { return false }
+    if place is .Message | .Search | .Answer | .Seek { a.place = place }
+    a.in_field(f, x, y, true, shift)
+    a.grab = .Field(place)
+    true
+}
+
+/// Puts the cursor of a field where the pointer is, or the end of its selection.
+fn App.in_field(mut a: App, f: Field, x: f32, y: f32, press: bool, shift: bool) needs { rule.Meter } {
+    // What is seen of a longer text begins further on in it.
+    let moved = a.pen(f.place).scroll
+    let long = a.pen(f.place).lines
+    let (at_x, at_y): (f32, f32) = (x - f.x + (if long { 0.0 } else { moved }), y - f.y + (if long { moved } else { 0.0 }))
+    let clicks = a.pressed.clicks
+    let now = a.now
+    match f.place {
+        .Search => if press { a.search.press(at_x, at_y, clicks, shift, mut a.ruler, f.size, f.face, f.high, now) } else { a.search.drag(at_x, at_y, mut a.ruler, f.size, f.face, f.high, now) }
+        .Query => if press { a.query.press(at_x, at_y, clicks, shift, mut a.ruler, f.size, f.face, f.high, now) } else { a.query.drag(at_x, at_y, mut a.ruler, f.size, f.face, f.high, now) }
+        .Path => if press { a.path.press(at_x, at_y, clicks, shift, mut a.ruler, f.size, f.face, f.high, now) } else { a.path.drag(at_x, at_y, mut a.ruler, f.size, f.face, f.high, now) }
+        .Link => if press { a.link.press(at_x, at_y, clicks, shift, mut a.ruler, f.size, f.face, f.high, now) } else { a.link.drag(at_x, at_y, mut a.ruler, f.size, f.face, f.high, now) }
+        .Name => if press { a.name.press(at_x, at_y, clicks, shift, mut a.ruler, f.size, f.face, f.high, now) } else { a.name.drag(at_x, at_y, mut a.ruler, f.size, f.face, f.high, now) }
+        .Seek => if press { a.sought.press(at_x, at_y, clicks, shift, mut a.ruler, f.size, f.face, f.high, now) } else { a.sought.drag(at_x, at_y, mut a.ruler, f.size, f.face, f.high, now) }
+        .Find => if press { a.find.press(at_x, at_y, clicks, shift, mut a.ruler, f.size, f.face, f.high, now) } else { a.find.drag(at_x, at_y, mut a.ruler, f.size, f.face, f.high, now) }
+        .Answer => if press { a.answer.press(at_x, at_y, clicks, shift, mut a.ruler, f.size, f.face, f.high, now) } else { a.answer.drag(at_x, at_y, mut a.ruler, f.size, f.face, f.high, now) }
+        _ => if press { a.message.press(at_x, at_y, clicks, shift, mut a.ruler, f.size, f.face, f.high, now) } else { a.message.drag(at_x, at_y, mut a.ruler, f.size, f.face, f.high, now) }
+    }
+}
+
+/// The pointer moved. True while it drags something, which is nobody else's then.
+pub fn App.moved(mut a: App, x: f32, y: f32) -> bool needs { rule.Meter } {
+    a.x = x
+    a.y = y
+    match a.grab {
+        .Nothing => {
+            a.point_at()
+            return false
+        }
+        .SideEdge => a.prefs.side_wide = std.num.max(prefs.LEAST_SIDE, std.num.min(prefs.MOST_SIDE, x.to_i64()))
+        .PanelEdge => a.prefs.panel_wide = std.num.max(prefs.LEAST_PANEL, (a.wide - x).to_i64())
+        .DrawerEdge => a.prefs.drawer_tall = std.num.max(120, (a.tall - y).to_i64())
+        .SideBar => a.side.roll.pull(y - a.plan.list.y)
+        .ListBar => a.list.pull(y - a.plan.rows.y)
+        .CardBar => a.card.pull(y - a.plan.over_card.y)
+        .OfferBar => a.offers.pull(y - a.composer.offers_at.y)
+        .AskBar => a.asking.pull(y - a.asked.r.y - ASK_HEAD)
+        .FeedBar => {
+            a.feed.sheet.roll.pull(y - a.feed.sheet.at.y)
+            a.scrolled()
+        }
+        .Feed => a.feed.sheet.drag(mut a.ruler, x, y)
+        .Diff => a.book.sheet.drag(mut a.ruler, x, y)
+        .PanelBar => a.book.sheet.roll.pull(y - a.book.sheet.at.y)
+        .PaperBar => a.paper.roll.pull(y - a.paper.body.y)
+        .Terminal => a.drag_shell(x, y)
+        .ShellBar => a.pull_shell(y)
+        .Field(place) => if a.field_at(place) is .Some(f) { a.in_field(f, x, y, false, false) }
+        _ => {}
+    }
+    a.redraw()
+    true
+}
+
+/// The button came up.
+pub fn App.up(mut a: App) -> bool {
+    a.pressed.gone = a.now
+    let had = a.grab
+    a.grab = .Nothing
+    match had {
+        .Nothing => return false
+        .SideEdge | .PanelEdge | .DrawerEdge => a.keep()
+        .SideBar => a.side.roll.let_go(a.now)
+        .ListBar => a.list.let_go(a.now)
+        .CardBar => a.card.let_go(a.now)
+        .OfferBar => a.offers.let_go(a.now)
+        .AskBar => a.asking.let_go(a.now)
+        .FeedBar => a.feed.sheet.roll.let_go(a.now)
+        .PanelBar => a.book.sheet.roll.let_go(a.now)
+        .PaperBar => a.paper.roll.let_go(a.now)
+        .Terminal => {
+            let (x, y): (f32, f32) = (a.x, a.y)
+            a.point_terminal(.Release, x, y)
+        }
+        .Field(place) => match place {
+            .Search => a.search.let_go()
+            .Query => a.query.let_go()
+            .Path => a.path.let_go()
+            .Link => a.link.let_go()
+            .Name => a.name.let_go()
+            .Answer => a.answer.let_go()
+            .Find => a.find.let_go()
+            .Seek => a.sought.let_go()
+            _ => a.message.let_go()
+        }
+        _ => {}
+    }
+    a.redraw()
+    true
+}
+
+/// The wheel turned, or two fingers moved: `by` is in points where it is `precise`, and in notches else.
+pub fn App.wheel(mut a: App, by: f32, precise: bool) {
+    let now = a.now
+    let (x, y): (f32, f32) = (a.x, a.y)
+    a.tip.open = false
+    if a.menu.on { return }
+    let rolled = if a.covered() {
+        within(a.plan.over, x, y) && a.list.wheel(by, precise, now)
+    } else if a.page != .Thread {
+        within(a.paper.at, x, y) && a.paper.roll.wheel(by, precise, now)
+    } else if within(a.plan.side, x, y) {
+        a.side.roll.wheel(by, precise, now)
+    } else if within(a.plan.over_card, x, y) {
+        a.card.wheel(by, precise, now)
+    } else if within(a.composer.offers_at, x, y) {
+        a.offers.wheel(by, precise, now)
+    } else if a.asked.on && within(a.asked.r, x, y) {
+        a.asking.wheel(by, precise, now)
+    } else if within(a.plan.drawer, x, y) {
+        a.wheel_shell(by, precise)
+    } else if within(a.plan.panel, x, y) {
+        a.book.sheet.roll.wheel(by, precise, now)
+    } else if within(a.plan.composer, x, y) && a.wheel_message(by, precise) {
+        true
+    } else if within(a.feed.sheet.at, x, y) && a.feed.sheet.roll.wheel(by, precise, now) {
+        a.scrolled()
+        true
+    } else {
+        false
+    }
+    if rolled { a.redraw() }
+}
+
+/// Scrolls what is written, where that is longer than its room.
+fn App.wheel_message(mut a: App, by: f32, precise: bool) -> bool {
+    let place: Place = if a.asked_here() { .Answer } else { .Message }
+    let .Some(f) = a.field_at(place) else { return false }
+    let most = a.pen(place).rows.len().to_f32() * f.high - (f.at.y + f.at.h - f.y - 4.0)
+    if most <= 1.0 { return false }
+    let to = lay.within(a.pen(place).scroll + by * (if precise { 1.0 } else { f.high * 2.0 }), 0.0, most)
+    if place is .Answer { a.answer.scroll = to } else { a.message.scroll = to }
+    true
+}
+
+/// Brings the answer that the keys are on into view.
+fn App.reveal_answer(mut a: App) {
+    let at = a.client.panel.at.to_u64()
+    if at >= a.asked.offers.len() { return }
+    let (y, tall): (f32, f32) = (a.asked.offers[at].y, a.asked.offers[at].tall)
+    a.asking.reveal(y, y + tall, 6.0)
+}
+
+/// Whether the pointer is on text that can be selected, or selects some.
+fn App.on_words(a: App) -> bool { (a.grab is .Feed | .Diff) || a.feed.sheet.has_words(a.x, a.y) || a.book.sheet.has_words(a.x, a.y) }
+
+/// Looks what the pointer is on, for its shape.
+fn App.point_at(mut a: App) {
+    let (x, y): (f32, f32) = (a.x, a.y)
+    let over = if a.under() || !(a.grab is .Nothing) { a.side.over } else { a.line_at(x, y) }
+    if over != a.side.over {
+        a.side.over = over
+        a.redraw()
+    }
+    a.point_feed()
+    a.point_book()
+    a.point_shell()
+    a.point_paper()
+    let edge = if a.menu.on || a.under() { a.grab } else if a.grab is .Nothing { a.edge_at(x, y) } else { a.grab }
+    a.shape = match edge {
+        .SideEdge | .PanelEdge => .ResizeEW
+        .DrawerEdge => .ResizeNS
+        _ => {
+            let place = a.over_field(x, y)
+            if a.shell.link != "" { .Pointer } else if !(place is .Nothing) || a.on_words() || a.on_cells() { .Text } else { .Default }
+        }
+    }
+}

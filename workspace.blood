@@ -1,6 +1,7 @@
-/// `core` is the T3 Code client without a screen, and `tui` the app in the terminal that shows it.
+/// `core` is the T3 Code client without a screen. `tui` is the app in the terminal that shows it, and
+/// `desktop` the one in a window.
 Workspace {
-    members: ["core", "tui"]
+    members: ["core", "tui", "desktop"]
     grants: [
         Grant { via: ["http", "schedule"], caps: [.Clock] }
     ]

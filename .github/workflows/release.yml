@@ -39,6 +39,7 @@ jobs:
         if: github.ref_type == 'tag'
         run: |
           grep -q "version: \"${GITHUB_REF_NAME#v}\"" tui/package.blood
+          grep -q "version: \"${GITHUB_REF_NAME#v}\"" desktop/package.blood
           grep -q "\"${GITHUB_REF_NAME#v}\"" core/version.blood
       - name: Install Blood
         run: |
@@ -106,24 +107,28 @@ jobs:
           path: t3tui-${{ matrix.name }}.*
           if-no-files-found: error
 
+  # The app in a window: its packages, each opened on its own system.
+  desktop:
+    uses: ./.github/workflows/desktop.yml
+
   package:
-    needs: build
+    needs: [build, desktop]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
           path: release
-          pattern: t3tui-*
+          pattern: t3*-*
           merge-multiple: true
       - run: |
-          cp install.sh install.ps1 release/
+          cp install.sh install.ps1 install-desk.sh install-desk.ps1 release/
           cd release
           # Nothing that the compiler left beside the program.
-          for file in *.tar.gz; do tar -tzf "$file"; done | sort -u | tee /tmp/files
+          for file in t3tui-*.tar.gz; do tar -tzf "$file"; done | sort -u | tee /tmp/files
           test "$(grep -vxE 't3tui|window/(alacritty|LICENSES.txt)?' /tmp/files | wc -l)" = 0
           unzip -l t3tui-windows-x64.zip
-          sha256sum t3tui-* > SHA256SUMS
+          sha256sum t3tui-* t3desk-* > SHA256SUMS
           cat SHA256SUMS
       - uses: actions/upload-artifact@v7
         with:

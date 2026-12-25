@@ -118,7 +118,7 @@ pub fn App.snooze_at(mut a: App, id: str, x: i64, y: i64) {
 
 /// Opens t3tui in a window that has the mouse, on a computer where the terminal does not give it.
 pub fn App.open_window(mut a: App) {
-    if a.has_window { a.client.work(.Own("window"), act.back("window")) } else { a.window_opened(act.Args {}) }
+    if a.has_window { a.client.work(.Own { name: "window" }, act.back("window", "")) } else { a.window_opened(act.Args {}) }
 }
 
 pub fn App.window_opened(mut a: App, move with: act.Args) {

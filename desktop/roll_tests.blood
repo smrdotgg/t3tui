@@ -1,0 +1,51 @@
+namespace roll
+
+test "stays in what there is" {
+    let r = Roll {}
+    r.fit(100.0, 80.0)
+    assert !r.wheel(1.0, false, 5)
+    r.fit(100.0, 300.0)
+    assert r.wheel(-1.0, false, 5)
+    assert r.to == 0.0
+    r.glide(900.0)
+    assert r.to == 200.0
+    r.fit(100.0, 150.0)
+    assert r.to == 50.0 && r.at <= 50.0
+}
+
+test "gets to where it goes" {
+    let r = Roll {}
+    r.fit(100.0, 1000.0)
+    assert r.wheel(2.0, false, 1)
+    let now: u64 = 1_000
+    let steps: i64 = 0
+    while r.step(now) {
+        now += 16_000_000
+        steps += 1
+        assert steps < 60
+    }
+    assert r.at == r.to && r.at > 100.0
+}
+
+test "brings a place into view" {
+    let r = Roll {}
+    r.fit(100.0, 1000.0)
+    r.reveal(300.0, 340.0, 10.0)
+    assert r.to == 250.0
+    r.reveal(200.0, 220.0, 10.0)
+    assert r.to == 190.0
+    r.reveal(195.0, 205.0, 0.0)
+    assert r.to == 190.0
+}
+
+test "the thumb follows the pointer" {
+    let r = Roll {}
+    r.fit(108.0, 1080.0)
+    let (top, high): (f32, f32) = r.thumb()
+    assert top == 4.0 && high == 28.0
+    r.take(10.0)
+    r.pull(46.0)
+    assert r.at > 480.0 && r.at < 490.0
+    r.let_go(7)
+    assert r.held < 0.0
+}

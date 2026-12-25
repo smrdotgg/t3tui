@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=T3 Desk
+GenericName=Coding Agents
+Comment=Work with your T3 Code server
+Exec=t3desk
+Icon=t3-desk
+Terminal=false
+StartupNotify=false
+StartupWMClass=t3desk
+Categories=Development;
+Keywords=t3;code;agent;claude;codex;

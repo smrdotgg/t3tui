@@ -1,0 +1,699 @@
+/// The whole app without its window: what the keys and the pointer do to it, and where all goes.
+namespace gui
+
+const TEST_NOW: i64 = 1_798_000_000_000
+
+/// Reads JSON that is written with `'` for `"`.
+priv fn test_json(text: str) -> std.json.Value { js.parse(text.replace("'", "\"")) }
+
+/// An app of 1240 by 820 points that is connected, with three threads.
+priv fn test_app() -> App needs { rule.Meter } {
+    let settings = config.read("{'last':'s','usage':'cost:7:model','servers':[{'id':'s','name':'devbox','base':'https://x.test','token':'t'},{'id':'t','name':'other','base':'https://y.test','token':'u'}]}".replace("'", "\""))
+    let a = App.new(settings, prefs.Prefs {}, TEST_NOW, 7)
+    a.client.session.on = true
+    a.client.session.phase = .Online
+    a.client.session.server = a.client.config.servers[0].clone()
+    a.client.session.settings = test_json("{'providerInstances':{}}")
+    a.client.session.providers = store.read_providers(js.list(test_json("{'all':[{'instanceId':'claude','displayName':'Claude','driver':'claudeAgent','enabled':true,'installed':true,'version':'2.4.1','status':'ready','models':[{'slug':'opus','name':'Opus','isDefault':true}],'auth':{'status':'authenticated','label':'Max'}},{'instanceId':'grok','displayName':'Grok','driver':'grok','enabled':false,'installed':false,'models':[]}]}"), "all"))
+    session.heard(mut a.client, test_json("{'kind':'snapshot','snapshot':{'projects':[{'id':'p','title':'shop','workspaceRoot':'/srv/shop'}],'threads':[{'id':'t1','projectId':'p','title':'One','status':'completed','createdAt':'2026-12-01T07:00:00.000Z','updatedAt':'2026-12-01T07:00:00.000Z'},{'id':'t2','projectId':'p','title':'Two','status':'completed','createdAt':'2026-12-02T07:00:00.000Z','updatedAt':'2026-12-02T07:00:00.000Z'},{'id':'t3','projectId':'p','title':'Three','status':'completed','createdAt':'2026-12-03T07:00:00.000Z','updatedAt':'2026-12-03T07:00:00.000Z'}]}}"))
+    a.resized(1240.0, 820.0)
+    a.paint()
+    a.heed()
+    a.settle_ready()
+    a.prepare()
+    a
+}
+
+priv fn test_key(mut a: App, key: ui.KeyIn) -> bool needs { rule.Meter } {
+    let taken = a.key(key, ui.Mods {})
+    a.prepare()
+    taken
+}
+
+/// A letter with the key that shortcuts go with.
+priv fn test_cmd(mut a: App, ch: u32) needs { rule.Meter } {
+    let _ = a.key(.Char { ch }, ui.Mods { cmd: true })
+    a.prepare()
+}
+
+priv fn test_type(mut a: App, text: str) needs { rule.Meter } {
+    let _ = a.text(text)
+    a.prepare()
+}
+
+priv fn test_titles(a: App) -> str {
+    let out: Vec<str> = []
+    for each in a.options.hits { out.push(each.title.clone()) }
+    std.text.join(out, ", ")
+}
+
+/// Answers the call `tag` that was asked last.
+priv fn test_reply(mut a: App, tag: str, move with: act.Reply) {
+    let found: i64 = -1
+    for each in a.client.out {
+        if each is .Call { id, tag: own, .. } {
+            if own == tag { found = id }
+        }
+    }
+    assert found >= 0
+    a.replied(found, with)
+}
+
+/// A summary of the usage: each day what Claude and what Codex cost, and a thousandth of it in tokens.
+priv fn test_usage(days: Vec<(str, f64, f64)>) -> std.json.Value {
+    let buckets: Vec<str> = []
+    for (day, claude, codex) in days {
+        for (name, cost) in [("claude", claude), ("codex", codex)] {
+            if cost > 0.0 { buckets.push("{'day':'$day','provider':'$name','model':'$name-1','totals':{'uncachedInputTokens':${(cost * 1000.0).to_i64()},'cachedInputTokens':0,'cacheCreationTokens':0,'outputTokens':0,'reasoningTokens':0},'costUsd':$cost,'cacheSavingsUsd':0,'pricedCachedInputTokens':0,'costSource':'modelPriced','records':1,'unpricedRecords':0,'sessions':1}") }
+        }
+    }
+    test_json("{'contractVersion':6,'readAt':'2026-12-22T00:00:00.000Z','timeZone':'UTC','sinceDay':'2026-12-17','untilDay':'2026-12-23','buckets':[${std.text.join(buckets, ",")}],'sources':[{'fingerprint':{'provider':'claude'},'status':'ok','distinctSessions':3},{'fingerprint':{'provider':'codex'},'status':'ok','distinctSessions':2}]}")
+}
+
+test "the settings are a page over the thread, and typing searches them" {
+    provide { rule.Meter.Even } {
+        let a = test_app()
+        test_cmd(mut a, ',')
+        assert a.page is .Settings
+        assert a.under() && a.typing() is .Find
+        assert a.paper.at.w == 1160.0 && a.paper.at.x == 40.0
+        test_type(mut a, "zoom")
+        assert test_titles(a) == "Zoom"
+        assert test_key(mut a, .Enter)
+        assert a.section == 1 && a.options.lit == 1
+        // The first escape empties the field, and the next one closes the page.
+        assert test_key(mut a, .Escape)
+        assert a.page is .Settings
+        assert a.find.text == ""
+        assert test_key(mut a, .Escape)
+        assert a.page is .Thread
+        assert a.typing() is .Message
+    }
+}
+
+test "a search finds what is said about a setting only by whole words" {
+    provide { rule.Meter.Even } {
+        let a = test_app()
+        test_cmd(mut a, ',')
+        test_type(mut a, "theme")
+        assert test_titles(a) == "Theme"
+        a.find.set("")
+        test_type(mut a, "pull request")
+        assert test_titles(a) == "Thread details"
+        a.find.set("")
+        test_type(mut a, "nothing like it")
+        assert test_titles(a) == ""
+        assert test_key(mut a, .Enter)
+        assert a.section == 0
+    }
+}
+
+test "the arrows walk through the chapters" {
+    provide { rule.Meter.Even } {
+        let a = test_app()
+        test_cmd(mut a, ',')
+        for _ in 0..CHAPTERS.len() {
+            // Every chapter has something in it, one below the other.
+            assert a.options.list.len() > 0
+            let y: f32 = 0.0
+            for each in a.options.list {
+                assert each.y >= y && each.tall > 0.0
+                y = each.y + each.tall
+            }
+            assert test_key(mut a, .Down)
+        }
+        assert a.section == 0
+        assert test_key(mut a, .Up)
+        assert a.section == CHAPTERS.len().to_i64() - 1
+    }
+}
+
+test "a setting is set, and a chapter of them is put back" {
+    provide { rule.Meter.Even } {
+        let a = test_app()
+        assert !a.changed()
+        a.set("details", 0)
+        a.set("theme", 1)
+        a.picked_option("send mod")
+        a.picked_option("lane full")
+        assert !a.prefs.details && !a.prefs.enter_sends && !a.dark()
+        assert a.prefs.lane is .Full
+        assert a.changed()
+        a.set("restore", 0)
+        assert !a.changed() && a.prefs.details && a.prefs.enter_sends
+        // The other chapter is not touched by it.
+        assert !a.dark()
+        a.section = 1
+        assert a.changed()
+        a.set("restore", 0)
+        assert !a.changed() && a.prefs.lane is .Even
+    }
+}
+
+test "all gets larger and smaller only as far as the window can" {
+    provide { rule.Meter.Even } {
+        let a = test_app()
+        for _ in 0..12 { a.zoom("in") }
+        assert a.prefs.zoom == 160
+        for _ in 0..12 { a.zoom("out") }
+        assert a.prefs.zoom == 80
+        a.zoom("")
+        assert a.prefs.zoom == 100
+    }
+}
+
+test "the agents say how they are" {
+    provide { rule.Meter.Even } {
+        let a = test_app()
+        let all = a.agent_settings()
+        assert all.len() == 2
+        assert all[0].title == "Claude" && all[0].detail == "Max · 1 model" && all[0].head == "Agents on devbox"
+        assert all[1].detail == "Not installed"
+        assert all[0].dot is .Good
+        assert all[1].dot is .Quiet
+    }
+}
+
+test "a page leaves a window of any size, and closes at a press beside it" {
+    provide { rule.Meter.Even } {
+        let a = test_app()
+        test_cmd(mut a, ',')
+        let sizes: [(f32, f32); 4] = [(480.0, 360.0), (700.0, 500.0), (1023.0, 700.0), (2560.0, 1440.0)]
+        for (w, h) in sizes {
+            a.resized(w, h)
+            a.prepare()
+            let r = a.paper.at
+            assert r.x >= 0.0 && r.y >= 0.0 && r.x + r.w <= w && r.y + r.h <= h
+            assert a.paper.wide > 0.0 && a.paper.x + a.paper.wide <= a.paper.body.w
+        }
+        // In a small window the list of the chapters is only as wide as its signs until something is typed.
+        a.resized(640.0, 500.0)
+        a.prepare()
+        assert a.paper.nav.w < 100.0
+        test_type(mut a, "zoom")
+        assert a.paper.nav.w > 200.0
+        a.resized(1240.0, 820.0)
+        a.prepare()
+        assert a.down(10.0, 10.0, false)
+        assert a.page is .Thread
+    }
+}
+
+test "the usage is added up by agent and by day" {
+    provide { rule.Meter.Even } {
+        let a = test_app()
+        test_cmd(mut a, 'u')
+        assert a.page is .Usage
+        assert a.figures.stage is .Reading
+        test_reply(mut a, "server.getUsageSummary", act.Reply { json: test_usage([("2026-12-20", 6.0, 2.0), ("2026-12-21", 0.0, 9.0), ("2026-12-22", 1.0, 0.0)]) })
+        a.prepare()
+        assert a.figures.stage is .Read
+        // Codex cost more, so it is the first in the list and at the foot of the bars.
+        assert a.figures.agents.len() == 2 && usage.AGENTS[a.figures.agents[0].index].kind == "codex"
+        let sum: f64 = 0.0
+        for each in a.figures.chart.sums { sum += each }
+        assert sum == 18.0
+        // The arrows walk the bars from either end, and escape lets go of them.
+        assert test_key(mut a, .Left)
+        assert a.figures.chart.over == a.figures.chart.sums.len().to_i64() - 1
+        assert test_key(mut a, .Escape)
+        assert a.figures.chart.over == -1
+        assert a.page is .Usage
+        test_type(mut a, "t")
+        assert a.client.usage.metric is .Tokens
+        test_type(mut a, "l")
+        assert a.client.usage.metric is .Limits
+        assert test_key(mut a, .Escape)
+        assert a.page is .Thread
+        assert !a.client.usage.open
+    }
+}
+
+test "a usage of nothing, and one that could not be read" {
+    provide { rule.Meter.Even } {
+        let a = test_app()
+        test_cmd(mut a, 'u')
+        test_reply(mut a, "server.getUsageSummary", act.Reply { failed: true, problem: "No room." })
+        a.prepare()
+        assert a.figures.stage is .Failed
+        assert a.figures.says.len() == 1
+        test_type(mut a, "r")
+        test_reply(mut a, "server.getUsageSummary", act.Reply { json: test_usage([]) })
+        a.prepare()
+        assert a.figures.stage is .Empty
+    }
+}
+
+test "only what leads away works while a page is open" {
+    provide { rule.Meter.Even } {
+        let a = test_app()
+        test_cmd(mut a, ',')
+        let side = a.prefs.side
+        test_cmd(mut a, 'b')
+        assert a.prefs.side == side
+        test_cmd(mut a, 'k')
+        assert a.client.picker.on
+        assert test_key(mut a, .Escape)
+        assert a.page is .Settings
+        test_cmd(mut a, 'u')
+        assert a.page is .Usage
+    }
+}
+
+/// Puts a thread of two finished turns on screen, of which the first one has a reply in its folded work.
+priv fn test_thread(mut a: App) needs { rule.Meter } {
+    let row = "'status':'completed','startedAt':'2026-12-01T07:00:00.000Z','completedAt':'2026-12-01T07:05:00.000Z'"
+    let items = [
+        "{'id':'a1','type':'user_message','ordinal':1,'runId':'r1','text':'Where is the harbor?',$row}"
+        "{'id':'a2','type':'assistant_message','ordinal':2,'runId':'r1','text':'I look for the **harbor** first.',$row}"
+        "{'id':'a3','type':'command_execution','ordinal':3,'runId':'r1','command':'grep harbor','output':'harbor',$row}"
+        "{'id':'a4','type':'assistant_message','ordinal':4,'runId':'r1','text':'It is by the sea.',$row}"
+        "{'id':'b1','type':'user_message','ordinal':5,'runId':'r2','text':'And the lighthouse?',$row}"
+        "{'id':'b2','type':'assistant_message','ordinal':6,'runId':'r2','text':'Beside the harbor, at the end of the pier.',$row}"
+    ]
+    let all: Vec<str> = []
+    for i in 0..items.len() { all.push("{'position':$i,'visibility':'local','item':${items[i]}}") }
+    a.client.open_thread("t1")
+    a.heed()
+    a.settle_ready()
+    let slot = a.client.kept()
+    assert slot >= 0
+    assert a.client.session.kept[slot.to_u64()].apply(test_json("{'kind':'snapshot','snapshotSequence':1,'projection':{'thread':{'id':'t1'},'runs':[{'id':'r1','status':'completed'},{'id':'r2','status':'completed'}],'visibleTurnItems':[${std.text.join(all, ",")}]}}"))
+    a.redraw()
+    a.prepare()
+}
+
+test "finds what was said, also in a folded turn" {
+    provide { rule.Meter.Even } {
+        let a = test_app()
+        test_thread(mut a)
+        assert a.feed.sheet.named("a4") >= 0
+        assert a.feed.sheet.named("a2") < 0
+        test_cmd(mut a, 'f')
+        assert a.typing() is .Seek
+        test_type(mut a, "HARBOR")
+        // The command that has it too is not what was said.
+        assert a.seek.found.len() == 3
+        assert a.said_found() == "1/3"
+        assert a.feed.sheet.hits.len() >= 1
+        assert test_key(mut a, .Enter)
+        assert a.said_found() == "2/3"
+        a.prepare()
+        assert a.feed.sheet.named("a2") >= 0
+        assert a.seek.found.len() == 3 && a.said_found() == "2/3"
+        assert test_key(mut a, .Enter)
+        assert test_key(mut a, .Enter)
+        assert a.said_found() == "1/3"
+        test_type(mut a, "s")
+        assert a.finds_nothing() && a.said_found() == "0/0"
+        assert test_key(mut a, .Escape)
+        assert !a.seek.on && a.feed.sheet.hits.len() == 0
+        assert a.typing() is .Message
+    }
+}
+
+test "the field to find words goes with its thread" {
+    provide { rule.Meter.Even } {
+        let a = test_app()
+        test_thread(mut a)
+        test_cmd(mut a, 'f')
+        assert a.seek.on
+        a.client.open_thread("t2")
+        a.heed()
+        a.settle_ready()
+        a.prepare()
+        assert !a.seek.on
+    }
+}
+
+test "a quotation has no empty lines around it" {
+    assert filled("\n  \n one\n\ntwo \n\n") == " one\n\ntwo "
+    assert filled(" \n") == ""
+}
+
+test "the panel begins with what is not committed until a turn is done" {
+    provide { rule.Meter.Even } {
+        let a = test_app()
+        test_thread(mut a)
+        assert a.scope is .Thread
+        a.show_changes()
+        a.heed()
+        a.prepare()
+        assert a.client.viewer.what is .Files
+        // It is not what was chosen, so the next thread does not begin with it.
+        assert a.scope is .Thread
+        let slot = a.client.kept()
+        a.client.session.kept[slot.to_u64()].turns = 1
+        a.client.viewer.on = false
+        a.show_changes()
+        a.heed()
+        assert a.client.viewer.what is .Thread
+    }
+}
+
+/// Gives the open thread `t1` these items, as `'id':…` and so on, of a turn that is over.
+priv fn test_items(mut a: App, items: Vec<str>) needs { rule.Meter } {
+    a.client.open_thread("t1")
+    a.heed()
+    a.settle_ready()
+    let slot = a.client.kept()
+    let all: Vec<str> = []
+    let row = "'status':'completed','runId':'r1','startedAt':'2026-12-01T07:00:00.000Z','completedAt':'2026-12-01T07:05:00.000Z'"
+    for i in 0..items.len() { all.push("{'position':$i,'visibility':'local','item':{'ordinal':${i + 1},$row,${items[i]}}}") }
+    assert a.client.session.kept[slot.to_u64()].apply(test_json("{'kind':'snapshot','snapshotSequence':1,'projection':{'thread':{'id':'t1'},'runs':[{'id':'r1','ordinal':1,'status':'completed'}],'visibleTurnItems':[${std.text.join(all, ",")}]}}"))
+    a.redraw()
+    a.prepare()
+}
+
+test "a selection keeps its text when the window gets another width" {
+    provide { rule.Meter.Even } {
+        let a = test_app()
+        let long = "It’s here — and it’s “there” — é, ü, ñ — aé—éü—ñ “x” ’y’ — and more — of it’s — like — this — é — ü — ñ — and so — on — é, ü, ñ — aé—éü—ñ “x” ’y’ — and more — of it’s — like — this — é — ü — ñ — and so — on"
+        test_items(mut a, ["'id':'u1','type':'user_message','text':'Hi'", "'id':'a1','type':'assistant_message','text':'$long'"])
+        let at = a.feed.sheet.named("a1").to_u64()
+        let run: view lay.Run = a.feed.sheet.rows[at].page.runs[1]
+        let (x, y): (f32, f32) = (a.feed.sheet.left + run.x, a.feed.sheet.at.y - a.feed.sheet.roll.at + a.feed.sheet.rows[at].y + run.y + 5.0)
+        assert a.feed.sheet.press(mut a.ruler, x + 40.0, y, false, 1)
+        a.feed.sheet.drag(mut a.ruler, x + 400.0, y)
+        a.prepare()
+        assert a.feed.sheet.chosen && a.feed.sheet.bands.len() == 1
+        let text = format.trimmed(a.feed.sheet.text()).to_owned()
+        assert text != "" && long.contains(text)
+        let w: f32 = 1240.0
+        while w > 500.0 {
+            w -= 10.0
+            a.resized(w, 820.0)
+            a.prepare()
+            assert format.trimmed(a.feed.sheet.text()) == text
+        }
+        a.resized(1240.0, 820.0)
+        a.prepare()
+        assert format.trimmed(a.feed.sheet.text()) == text && a.feed.sheet.bands.len() == 1
+    }
+}
+
+/// How often something with this in it was asked of the server, and the last of them.
+priv fn test_calls(a: App, word: str) -> (i64, str) {
+    let (count, last): (i64, str) = (0, "")
+    for each in a.client.out {
+        if each is .Call { tag, payload, .. } {
+            let whole = "$tag ${payload.encode()}"
+            if whole.contains(word) {
+                count += 1
+                last = whole
+            }
+        }
+    }
+    (count, last)
+}
+
+test "a button of an approval answers its own request, and once" {
+    provide { rule.Meter.Even } {
+        let a = test_app()
+        a.client.open_thread("t1")
+        a.heed()
+        a.settle_ready()
+        let slot = a.client.kept().to_u64()
+        let row = "'runId':'r1','status':'pending','type':'approval_request','requestKind':'command'"
+        assert a.client.session.kept[slot].apply(test_json("{'kind':'snapshot','snapshotSequence':1,'projection':{'thread':{'id':'t1'},'runs':[{'id':'r1','ordinal':1,'status':'running'}],'runtimeRequests':[{'id':'q1','status':'pending'},{'id':'q2','status':'pending'}],'visibleTurnItems':[{'position':0,'visibility':'local','item':{'id':'one','requestId':'q1','ordinal':1,'prompt':'rm -rf data',$row}},{'position':1,'visibility':'local','item':{'id':'two','requestId':'q2','ordinal':2,'prompt':'ls',$row}}]}}"))
+        a.client.sync_panel()
+        a.redraw()
+        a.prepare()
+        // Only the one that the server is asked about now has buttons.
+        let (one, two): (u64, u64) = (a.feed.sheet.named("one").to_u64(), a.feed.sheet.named("two").to_u64())
+        assert a.client.panel.request_id == "q1"
+        assert a.feed.sheet.rows[one].page.spots.len() == 3 && a.feed.sheet.rows[two].page.spots.len() == 0
+        a.press_spot("one", 0)
+        // Whoever pressed at once was not done reading.
+        assert test_calls(a, "runtime-request.respond").0 == 0
+        a.tick(TEST_NOW + 1000)
+        a.press_spot("one", 0)
+        a.press_spot("one", 0)
+        let (count, sent): (i64, str) = test_calls(a, "runtime-request.respond")
+        assert count == 1 && sent.contains("q1")
+    }
+}
+
+test "a shell that ends leaves the keys to the message" {
+    provide { rule.Meter.Even } {
+        let a = test_app()
+        test_thread(mut a)
+        a.client.around.terminals = [pane.TerminalRow { thread_id: "t1", id: "term-1", label: "Terminal 1" }, pane.TerminalRow { thread_id: "t1", id: "term-2", label: "Terminal 2" }]
+        a.client.open_terminal("term-1", "", false)
+        a.heed()
+        a.settle_ready()
+        a.prepare()
+        assert a.typing() is .Terminal
+        a.place = .Message
+        test_type(mut a, "please keep the ")
+        a.client.end_terminal("term-1", "t1")
+        a.heed()
+        a.settle_ready()
+        a.prepare()
+        assert a.client.terminal.on && a.client.terminal.id == "term-2"
+        test_type(mut a, "old folder")
+        assert a.message.text == "please keep the old folder"
+        assert a.client.writes.len() == 0
+        // Whoever closes the one that has the keys goes on in the next.
+        a.client.around.terminals.push(pane.TerminalRow { thread_id: "t1", id: "term-3", label: "Terminal 3" })
+        a.place = .Terminal
+        a.client.end_terminal("term-2", "t1")
+        a.heed()
+        assert a.typing() is .Terminal
+    }
+}
+
+/// The files of the draft of a thread.
+priv fn test_files(a: App, key: str) -> i64 {
+    for each in a.client.attached { if each.key == key { return each.files.len().to_i64() } }
+    0
+}
+
+test "chosen files go with the message they were chosen for" {
+    provide { rule.Meter.Even } {
+        let a = test_app()
+        test_thread(mut a)
+        a.run(.Attach, "", 0)
+        // A dialog is open already.
+        a.run(.Attach, "", 0)
+        let ids: Vec<i64> = []
+        for each in a.client.out { if each is .Work { id, job: .Own { name, .. } } { if name == "attach" { ids.push(id) } } }
+        assert ids.len() == 1
+        a.client.open_thread("t2")
+        a.heed()
+        a.settle_ready()
+        a.place = .Search
+        a.replied(ids[0], act.Reply { on: true, clip: clip.Clip { files: [clip.Attached { name: "notes.txt", mime: "text/plain", bytes: [120] }] } })
+        assert test_files(a, "t1") == 1 && test_files(a, "t2") == 0
+        assert a.place is .Search
+        a.run(.Attach, "", 0)
+        let count: u64 = 0
+        for each in a.client.out { if each is .Work { id, job: .Own { name, .. } } { if name == "attach" { count += 1 } } }
+        assert count == 2
+    }
+}
+
+test "a page up in a short list stops at its start" {
+    provide { rule.Meter.Even } {
+        let a = test_app()
+        a.place = .Search
+        test_type(mut a, "o")
+        assert a.side.threads == 2
+        assert test_key(mut a, .Down)
+        assert a.side.at == 1
+        assert test_key(mut a, .PageUp)
+        assert a.side.at == 0
+        assert test_key(mut a, .Up)
+        assert a.side.at == 1
+        assert test_key(mut a, .PageDown)
+        assert a.side.at == 1
+        // Two keys can come before the next frame.
+        let _ = a.text("n")
+        assert a.key(.Enter, ui.Mods {})
+        assert a.client.thread == "t1"
+    }
+}
+
+test "a window can be as small as the system makes it" {
+    provide { rule.Meter.Even } {
+        let a = test_app()
+        test_thread(mut a)
+        test_type(mut a, "a\nb\nc\nd\ne\nf")
+        for new in [false, true] {
+            if new {
+                a.client.new_thread("")
+                a.heed()
+                a.settle_ready()
+                a.prepare()
+                assert a.client.draft.on
+            }
+            for (w, h) in [(700.0f32, 210.0f32), (700.0, 120.0), (700.0, 40.0), (400.0, 300.0), (200.0, 100.0), (20.0, 20.0), (0.0, 0.0)] {
+                a.resized(w, h)
+                a.prepare()
+                test_type(mut a, "x")
+                let _ = test_key(mut a, .Up)
+                let _ = a.down(w / 2.0, h / 2.0, false)
+                let _ = a.up()
+                a.prepare()
+            }
+            a.resized(1240.0, 820.0)
+            a.prepare()
+        }
+        assert a.plan.composer.h > 0.0
+    }
+}
+
+/// How often the window was to close.
+priv fn test_quits(a: App) -> i64 {
+    let out: i64 = 0
+    for each in a.out { if each is .Quit { out += 1 } }
+    out
+}
+
+test "a window closes when what it sends has gone out" {
+    provide { rule.Meter.Even } {
+        let a = test_app()
+        test_thread(mut a)
+        a.quit()
+        assert test_quits(a) == 1
+        a.out = []
+        test_type(mut a, "Hello")
+        a.run(.Send, "", 0)
+        a.heed()
+        a.settle_ready()
+        a.prepare()
+        assert a.client.sending.len() == 1
+        a.quit()
+        a.heed()
+        assert test_quits(a) == 0 && a.client.toast.text.starts_with("Still sending.")
+        test_reply(mut a, "orchestration.dispatchCommand", act.Reply { on: true })
+        assert a.client.sending.len() == 0 && test_quits(a) == 1
+        // One that does not arrive is there again, and so is the window.
+        a.out = []
+        test_type(mut a, "Hello again")
+        a.run(.Send, "", 0)
+        a.heed()
+        a.quit()
+        test_reply(mut a, "orchestration.dispatchCommand", act.failure("No."))
+        assert test_quits(a) == 0 && a.message.text == "Hello again"
+        // Whoever asks twice does not wait, and finds the message the next time.
+        a.run(.Send, "", 0)
+        a.heed()
+        assert a.message.text == ""
+        a.quit()
+        a.quit()
+        assert test_quits(a) == 1
+        assert js.str(js.obj(a.client.left(0), "texts"), "t1") == "Hello again"
+    }
+}
+
+/// The numbers of the jobs of this name that were asked for.
+priv fn test_jobs(a: App, what: str) -> Vec<i64> {
+    let out: Vec<i64> = []
+    for each in a.client.out { if each is .Work { id, job: .Own { name, .. } } { if name == what { out.push(id) } } }
+    out
+}
+
+test "text is pasted at once, and copied files take its place" {
+    provide { rule.Meter.Even } {
+        let a = test_app()
+        test_thread(mut a)
+        test_type(mut a, "Look at  now")
+        for _ in 0..4 { let _ = test_key(mut a, .Left) }
+        test_cmd(mut a, 'v')
+        assert a.out[a.out.len() - 1] is .Paste
+        a.pasted("/srv/notes.txt")
+        assert a.message.text == "Look at /srv/notes.txt now"
+        a.client.open_thread("t2")
+        a.heed()
+        a.settle_ready()
+        a.prepare()
+        let ids = test_jobs(a, "copied")
+        assert ids.len() == 1
+        // By now another thread is open.
+        a.replied(ids[0], act.Reply { clip: clip.Clip { files: [clip.Attached { name: "notes.txt", mime: "text/plain", bytes: [120] }] } })
+        assert test_files(a, "t1") == 1 && test_files(a, "t2") == 0
+        assert a.client.drafts.get_cloned("t1") == .Some("Look at  now") && a.message.text == ""
+        // A path that was copied as text stays.
+        a.pasted("/srv/notes.txt")
+        a.replied(test_jobs(a, "copied")[1], act.Reply {})
+        assert a.message.text == "/srv/notes.txt" && test_files(a, "t2") == 0
+        // Whatever cannot be files is not asked about, where the system says so by the text.
+        a.message.set("")
+        a.typed(.Message)
+        a.pasted("${std.text.repeat("word ", 1000)}")
+        assert test_jobs(a, "copied").len() == 2
+        // Without any text there can be a picture.
+        assert test_jobs(a, "clipboard").is_empty()
+        // The bytes of a picture are no text.
+        a.pasted("\u{FFFD}PNG\r\n\0\0\0\rIHDR")
+        assert test_jobs(a, "clipboard").len() == 1
+        a.pasted("")
+        assert test_jobs(a, "clipboard").len() == 2 && !a.message.text.contains("PNG")
+    }
+}
+
+test "a second press on the button to send stops nothing" {
+    provide { rule.Meter.Even } {
+        let a = test_app()
+        a.now = 10_000_000_000
+        a.client.open_thread("t1")
+        a.heed()
+        a.settle_ready()
+        let slot = a.client.kept()
+        assert a.client.session.kept[slot.to_u64()].apply(test_json("{'kind':'snapshot','snapshotSequence':1,'projection':{'thread':{'id':'t1'},'runs':[{'id':'r1','ordinal':1,'status':'running'}],'visibleTurnItems':[]}}"))
+        a.redraw()
+        a.prepare()
+        test_type(mut a, "Also look at the tests")
+        let at = a.composer.send_at
+        a.run(.Send, "", 0)
+        a.heed()
+        a.settle_ready()
+        a.prepare()
+        assert a.composer.goes is .Stop
+        assert a.composer.send_at.x == at.x && a.composer.send_at.w == at.w
+        a.now += 200_000_000
+        a.run(.Stop, "", 0)
+        assert test_calls(a, "interrupt").0 == 0
+        a.now += 600_000_000
+        a.run(.Stop, "", 0)
+        assert test_calls(a, "interrupt").0 == 1
+    }
+}
+
+test "a panel that opens before its thread is there looks again" {
+    provide { rule.Meter.Even } {
+        for turns in [0i64, 2i64] {
+            let a = test_app()
+            a.client.open_thread("t1")
+            a.heed()
+            a.settle_ready()
+            a.show_changes()
+            a.heed()
+            assert a.client.viewer.what is .Thread
+            let slot = a.client.kept().to_u64()
+            let points = if turns == 0 { "[]" } else { "[{'id':'k','appRunOrdinal':$turns}]" }
+            assert a.client.session.kept[slot].apply(test_json("{'kind':'snapshot','snapshotSequence':1,'projection':{'thread':{'id':'t1'},'runs':[],'checkpoints':$points,'visibleTurnItems':[]}}"))
+            a.heed()
+            assert (a.client.viewer.what is .Files) == (turns == 0)
+            assert a.scope is .Thread
+            // What the person chooses stays.
+            a.own("changes-of", act.Args { a: "1" })
+            a.heed()
+            assert a.client.viewer.what is .Turn
+        }
+    }
+}
+
+test "more pictures than are kept do not take each other's place" {
+    provide { rule.Meter.Even } {
+        let a = test_app()
+        a.now = 10_000_000_000
+        for i in 0..PICTURES { assert a.wants_picture("p$i") }
+        assert !a.wants_picture("p0")
+        // All of them are on screen now.
+        assert !a.wants_picture("one more") && a.pictures.len() == PICTURES
+        a.now += IN_VIEW
+        assert a.wants_picture("one more") && a.pictures.len() == PICTURES
+    }
+}

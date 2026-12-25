@@ -1,0 +1,189 @@
+/// The sidebar: the search, the threads, and the buttons below them.
+namespace side_view
+
+const ICON: f32 = 14.0
+
+pub fn draw(mut v: ui.View<gui.Msg>, a: gui.App) {
+    let r = a.plan.side
+    if r.w <= 0.0 { return }
+    let s = a.skin
+    parts.at(mut v, "side", 0, r, ui.Style { bg: .Some(s.side), clip_children: true }) { mut v =>
+        parts.fill(mut v, r.w - 1.0, 0.0, 1.0, r.h, s.side_line, 0.0)
+        let name = a.lights + gui.TOGGLE + gui.BUTTON + 10.0
+        parts.text(mut v, a, "T3", name, 0.0, 24.0, a.strip, parts.ink(15.0, faces.BOLD, s.side_text))
+        parts.text(mut v, a, "Desk", name + 22.0, 0.0, 60.0, a.strip, parts.ink(14.0, faces.MEDIUM, s.side_muted))
+        search(mut v, a)
+        if a.side.lines.len() > 0 { list(mut v, a) } else { nothing(mut v, a) }
+        foot(mut v, a)
+    }
+}
+
+priv fn search(mut v: ui.View<gui.Msg>, a: gui.App) {
+    let s = a.skin
+    let .Some(f) = a.field_at(.Search) else { return }
+    let on = a.typing() is .Search
+    let over = on || gui.within(f.at, a.x, a.y)
+    parts.at(mut v, "search", 0, f.at, ui.Style { bg: if over { .Some(s.side_hover) } else { .None }, radius: 6.0, border_w: if on { 1.0 } else { 0.0 }, border: .Some(skin.over(s.side, s.primary, 0.7)) }) { mut v =>
+        v.describe(0u8, "Search threads")
+        parts.icon(mut v, a, sign.SEARCH, 8.0, 8.0, 16.0, s.side_muted)
+    }
+    parts.field(mut v, a, .Search, "Search", s.side_text, s.side_muted)
+    let y = f.at.y + (f.at.h - 20.0) / 2.0
+    let quiet = parts.Quiet { color: s.side_muted, over: s.side_text, fill: s.side_active, size: 12.0, radius: 4.0 }
+    if a.search.text != "" { parts.sign_button(mut v, a, "clear", ui.Rect.new(f.at.x + f.at.w - 26.0, y, 20.0, 20.0), sign.X, "Clear the search", quiet, gui.msg(.ClearSearch)) }
+    let new = parts.Quiet { color: s.side_muted, over: s.side_text, fill: s.side_hover }
+    parts.sign_button(mut v, a, "new", ui.Rect.new(a.plan.side.w - 8.0 - gui.BUTTON, f.at.y + 2.0, gui.BUTTON, gui.BUTTON), sign.SQUARE_PEN, "New thread (${gui.key_of("new")})", new, gui.msg(.New))
+}
+
+priv fn nothing(mut v: ui.View<gui.Msg>, a: gui.App) {
+    let s = a.skin
+    let list = a.plan.list
+    let ready = a.client.session.on && a.client.session.shell.ready
+    let said = if a.search.text != "" { "No threads found" } else if ready { "No threads yet" } else if a.client.session.on { "Loading threads" } else { "" }
+    parts.text(mut v, a, said, list.x, list.y + 24.0, list.w, 16.0, parts.ink(12.0, faces.TEXT, s.side_muted).centered())
+}
+
+priv fn list(mut v: ui.View<gui.Msg>, a: gui.App) {
+    let r = a.plan.list
+    let at = a.side.roll.at
+    let lines: view Vec<gui.Line> = a.side.lines
+    let first: u64 = 0
+    while first + 1 < lines.len() && lines[first].y + lines[first].tall <= at { first += 1 }
+    let end = first
+    while end < lines.len() && lines[end].y < at + r.h { end += 1 }
+    parts.at(mut v, "list", 0, r, ui.Style { clip_children: true }) { mut v =>
+        let rows = v.open_list("rows", ui.Box { w: .Fill, h: .Fill }, ui.ListAt { first, end, anchor: first, top: lines[first].y - at, sticky: .None, count: lines.len() })
+        let had: Vec<str> = []
+        for i in first..end {
+            // The room up to the next line belongs to this one.
+            let next = if i + 1 < lines.len() { lines[i + 1].y } else { lines[i].y + lines[i].tall }
+            let cell = v.open_stack(parts.named(mut had, if lines[i].look is .Shelf { "shelf" } else { lines[i].id }), ui.Box { w: .Fill, h: .Fixed(next - lines[i].y) })
+            if lines[i].look is .Shelf { shelf(mut v, a, lines[i], r.w) } else { thread(mut v, a, lines[i], i.to_i64(), r.w) }
+            v.end(move cell)
+        }
+        v.end(move rows)
+    }
+    parts.bar(mut v, a, "side-bar", a.side.roll, a.plan.side.w - 8.0, r.y)
+}
+
+priv fn shelf(mut v: ui.View<gui.Msg>, a: gui.App, line: gui.Line, wide: f32) {
+    let s = a.skin
+    let (name, n): (str, i64) = match line.section {
+        .Working => ("Working", 0)
+        .Snoozed => ("Snoozed", 1)
+        _ => ("Settled", 2)
+    }
+    parts.control(mut v, "shelf", 0, ui.Rect.new(0.0, 0.0, wide, line.tall), ui.Style { radius: 6.0 }, name, true, gui.at(.Shelf, n)) { mut v =>
+        v.describe(if line.open { ui.EXPANDED | ui.SELECTABLE } else { ui.SELECTABLE }, name)
+        let how = parts.ink(12.0, faces.MEDIUM, s.side_muted)
+        parts.text(mut v, a, name, 10.0, 0.0, wide - 80.0, line.tall, how)
+        parts.text(mut v, a, "${line.count}", wide - 80.0, 0.0, 50.0, line.tall, parts.ink(12.0, faces.TEXT, s.side_muted).at_end())
+        parts.icon(mut v, a, if line.open { sign.CHEVRON_DOWN } else { sign.CHEVRON_RIGHT }, wide - 22.0, 10.0, 12.0, s.side_muted)
+    }
+}
+
+/// The color of what a thread's row says at its end.
+priv fn said_color(s: skin.Skin, line: gui.Line, what: store.Attention) -> ui.Color {
+    if what is .Input { return s.ask_text }
+    match line.tone {
+        .Accent => s.info_text
+        .Good => s.good_text
+        .Warn => s.warn_text
+        .Bad => s.bad_text
+        _ => if what is .Waiting { s.side_muted } else { s.side_label }
+    }
+}
+
+priv fn thread(mut v: ui.View<gui.Msg>, a: gui.App, line: gui.Line, n: i64, wide: f32) {
+    let s = a.skin
+    let row: view store.ThreadRow = a.client.session.shell.threads[line.row]
+    let id = row.id().to_owned()
+    let open = id == a.client.thread
+    let found = line.look is .Found
+    let over = a.side.over == n
+    let tile = line.look is .Tile
+    let tall = if tile { line.tall - 4.0 } else { line.tall }
+    let chosen = open || (found && a.side.at == n)
+    let look = ui.Style {
+        bg: if chosen { .Some(s.side_active) } else { .None }, hover_bg: .Some(if chosen { s.side_active } else { s.side_hover }), pressed_bg: .Some(s.side_active), radius: 6.0
+        border_w: if chosen && !s.dark { 1.0 } else { 0.0 }, border: .Some(s.side_line)
+    }
+    let title = format.one_line(row.title())
+    let what = row.attention()
+    let project = a.client.project_name(row.project_id())
+    let asks = what is .Approval | .Input
+    let quiet = !open && !over && !asks && !(what is .Done | .Failed)
+    parts.control(mut v, "thread", 0, ui.Rect.new(0.0, if tile { 2.0 } else { 0.0 }, wide, tall), look, title, true, gui.about(.Open, id)) { mut v =>
+        let back = if chosen { s.side_active } else if over { s.side_hover } else { s.side }
+        if tile {
+            tile_of(mut v, a, row, line, project, title, over, quiet, back, wide)
+        } else {
+            let dim = !open && !over && (line.section is .Settled | .Snoozed)
+            parts.badge(mut v, a, project, 10.0, (tall - 16.0) / 2.0, 16.0, back, dim)
+            let buttons = over && !found
+            let end = if buttons { 34.0 } else { 52.0 }
+            let color = if open || over || found { s.side_text } else if dim { skin.over(back, s.side_label, 0.85) } else { s.side_label }
+            let marked = line.mark != ""
+            parts.text(mut v, a, title, 36.0, 0.0, wide - 36.0 - end - (if marked { 18.0 } else { 0.0 }), tall, parts.ink(14.0, if found { faces.MEDIUM } else { faces.TEXT }, color))
+            if marked { parts.icon(mut v, a, line.mark, wide - end - 14.0, (tall - 12.0) / 2.0, 12.0, said_color(s, line, what)) }
+            if !buttons {
+                let put_off = row.snoozed_until() > a.client.now
+                parts.text(mut v, a, line.said, wide - 60.0, 0.0, 50.0, tall, parts.ink(12.0, faces.TEXT, if put_off { s.info_text } else { s.side_label }).at_end())
+            }
+        }
+    }
+    if !over || found { return }
+    // The buttons of the row that the pointer is on.
+    let button = parts.Quiet { color: s.side_muted, over: s.side_text, fill: skin.over(s.side, s.side_text, 0.16), size: 14.0, radius: 5.0 }
+    if tile {
+        let y: f32 = 8.0
+        parts.sign_button(mut v, a, "more", ui.Rect.new(wide - 28.0, y, 22.0, 22.0), sign.ELLIPSIS, "More", button, gui.about(.Menu, id))
+        parts.sign_button(mut v, a, "settle", ui.Rect.new(wide - 51.0, y, 22.0, 22.0), sign.CHECK, "Settle this thread", button, gui.about(.Settle, id))
+        if row.can_snooze() { parts.sign_button(mut v, a, "snooze", ui.Rect.new(wide - 74.0, y, 22.0, 22.0), sign.CLOCK, "Snooze this thread", button, gui.about(.SnoozeMenu, id)) }
+    } else if row.snoozed_until() > a.client.now {
+        parts.sign_button(mut v, a, "wake", ui.Rect.new(wide - 28.0, 7.0, 22.0, 22.0), sign.ALARM_CLOCK_OFF, "Wake this thread now", button, gui.about(.Wake, id))
+    } else {
+        parts.sign_button(mut v, a, "settle", ui.Rect.new(wide - 28.0, 7.0, 22.0, 22.0), sign.UNDO_2, "Unsettle this thread", button, gui.about(.Settle, id))
+    }
+}
+
+/// The two lines of a thread that is not put away: where it is and how it goes, and its title.
+priv fn tile_of(mut v: ui.View<gui.Msg>, a: gui.App, row: store.ThreadRow, line: gui.Line, project: str, title: str, over: bool, quiet: bool, back: ui.Color, wide: f32) {
+    let s = a.skin
+    let what = row.attention()
+    let works = what is .Working | .Waiting
+    // What works needs nobody, so it steps back.
+    let part: f32 = if works && !over { 0.72 } else { 1.0 }
+    let x: f32 = 10.0
+    parts.badge(mut v, a, project, x, 10.0, 16.0, back, works && !over)
+    x += 22.0
+    if line.section is .Pinned {
+        parts.icon(mut v, a, sign.PIN, x, 12.0, 12.0, skin.over(back, s.side_muted, 0.65))
+        x += 17.0
+    }
+    let end: f32 = 84.0
+    if !over {
+        let color = skin.over(back, said_color(s, line, what), part)
+        end = line.said_w + (if line.mark == "" { 18.0 } else { 38.0 })
+        parts.text(mut v, a, line.said, wide - 10.0 - 160.0, 8.0, 160.0, 20.0, parts.ink(12.0, if line.mark == "" { faces.TEXT } else { faces.MEDIUM }, color).at_end())
+        if line.mark != "" { parts.icon(mut v, a, line.mark, wide - 10.0 - line.said_w - ICON - 4.0, 11.0, ICON, color) }
+    }
+    parts.text(mut v, a, if project == "" { "No project" } else { project }, x, 8.0, wide - x - end, 20.0, parts.ink(12.0, faces.TEXT, skin.over(back, s.side_label, part)))
+    let strong = if quiet { skin.over(back, s.side_text, if works { 0.62 } else { 0.78 }) } else { s.side_text }
+    parts.text(mut v, a, if title == "" { "Untitled" } else { title }, 10.0, 32.0, wide - 20.0, 20.0, parts.ink(14.0, if works && !over { faces.TEXT } else { faces.MEDIUM }, strong))
+}
+
+priv fn foot(mut v: ui.View<gui.Msg>, a: gui.App) {
+    let s = a.skin
+    let y = a.plan.side.h - 8.0 - gui.BUTTON
+    let quiet = parts.Quiet { color: s.side_muted, over: s.side_text, fill: s.side_hover }
+    parts.sign_button(mut v, a, "settings", ui.Rect.new(8.0, y, gui.BUTTON, gui.BUTTON), sign.SETTINGS, "Settings (${gui.key_of("settings")})", parts.Quiet { on: a.page is .Settings, ..quiet }, gui.msg(.Settings))
+    parts.sign_button(mut v, a, "usage", ui.Rect.new(40.0, y, gui.BUTTON, gui.BUTTON), sign.CHART_NO_AXES_COLUMN, "Usage (${gui.key_of("usage")})", parts.Quiet { on: a.page is .Usage, ..quiet }, gui.msg(.Usage))
+    if !a.client.session.on || a.client.session.phase is .Online { return }
+    let blocked = a.client.session.phase is .Blocked
+    let wait = std.num.max(0, (a.client.session.retry_at - a.client.now + 999) / 1000)
+    let said = if blocked { "Pair again" } else if a.client.session.phase is .Offline { "Offline, again in ${wait}s" } else { "Connecting" }
+    let color = if blocked { s.warn_text } else { s.side_muted }
+    parts.text(mut v, a, said, 76.0, y, a.plan.side.w - 76.0 - 34.0, gui.BUTTON, parts.ink(12.0, faces.MEDIUM, color).at_end())
+    parts.icon(mut v, a, sign.UNPLUG, a.plan.side.w - 27.0, y + 7.0, ICON, color)
+}

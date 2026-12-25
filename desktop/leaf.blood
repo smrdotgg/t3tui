@@ -1,0 +1,172 @@
+/// Sets the lines of a diff: their numbers, and their text in the colors of its language, on green or
+/// red, with a stronger color behind the words that are other ones.
+namespace leaf
+
+/// How high the row between two places of a file is.
+const BETWEEN: f32 = 26.0
+/// How far back the colors of a part begin, for a text or a comment that goes on in it.
+const LEAD: u64 = 1_500
+/// How many lines a block can have for its words to be compared.
+const PAIRS: u64 = 60
+
+/// How the lines are to look.
+pub struct Hand {
+    pub skin: skin.Skin
+    pub back: ui.Color
+    pub language: str
+    /// The greatest number of a line, for which there has to be room.
+    pub most: i64
+}
+
+/// The greatest number of these lines.
+pub fn most(lines: Vec<changes.DiffLine>, from: u64, to: u64) -> i64 {
+    let out: i64 = 1
+    for i in from..to { out = std.num.max(out, lines[i].number) }
+    out
+}
+
+/// The room for the numbers of the lines.
+priv fn gutter(mut r: rule.Ruler, most: i64) -> f32 needs { rule.Meter } { std.f32.ceil(r.width("0", 12.0, faces.CODE) * std.f32.max(2.0, "$most".len().to_f32())) + 16.0 }
+
+/// How wide the text of a line can be.
+priv fn room(mut r: rule.Ruler, most: i64, wide: f32) -> f32 needs { rule.Meter } { wide - gutter(mut r, most) - 22.0 }
+
+priv fn shown(line: changes.DiffLine) -> str { entry.clipped(line.text).replace("\t", "    ") }
+
+/// How high these lines are when they are set, without setting them: there can be very many.
+pub fn high(mut r: rule.Ruler, lines: Vec<changes.DiffLine>, from: u64, to: u64, most: i64, wide: f32) -> f32 needs { rule.Meter } {
+    let fits = room(mut r, most, wide)
+    let letter = r.width("0", scribe.CODE_SIZE, faces.CODE)
+    let out: f32 = 0.0
+    for i in from..to {
+        let each: view changes.DiffLine = lines[i]
+        if each.kind is .Hunk | .File | .Note {
+            out += BETWEEN
+            continue
+        }
+        // Most lines are short, and no letter is wider than its bytes.
+        let bytes = each.text.len().to_f32()
+        let rows: u64 = if bytes * letter * (if each.text.contains("\t") { 4.0 } else { 1.0 }) <= fits { 1 } else { lay.rows(shown(each), mut r, scribe.CODE_SIZE, faces.CODE, fits).len() }
+        out += rows.to_f32() * scribe.CODE_HIGH
+    }
+    out
+}
+
+/// What a row between two places of a file says: how many lines are left out, and what comes there.
+priv fn between(lines: Vec<changes.DiffLine>, at: u64) -> str {
+    let (last, next): (i64, i64) = (0, 0)
+    let i = at
+    while i > 0 && !(lines[i - 1].kind is .File | .Hunk) {
+        i -= 1
+        if lines[i].kind is .Same | .Add {
+            last = lines[i].number
+            break
+        }
+    }
+    i = at + 1
+    while i < lines.len() && !(lines[i].kind is .File | .Hunk) {
+        if lines[i].kind is .Same | .Add {
+            next = lines[i].number
+            break
+        }
+        i += 1
+    }
+    let left = next - last - 1
+    let what = format.one_line(lines[at].text)
+    let many = if next > 0 && left > 0 { format.plural(left, "unmodified line") } else { "" }
+    if many == "" { if what == "" { "⋯" } else { what } } else if what == "" { many } else { "$many  ·  $what" }
+}
+
+/// Where two texts begin to differ, and how far from their ends they stop to, in bytes.
+priv fn parted(one: str, other: str) -> (u64, u64) {
+    let least = std.num.min(one.len(), other.len())
+    let from: u64 = 0
+    while from < least && one.byte(from) == other.byte(from) { from += 1 }
+    from = glyph.boundary(one, from)
+    let tail: u64 = 0
+    while tail < least - from && one.byte(one.len() - 1 - tail) == other.byte(other.len() - 1 - tail) { tail += 1 }
+    // Not in the middle of a letter.
+    while tail > 0 && (one.byte(one.len() - tail) & 0xc0) == 0x80 { tail -= 1 }
+    (from, tail)
+}
+
+/// The line that took the place of a removed one, or the one it took the place of, or -1.
+priv fn twin(lines: Vec<changes.DiffLine>, at: u64) -> i64 {
+    let removed = lines[at].kind is .Remove
+    // The block it is in: removed lines, and the added ones after them.
+    let first = at
+    while first > 0 && at - first < PAIRS * 2 && (lines[first - 1].kind is .Remove | .Add) && !(lines[first].kind is .Remove && lines[first - 1].kind is .Add) { first -= 1 }
+    let mid = first
+    while mid < lines.len() && lines[mid].kind is .Remove && mid - first <= PAIRS { mid += 1 }
+    let end = mid
+    while end < lines.len() && lines[end].kind is .Add && end - mid <= PAIRS { end += 1 }
+    // Only blocks as long on both sides are the same lines with other words.
+    if mid - first != end - mid || mid == first || mid - first > PAIRS { return -1 }
+    if removed { (mid + (at - first)).to_i64() } else { (first + (at - mid)).to_i64() }
+}
+
+/// Sets the lines `from` to `to`, and gives how high they are.
+pub fn set(mut page: lay.Page, mut r: rule.Ruler, h: Hand, lines: Vec<changes.DiffLine>, from: u64, to: u64, x: f32, y: f32, wide: f32) -> f32 needs { rule.Meter } {
+    let s = h.skin
+    let gutter = gutter(mut r, h.most)
+    let fits = room(mut r, h.most, wide)
+    // The two sides are read each by itself, as a string can begin in one of them only.
+    let lexers: [syntax.Lexer; 2] = [syntax.start(h.language), syntax.start(h.language)]
+    let lead = from
+    while lead > 0 && from - lead < LEAD && !(lines[lead - 1].kind is .Hunk | .File) { lead -= 1 }
+    for i in lead..from {
+        let none: Vec<syntax.Span> = []
+        if !(lines[i].kind is .Add) { syntax.lex_line(mut lexers[0], lines[i].text, mut none) }
+        if !(lines[i].kind is .Remove) { syntax.lex_line(mut lexers[1], lines[i].text, mut none) }
+    }
+    let at = y
+    for i in from..to {
+        let each: view changes.DiffLine = lines[i]
+        if each.kind is .Hunk | .File | .Note {
+            lexers = [syntax.start(h.language), syntax.start(h.language)]
+            let word = if each.kind is .Hunk { between(lines, i) } else { each.text.clone() }
+            if each.kind is .Hunk { page.marks.push(lay.Mark { x, y: at, w: wide, h: BETWEEN, fill: skin.over(h.back, s.text, 0.03) }) }
+            let _ = page.line(mut r, word, 11.0, faces.TEXT, s.dim(0.8), x + gutter + 14.0, at, fits, BETWEEN)
+            at += BETWEEN
+            continue
+        }
+        let line = shown(each)
+        let spans: Vec<syntax.Span> = []
+        let mark = page.marks.len()
+        let color = if each.kind is .Add { s.good } else { s.bad }
+        if each.kind is .Add {
+            syntax.lex_line(mut lexers[1], line, mut spans)
+        } else if each.kind is .Remove {
+            syntax.lex_line(mut lexers[0], line, mut spans)
+        } else {
+            let other: Vec<syntax.Span> = []
+            syntax.lex_line(mut lexers[0], line, mut other)
+            syntax.lex_line(mut lexers[1], line, mut spans)
+        }
+        if !(each.kind is .Same) {
+            page.marks.push(lay.Mark { x, y: at, w: wide, h: 0.0, fill: skin.over(h.back, color, if s.dark { 0.09 } else { 0.06 }) })
+            let other = twin(lines, i)
+            if other >= 0 {
+                let (first, tail): (u64, u64) = parted(line, shown(lines[other.to_u64()]))
+                let end = line.len() - tail
+                // Where all of it is another one, that says nothing.
+                if end > first && end - first < line.len() * 4 / 5 && r.width(line, scribe.CODE_SIZE, faces.CODE) <= fits {
+                    let left = r.width(line[..first], scribe.CODE_SIZE, faces.CODE)
+                    let w = r.width(line[..end], scribe.CODE_SIZE, faces.CODE) - left
+                    page.marks.push(lay.Mark { x: x + gutter + 14.0 + left, y: at + 1.0, w, h: scribe.CODE_HIGH - 2.0, fill: skin.over(h.back, color, if s.dark { 0.28 } else { 0.19 }), radius: 3.0 })
+                }
+            }
+        }
+        if each.number > 0 {
+            let number = "${each.number}"
+            let w = r.width(number, 12.0, faces.CODE)
+            page.runs.push(lay.Run { x: x + gutter - 6.0 - w, y: at, w, h: scribe.CODE_HIGH, text: number, size: 12.0, face: faces.CODE, ink: if each.kind is .Add { s.good_text } else if each.kind is .Remove { s.bad_text } else { s.dim(0.65) }, apart: true })
+        }
+        let own = changes.diff_mark(each.kind)
+        if own != " " { let _ = page.line(mut r, own, 12.0, faces.CODE, if each.kind is .Add { s.good_text } else { s.bad_text }, x + gutter + 1.0, at, 12.0, scribe.CODE_HIGH) }
+        let tall = scribe.colored(mut page, mut r, s, line, spans, x + gutter + 14.0, at, fits)
+        if !(each.kind is .Same) { page.marks[mark].h = tall }
+        at += tall
+    }
+    at - y
+}

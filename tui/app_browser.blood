@@ -40,7 +40,7 @@ pub fn App.browser_key(mut a: App, key: keys.Key) -> bool {
         return true
     }
     if pastes(key) {
-        a.client.work(.Clipboard, act.back("path"))
+        a.client.work(.Clipboard, act.back("path", ""))
         return true
     }
     a.folder_key(key)

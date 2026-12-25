@@ -1,0 +1,265 @@
+/// What is open over the window: the palette and the other lists, the folder browser, a text that is asked
+/// for, the menus, and what is said for a while.
+namespace over_view
+
+/// Lays a sheet over the window that keeps the pointer from what is under it. `dim` darkens that.
+pub fn sheet(mut v: ui.View<gui.Msg>, a: gui.App, key: str, dim: bool, body: |mut ui.View<gui.Msg>| -> ()) {
+    let s = a.skin
+    // Colors are mixed by their light here, so each side needs a part of its own to look as T3 Code does.
+    let shade = if s.dark { s.canvas.with_alpha(0.88) } else { s.canvas.with_alpha(0.36) }
+    let style = v.style(parts.still(ui.Style { overlay: true, blocks_input: true, bg: if dim { .Some(shade) } else { .None } }))
+    let g = v.open_stack(key, ui.Box { w: .Fill, h: .Fill, style })
+    body(mut v)
+    v.end(move g)
+}
+
+pub fn draw(mut v: ui.View<gui.Msg>, a: gui.App) {
+    if a.client.picker.on {
+        sheet(mut v, a, "picker", a.anchor is .None) { mut v => if a.client.picker.lists.len() == 0 { ask(mut v, a) } else { picker(mut v, a) } }
+    } else if a.client.browser.on {
+        sheet(mut v, a, "browser", true) { mut v => browser(mut v, a) }
+    }
+    if a.menu.on { sheet(mut v, a, "menu", false) { mut v => menu(mut v, a) } }
+    toast(mut v, a)
+    tip(mut v, a)
+}
+
+/// The keys at the foot of a list, and what they do. It is painted on the frame, so before its rows.
+priv fn hints(mut v: ui.View<gui.Msg>, a: gui.App, r: ui.Rect, all: Vec<(str, str)>) {
+    let s = a.skin
+    let y = r.h - gui.HINTS
+    let back = skin.over(s.card, s.text, 0.025)
+    parts.fill(mut v, 1.0, y, r.w - 2.0, gui.HINTS - 1.0, back, 15.0)
+    parts.fill(mut v, 1.0, y, r.w - 2.0, 16.0, back, 0.0)
+    parts.fill(mut v, 1.0, y, r.w - 2.0, 1.0, skin.over(s.card, s.text, 0.08), 0.0)
+    let x: f32 = 16.0
+    for (key, does) in all {
+        let w = std.f32.max(20.0, glyph.width(key).to_f32() * 6.6 + 10.0)
+        parts.keycap(mut v, a, key, x + w, y + 9.0, w, back)
+        x += w
+        if does == "" {
+            x += 4.0
+            continue
+        }
+        parts.text(mut v, a, does, x + 6.0, y, 120.0, gui.HINTS, parts.ink(12.0, faces.MEDIUM, s.muted))
+        x += 6.0 + glyph.width(does).to_f32() * 6.4 + 16.0
+    }
+}
+
+/// The frame of a list, with what is typed at its top.
+priv fn frame(mut v: ui.View<gui.Msg>, a: gui.App, which: str, hint: str, place: gui.Place, body: |mut ui.View<gui.Msg>| -> ()) {
+    let s = a.skin
+    let r = a.plan.over
+    let radius: f32 = if a.anchor is .Some(_) { 12.0 } else { 16.0 }
+    parts.at(mut v, "frame", 0, r, ui.Style { clip_children: true, ..parts.raised(s, radius) }) { mut v =>
+        if a.ask > 0.0 {
+            parts.icon(mut v, a, which, 16.0, 14.0, 16.0, s.muted)
+            parts.fill(mut v, 1.0, a.ask - 1.0, r.w - 2.0, 1.0, skin.over(s.card, s.text, 0.08), 0.0)
+        }
+        body(mut v)
+    }
+    if a.ask > 0.0 { parts.field(mut v, a, place, hint, s.text, s.muted) }
+    parts.bar(mut v, a, "list-bar", a.list, r.x + r.w - 8.0, a.plan.rows.y)
+}
+
+/// The rows of the open list that are in view, by their names.
+priv fn rows(mut v: ui.View<gui.Msg>, a: gui.App, count: u64, tail: f32, name: |u64| -> str, row: |mut ui.View<gui.Msg>, u64, f32| -> ()) {
+    let r = a.plan.rows
+    let at = a.list.at
+    let first: u64 = 0
+    while first + 1 < count && a.slots[first].y + gui.ROW <= at { first += 1 }
+    let end = first
+    while end < count && a.slots[end].y - (if a.slots[end].head == "" { 0.0 } else { gui.HEAD }) < at + r.h { end += 1 }
+    parts.at(mut v, "rows", 0, ui.Rect.new(0.0, a.ask, r.w, r.h), ui.Style { clip_children: true }) { mut v =>
+        if first >= end { return }
+        let above = if a.slots[first].head == "" { 0.0 } else { gui.HEAD }
+        let list = v.open_list("list", ui.Box { w: .Fill, h: .Fill }, ui.ListAt { first, end, anchor: first, top: a.slots[first].y - above - at, sticky: .None, count })
+        let had: Vec<str> = []
+        for i in first..end {
+            let head = a.slots[i].head.clone()
+            let up = if head == "" { 0.0 } else { gui.HEAD }
+            let cell = v.open_stack(parts.named(mut had, name(i)), ui.Box { w: .Fill, h: .Fixed(gui.ROW + up + (if i + 1 == count { tail } else { 0.0 })) })
+            if head != "" { parts.text(mut v, a, head, 16.0, 2.0, 200.0, up, parts.ink(12.0, faces.MEDIUM, a.skin.muted)) }
+            row(mut v, i, up)
+            v.end(move cell)
+        }
+        v.end(move list)
+    }
+}
+
+/// How a row of a list looks: chosen by the keys, or under the pointer.
+priv fn row_look(s: skin.Skin, on: bool) -> ui.Style {
+    let fill = skin.over(s.card, s.text, 0.09)
+    parts.lit(if on { .Some(fill) } else { .None }, fill, 8.0)
+}
+
+/// What an empty field of a list says: what the list is, or what it asks, where its hint says neither.
+priv fn hint_of(p: client.Picker) -> str {
+    if p.title != "" && (p.placeholder == "" || p.placeholder == "Search") { p.title.clone() } else { p.placeholder.clone() }
+}
+
+priv fn picker(mut v: ui.View<gui.Msg>, a: gui.App) {
+    let s = a.skin
+    let p: view client.Picker = a.client.picker
+    let r = a.plan.over
+    let palette = p.title == ""
+    frame(mut v, a, if palette { sign.SEARCH } else { sign.LIST_FILTER }, hint_of(p), .Query) { mut v =>
+        if a.anchor is .None { hints(mut v, a, r, [("↑", ""), ("↓", "Navigate"), ("Enter", "Select"), ("Esc", "Close")]) }
+        if a.choices.len() == 0 {
+            parts.text(mut v, a, if palette { "No matching commands or threads" } else { "Nothing found" }, 0.0, a.ask + 8.0, r.w, gui.ROW, parts.ink(13.0, faces.TEXT, s.muted).centered())
+        }
+        let count = a.choices.len()
+        rows(mut v, a, count, 8.0, |i| a.choices[i].label.clone()) { mut v, i, y =>
+            let each: view client.Choice = a.choices[i]
+            let on = p.at == i.to_i64()
+            let wide = r.w - 16.0
+            parts.control(mut v, "row", 0, ui.Rect.new(8.0, y, wide, gui.ROW), row_look(s, on), each.label, true, gui.at(.Choose, i.to_i64())) { mut v =>
+                v.describe(if on { ui.SELECTED | ui.SELECTABLE } else { ui.SELECTABLE }, each.label)
+                let which = signs.of_choice(each.kind, each.label)
+                let x: f32 = 8.0
+                if which != "" {
+                    parts.icon(mut v, a, which, 8.0, 8.0, 16.0, skin.over(s.card, s.muted, 0.9))
+                    x += 24.0
+                }
+                let end = wide - 8.0
+                if each.current {
+                    parts.icon(mut v, a, sign.CHECK, end - 15.0, 9.0, 14.0, s.text)
+                    end -= 24.0
+                }
+                if each.end != "" {
+                    let w = std.f32.max(20.0, a.slots[i].end_w + 10.0)
+                    if each.kind == "thread" {
+                        parts.text(mut v, a, each.end, end - 80.0, 0.0, 80.0, gui.ROW, parts.ink(12.0, faces.TEXT, s.muted).at_end())
+                    } else {
+                        parts.keycap(mut v, a, each.end, end, 6.0, w, s.card)
+                    }
+                    end -= w + 8.0
+                }
+                let label_w = a.slots[i].label_w
+                let room = end - x
+                let own = if each.detail == "" { room } else { std.f32.min(label_w + 3.0, room * 0.72) }
+                parts.text(mut v, a, format.one_line(each.label), x, 0.0, own, gui.ROW, parts.ink(14.0, faces.TEXT, s.text))
+                if each.detail != "" && room - own > 40.0 { parts.text(mut v, a, format.one_line(each.detail), x + own + 5.0, 0.0, room - own - 5.0, gui.ROW, parts.ink(12.0, faces.TEXT, skin.over(s.card, s.muted, 0.8))) }
+            }
+        }
+    }
+}
+
+/// Asks for a text.
+priv fn ask(mut v: ui.View<gui.Msg>, a: gui.App) {
+    let s = a.skin
+    let r = a.plan.over
+    let .Some(f) = a.field_at(.Query) else { return }
+    parts.at(mut v, "ask", 0, r, parts.raised(s, 16.0)) { mut v =>
+        parts.text(mut v, a, a.client.picker.title, 16.0, 14.0, r.w - 32.0, 28.0, parts.ink(16.0, faces.STRONG, s.text))
+        parts.frame(mut v, f.at.x - r.x, f.at.y - r.y, f.at.w, f.at.h, s.card, 8.0, s.primary)
+    }
+    parts.field(mut v, a, .Query, a.client.picker.placeholder, s.text, s.muted)
+    let y = r.y + r.h - 16.0 - 32.0
+    parts.button(mut v, a, "keep", ui.Rect.new(r.x + r.w - 16.0 - 76.0, y, 76.0, 32.0), "Save", .Primary, true, gui.at(.Choose, 0))
+    parts.button(mut v, a, "cancel", ui.Rect.new(r.x + r.w - 16.0 - 76.0 - 8.0 - 80.0, y, 80.0, 32.0), "Cancel", .Plain, true, gui.msg(.Close))
+}
+
+priv fn browser(mut v: ui.View<gui.Msg>, a: gui.App) {
+    let s = a.skin
+    let b: view browse.Browser = a.client.browser
+    let r = a.plan.over
+    let hint = if b.naming { "Name of the new folder" } else { "Pick a place to start, or type a path" }
+    frame(mut v, a, sign.FOLDER_PLUS, hint, .Path) { mut v =>
+        let count = b.rows.len()
+        let note = b.note()
+        let y = a.ask + 8.0 + count.to_f32() * gui.ROW - a.list.at
+        if note != "" { parts.text(mut v, a, note, 16.0, y, r.w - 32.0, gui.ROW, parts.ink(13.0, faces.TEXT, if b.failed() { s.bad_text } else { s.muted })) }
+        if b.loading() && b.slow(a.client.now) { head_view.turning(mut v, a, r.w - 32.0, 14.0, 16.0, s.muted) }
+        if b.busy || b.error != "" {
+            parts.fill(mut v, 1.0, r.h - gui.HINTS, r.w - 2.0, 1.0, skin.over(s.card, s.text, 0.08), 0.0)
+            parts.text(mut v, a, if b.busy { "Adding the project" } else { format.one_line(b.error) }, 16.0, r.h - gui.HINTS, r.w - 32.0, gui.HINTS, parts.ink(13.0, faces.TEXT, if b.busy { s.muted } else { s.bad_text }))
+        } else {
+            let keys: Vec<(str, str)> = [("Enter", "Open"), ("←", "Up"), ("Esc", if b.naming { "Back" } else { "Close" })]
+            hints(mut v, a, r, keys)
+        }
+        rows(mut v, a, count, 8.0, |i| b.rows[i].path.clone()) { mut v, i, y =>
+            let each: view browse.Row = b.rows[i]
+            let on = b.at == i.to_i64()
+            let wide = r.w - 16.0
+            let known = if each.kind == "add" || each.kind == "folder" { a.client.project_at(each.path) } else { "" }
+            let open = each.kind == "folder" || each.kind == "place"
+            let label = a.folder_label(i)
+            let detail = if open { "" } else if known != "" { "already a project" } else { each.path.clone() }
+            let end = if !open { "" } else if known != "" { "project" } else if b.repositories.contains(each.path) { "git" } else { each.detail.clone() }
+            let which = if open { sign.FOLDER } else if each.kind == "new" || each.kind == "create" { sign.FOLDER_PLUS } else if known != "" { sign.SQUARE_PEN } else { sign.PLUS }
+            parts.control(mut v, "row", 0, ui.Rect.new(8.0, y, wide, gui.ROW), row_look(s, on), label, true, gui.at(.Folder, i.to_i64())) { mut v =>
+                parts.icon(mut v, a, which, 8.0, 8.0, 16.0, skin.over(s.card, s.muted, 0.9))
+                let own = std.f32.min(a.slots[i].label_w + 3.0, wide - 48.0)
+                parts.text(mut v, a, label, 32.0, 0.0, own, gui.ROW, parts.ink(14.0, if open { faces.TEXT } else { faces.MEDIUM }, s.text))
+                parts.text(mut v, a, detail, 32.0 + own + 6.0, 0.0, wide - own - 48.0, gui.ROW, parts.ink(12.0, faces.TEXT, s.muted))
+                parts.text(mut v, a, end, wide - 128.0, 0.0, 120.0, gui.ROW, parts.ink(12.0, faces.TEXT, s.muted).at_end())
+            }
+        }
+    }
+    if b.busy { return }
+    let x = r.x + r.w - 12.0
+    let y = r.y + r.h - gui.HINTS + 7.0
+    if b.can_create() { parts.button(mut v, a, "make", ui.Rect.new(x - 96.0, y, 96.0, 24.0), "New folder", .Ghost, true, gui.msg(.Make)) }
+}
+
+priv fn menu(mut v: ui.View<gui.Msg>, a: gui.App) {
+    let r = a.plan.menu
+    parts.at(mut v, "menu", 0, r, parts.raised(a.skin, 8.0)) { mut v =>
+        let y: f32 = 4.0
+        for i in 0..a.menu.items.len() {
+            entry(mut v, a, a.menu.items[i], i, y, r.w - 8.0)
+            y += a.menu.items[i].tall()
+        }
+    }
+}
+
+/// A line of the menu, `wide` wide.
+priv fn entry(mut v: ui.View<gui.Msg>, a: gui.App, each: gui.Item, n: u64, from: f32, wide: f32) {
+    let s = a.skin
+    let y = from
+    if each.apart {
+        parts.at(mut v, "line", n, ui.Rect.new(8.0, y + 4.0, wide - 8.0, 1.0), parts.plain(s.card_line, 0.0)) { _v => }
+        y += 9.0
+    }
+    let two = each.detail != ""
+    let tall = if two { gui.ENTRY_TWO } else { gui.ENTRY }
+    if each.head {
+        parts.at(mut v, "head", n, ui.Rect.new(4.0, y, wide, tall), ui.Style {}) { mut v => parts.text(mut v, a, each.label, 8.0, 0.0, wide - 16.0, tall, parts.ink(12.0, faces.MEDIUM, s.muted)) }
+        return
+    }
+    let on = a.menu.at == n.to_i64()
+    let color = if each.bad { s.bad_text } else { s.text }
+    parts.control(mut v, "item", n, ui.Rect.new(4.0, y, wide, tall), parts.lit(if on { .Some(s.card_hover) } else { .None }, s.card_hover, 4.0), each.label, true, gui.at(.Pick, n.to_i64())) { mut v =>
+        let x: f32 = 8.0
+        if each.sign != "" {
+            parts.icon(mut v, a, each.sign, 8.0, (tall - 16.0) / 2.0, 16.0, if each.bad { s.bad_text } else { s.muted })
+            x += 24.0
+        }
+        parts.text(mut v, a, each.label, x, if two { 3.0 } else { 0.0 }, wide - x - 8.0, if two { 20.0 } else { tall }, parts.ink(14.0, faces.TEXT, color))
+        if two { parts.text(mut v, a, each.detail, x, 22.0, wide - x - 8.0, 16.0, parts.ink(12.0, faces.TEXT, s.muted)) }
+        if each.chosen { parts.icon(mut v, a, sign.CHECK, wide - 22.0, (tall - 14.0) / 2.0, 14.0, s.text) } else { parts.text(mut v, a, each.key, wide - 112.0, 0.0, 104.0, tall, parts.ink(12.0, faces.TEXT, s.muted).at_end()) }
+    }
+}
+
+priv fn toast(mut v: ui.View<gui.Msg>, a: gui.App) {
+    let r = a.plan.toast
+    if r.w <= 0.0 { return }
+    let s = a.skin
+    let t: view client.Toast = a.client.toast
+    parts.at(mut v, "toast", 0, r, parts.raised(s, 8.0)) { mut v =>
+        parts.icon(mut v, a, if t.bad { sign.CIRCLE_ALERT } else { sign.CIRCLE_CHECK }, 14.0, 14.0, 16.0, if t.bad { s.bad_text } else { s.good_text })
+        parts.lines(mut v, a, t.text, a.toast_rows, 40.0, 12.0, 20.0, parts.ink(14.0, faces.TEXT, s.text))
+    }
+    let quiet = parts.Quiet { color: s.muted, over: s.text, fill: s.card_hover, size: 14.0, radius: 6.0 }
+    parts.sign_button(mut v, a, "hush", ui.Rect.new(r.x + r.w - 34.0, r.y + 10.0, 24.0, 24.0), sign.X, "Close", quiet, gui.msg(.Hush))
+}
+
+priv fn tip(mut v: ui.View<gui.Msg>, a: gui.App) {
+    let r = a.plan.tip
+    if r.w <= 0.0 { return }
+    let s = a.skin
+    parts.at(mut v, "tip", 0, r, ui.Style { overlay: true, blocks_input: false, shadow_blur: 8.0, shadow_dy: 3.0, shadow_alpha: 0.12, ..parts.raised(s, 6.0) }) { mut v =>
+        parts.text(mut v, a, a.tip.text, 8.0, 0.0, r.w - 12.0, r.h, parts.ink(12.0, faces.TEXT, s.text))
+    }
+}

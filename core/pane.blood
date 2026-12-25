@@ -198,7 +198,8 @@ const TOLD: [u64; 10] = [1, 6, 7, 25, 1000, 1002, 1003, 1006, 1049, 2004]
 
 /// What the program is told of what `vt` answers, or "". `vt` can do more than this shows, so what
 /// would make the program count on that stays unsaid.
-priv fn answered(said: str) -> str {
+priv fn answered(said: str, tells: bool) -> str {
+    if tells && (said.starts_with("\x1b]10;") || said.starts_with("\x1b]11;")) { return said.clone() }
     if said.starts_with("\x1b[?") && said.ends_with("$$y") {
         let mode: u64 = std.num.parse_u64(said[3..said.find(";") ?? 3]) catch { _ => 0 }
         for each in TOLD {
@@ -261,6 +262,8 @@ pub struct Terminal {
     priv screen: vt.Terminal
     /// Whether `settle` is still to be called.
     priv sizing: bool = false
+    /// Whether a program that asks for the colors of the text and behind it is told them.
+    priv tells: bool = false
     /// The rows it had when it last changed.
     priv seen: i64 = 0
     /// Typed once it is ready: the command of a script.
@@ -309,6 +312,18 @@ pub fn Terminal.none() -> Terminal { Terminal { on: false, ..Terminal.open("", "
 pub fn Terminal.columns(t: Terminal) -> i64 { t.screen.cols().to_i64() }
 
 pub fn Terminal.rows(t: Terminal) -> i64 { t.screen.rows().to_i64() }
+
+/// Takes the colors it is drawn in, for a program that asks for them to choose its own.
+pub fn Terminal.set_colors(mut t: Terminal, text: vt.Rgb, back: vt.Rgb, dark: bool) {
+    if t.tells && t.screen.palette.base_bg == back && t.screen.palette.base_fg == text { return }
+    t.tells = true
+    t.screen.palette.base_fg = text
+    t.screen.palette.base_bg = back
+    t.screen.set_color_scheme(if dark { .Dark } else { .Light })
+}
+
+/// The shape the program gave its cursor.
+pub fn Terminal.cursor_shape(t: Terminal) -> vt.CursorShape { t.screen.cursor().shape }
 
 /// How the program set the terminal: what `key_bytes` and `mouse_bytes` go by.
 pub fn Terminal.modes(t: Terminal) -> vt.Modes { t.screen.modes }
@@ -372,7 +387,7 @@ priv fn Terminal.write(mut t: Terminal, data: str) -> str {
     let events: Vec<vt.Event> = []
     t.screen.drain_events(mut events)
     for event in events {
-        if event is .Reply(bytes) { out.push(answered(std.text.from_utf8_lossy(bytes.view_of()))) }
+        if event is .Reply(bytes) { out.push(answered(std.text.from_utf8_lossy(bytes.view_of()), t.tells)) }
     }
     out
 }

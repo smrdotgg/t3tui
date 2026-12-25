@@ -1,0 +1,317 @@
+/// What a thread shows, in rows: what was said, and between that the agent's work, which is folded into
+/// one row for each finished turn, as T3 Code does it. Here is only which rows there are; `entry` says how
+/// they look.
+namespace story
+
+@derive(Copy, Eq, Show)
+pub enum Kind {
+    /// There is more before what is loaded.
+    Earlier
+    /// What a person wrote, an automation, or another thread.
+    Said
+    /// What the agent said.
+    Reply
+    Plan
+    /// The row that stands for the work of a finished turn, and the one over a turn that goes on.
+    Head
+    Going
+    /// One step of the agent, or several in one row.
+    Step
+    Batch
+    /// Another agent it started.
+    Agent
+    Todo
+    /// A question that was answered.
+    Asked
+    /// What waits for a person's yes or no.
+    Approval
+    /// Anything else that happened.
+    Note
+    /// Nothing else says that the agent is at it.
+    Thinking
+    /// Messages on their way, and those that wait for the turn to end.
+    Sending
+    Queued
+    /// The thread could not be read.
+    Problem
+}
+
+/// A number of its own for each.
+pub fn Kind.number(k: Kind) -> u64 {
+    match k {
+        .Earlier => 1
+        .Said => 2
+        .Reply => 3
+        .Plan => 4
+        .Head => 5
+        .Going => 6
+        .Step => 7
+        .Batch => 8
+        .Agent => 9
+        .Todo => 10
+        .Asked => 11
+        .Approval => 12
+        .Note => 13
+        .Thinking => 14
+        .Sending => 15
+        .Queued => 16
+        .Problem => 17
+    }
+}
+
+pub struct Part {
+    pub kind: Kind
+    /// Its own name, by which it is opened and closed.
+    pub id: str
+    /// The places of its items in the thread.
+    pub at: Vec<u64> = []
+    pub open: bool = false
+    /// Whether it is in an opened batch.
+    pub deep: bool = false
+    pub text: str = ""
+    /// Whether it goes on.
+    pub live: bool = false
+    /// Whether it is the last reply of a finished turn.
+    pub ends: bool = false
+    /// Whether another message is right above it, or right below.
+    pub under: bool = false
+    pub over: bool = false
+    /// When it began.
+    pub from: i64 = 0
+}
+
+/// What came after a message, up to the next one.
+struct Turn {
+    places: Vec<u64> = []
+    run: str = ""
+    /// Whether that message went into a turn that went on.
+    steer: bool = false
+    /// When the message was sent.
+    from: i64 = 0
+}
+
+/// How the row of a finished turn, and of a batch, is called.
+const TURN: str = "turn:"
+
+/// The rows of a thread. `turned` has the names of those that a person opened or closed.
+pub fn parts(m: store.ThreadModel, turned: Vec<str>) -> Vec<Part> {
+    let out: Vec<Part> = []
+    if m.has_more { out.push(Part { kind: .Earlier, id: "earlier", live: m.loading_history }) }
+    let live = if m.active_run() is .Some(run) { js.str(run, "id") } else { "" }
+    let turn = Turn {}
+    let last = ""
+    for i in 0..m.items.len() {
+        let item: view store.Item = m.items[i]
+        if !m.shows(item) || silent(m, item) { continue }
+        if item.kind == "user_message" {
+            end(mut out, m, turn, turned, live, false)
+            let count = out.len()
+            let under = count > 0 && out[count - 1].kind is .Said
+            if under { out[count - 1].over = true }
+            let id = item.id.clone()
+            out.push(Part { kind: .Said, id: id.clone(), at: [i], under, open: turned.contains(id) })
+            turn = Turn { steer: item.run_id != "" && item.run_id == last, from: began(item) }
+        } else {
+            turn.places.push(i)
+            if turn.run == "" { turn.run = item.run_id.clone() }
+        }
+        if item.run_id != "" { last = item.run_id.clone() }
+    }
+    end(mut out, m, turn, turned, live, true)
+    if m.error != "" { out.push(Part { kind: .Problem, id: "problem", text: m.error.clone() }) }
+    for each in m.queued() { out.push(Part { kind: .Queued, id: "queued:${each.run_id}", text: each.text.clone() }) }
+    out
+}
+
+priv fn began(item: store.Item) -> i64 {
+    let at = store.time(item.raw, "startedAt")
+    if at > 0 { at } else { store.time(item.raw, "createdAt") }
+}
+
+/// Whether an item has nothing to say here: what waits for an answer is said elsewhere.
+priv fn silent(m: store.ThreadModel, item: store.Item) -> bool {
+    match item.kind {
+        "run_interrupt_request" | "checkpoint" => true
+        "assistant_message" | "sent_message" => format.trimmed(store.text(item.raw, "text")) == ""
+        "reasoning" => format.trimmed(store.text(item.raw, "text")) == "" && !fold.goes_on(item)
+        "user_input_request" => awaits(m, item)
+        _ => false
+    }
+}
+
+/// Whether a request was not answered yet.
+pub fn awaits(m: store.ThreadModel, item: store.Item) -> bool {
+    match m.requests.get_view(store.text(item.raw, "requestId")) {
+        .Some(request) => store.text(request, "status") == "pending"
+        .None => item.status != "completed"
+    }
+}
+
+/// Whether an item stays in sight when the work of its turn is folded.
+priv fn stays(item: store.Item) -> bool {
+    match item.kind {
+        "error" => item.status == "failed"
+        "user_input_request" | "proposed_plan" | "thread_created" | "secret_request" | "link_request" | "feedback_request" | "handoff_request" | "notification" => true
+        "subagent" => fold.goes_on(item)
+        _ => false
+    }
+}
+
+/// Ends a turn: puts its rows after the message it began with.
+priv fn end(mut out: Vec<Part>, m: store.ThreadModel, turn: Turn, turned: Vec<str>, live: str, last: bool) {
+    if live != "" && (last || turn.run == live) {
+        if !turn.steer {
+            let from = if m.runs.get_view(live) is .Some(run) { run_began(run) } else { 0 }
+            out.push(Part { kind: .Going, id: "going", live: true, from })
+        }
+        rows(mut out, m, turn.places, turned, true)
+        // Neither is it at anything while it waits for the person.
+        if last && m.pending_request().is_none() && !shows_life(m, turn.places) {
+            let agents: i64 = 0
+            for at in turn.places { if m.items[at].kind == "subagent" && fold.goes_on(m.items[at]) { agents += 1 } }
+            out.push(Part { kind: .Thinking, id: "thinking", live: true, text: if agents == 0 { "Thinking" } else if agents == 1 { "Waiting on a subagent" } else { "Waiting on $agents subagents" } })
+        }
+        return
+    }
+    if turn.places.len() == 0 { return }
+    let answer: i64 = -1
+    let squeezed: i64 = -1
+    let stopped = false
+    for at in turn.places {
+        let kind: view str = m.items[at].kind
+        if kind == "assistant_message" || kind == "sent_message" { answer = at.to_i64() }
+        if kind == "compaction" { squeezed = at.to_i64() }
+        if kind == "run_interrupt_result" { stopped = true }
+    }
+    if m.runs.get_view(turn.run) is .Some(run) && store.text(run, "status") == "interrupted" { stopped = true }
+    let seen: Vec<u64> = []
+    let folded: u64 = 0
+    for at in turn.places {
+        if at.to_i64() >= answer || at.to_i64() == squeezed || stays(m.items[at]) { seen.push(at) } else if m.items[at].kind != "compaction" { folded += 1 }
+    }
+    if folded == 0 {
+        rows(mut out, m, turn.places, turned, false)
+    } else {
+        let id = "$TURN${m.items[turn.places[0]].id}"
+        // One that was just stopped shows how far it came.
+        let open = (stopped && last) != turned.contains(id)
+        out.push(Part { kind: .Head, id, open, text: said_of(m, turn, stopped), from: turn.from })
+        rows(mut out, m, if open { turn.places } else { seen }, turned, false)
+    }
+    // The buttons are below the last thing the agent said.
+    let at = out.len()
+    while at > 0 {
+        at -= 1
+        if out[at].kind is .Reply {
+            out[at].ends = true
+            return
+        }
+        if out[at].kind is .Said | .Head | .Plan { return }
+    }
+}
+
+priv fn run_began(run: std.json.Value) -> i64 {
+    let at = store.time(run, "startedAt")
+    if at > 0 { at } else { store.time(run, "requestedAt") }
+}
+
+/// How long a finished turn took.
+priv fn said_of(m: store.ThreadModel, turn: Turn, stopped: bool) -> str {
+    let from = turn.from
+    let to: i64 = 0
+    for at in turn.places { to = std.num.max(to, store.time(m.items[at].raw, "completedAt")) }
+    if !turn.steer {
+        if m.runs.get_view(turn.run) is .Some(run) {
+            let began = run_began(run)
+            let done = store.time(run, "completedAt")
+            if began > 0 && done > 0 {
+                from = began
+                to = done
+            }
+        }
+    }
+    let took = if from > 0 && to >= from + 1000 { format.took(to - from) } else { "" }
+    if stopped { return if took == "" { "You stopped this response" } else { "You stopped after $took" } }
+    let verb = if turn.steer { "Continued" } else { "Worked" }
+    if took == "" { verb } else { "$verb for $took" }
+}
+
+/// Whether one of the last rows says by itself that something goes on.
+priv fn shows_life(m: store.ThreadModel, places: Vec<u64>) -> bool {
+    for at in places {
+        let item: view store.Item = m.items[at]
+        if fold.goes_on(item) && item.kind != "subagent" && item.kind != "todo_list" { return true }
+    }
+    false
+}
+
+/// What an item is where it stands alone, or `.None` where it is a step like others.
+priv fn alone(m: store.ThreadModel, item: store.Item) -> Option<Kind> {
+    match item.kind {
+        "assistant_message" | "sent_message" => .Some(.Reply)
+        "proposed_plan" => .Some(.Plan)
+        "todo_list" => .Some(.Todo)
+        "subagent" => .Some(.Agent)
+        "user_input_request" => .Some(.Asked)
+        "approval_request" => if awaits(m, item) { .Some(.Approval) } else { .None }
+        _ => if fold.is_work(item) { .None } else { .Some(.Note) }
+    }
+}
+
+priv fn rows(mut out: Vec<Part>, m: store.ThreadModel, places: Vec<u64>, turned: Vec<str>, live: bool) {
+    let batch: Vec<u64> = []
+    for at in places {
+        let item: view store.Item = m.items[at]
+        let going = live && fold.goes_on(item)
+        let id = item.id.clone()
+        match alone(m, item) {
+            .Some(kind) => {
+                flush(mut out, m, std.mem.replace(mut batch, []), turned)
+                // What is left to do is open while the agent is at it.
+                out.push(Part { kind, id: id.clone(), at: [at], open: (kind is .Todo && live) != turned.contains(id), live: going })
+            }
+            .None => {
+                if !going {
+                    batch.push(at)
+                    continue
+                }
+                flush(mut out, m, std.mem.replace(mut batch, []), turned)
+                out.push(Part { kind: .Step, id: id.clone(), at: [at], open: turned.contains(id), live: true })
+            }
+        }
+    }
+    flush(mut out, m, batch, turned)
+}
+
+/// Puts steps that follow one another in one row, with a row for each below it while that is open.
+priv fn flush(mut out: Vec<Part>, m: store.ThreadModel, move batch: Vec<u64>, turned: Vec<str>) {
+    if batch.len() == 0 { return }
+    let first = m.items[batch[0]].id.clone()
+    if batch.len() == 1 {
+        out.push(Part { kind: .Step, open: turned.contains(first), id: first, at: batch })
+        return
+    }
+    let id = "${fold.FOLD}$first"
+    let open = turned.contains(id)
+    out.push(Part { kind: .Batch, id, at: batch.clone(), open })
+    if !open { return }
+    for at in batch {
+        let own = m.items[at].id.clone()
+        out.push(Part { kind: .Step, open: turned.contains(own), id: own, at: [at], deep: true })
+    }
+}
+
+pub fn is_work(kind: Kind) -> bool { kind is .Step | .Batch | .Agent | .Todo | .Note | .Thinking }
+
+/// The room between a row and the next one.
+pub fn gap(one: Part, next: Part) -> f32 {
+    match one.kind {
+        .Earlier => 16.0
+        .Said => if next.kind is .Said { 4.0 } else { 16.0 }
+        .Reply => if one.ends { 16.0 } else { 10.0 }
+        .Head | .Going => 6.0
+        .Sending | .Queued => 12.0
+        .Plan | .Approval | .Asked => 12.0
+        _ => if is_work(next.kind) { 0.0 } else { 10.0 }
+    }
+}

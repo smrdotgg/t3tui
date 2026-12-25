@@ -1,0 +1,53 @@
+/// Asks for a server to work with: the first thing there is, or over the window for another one.
+namespace connect_view
+
+pub fn draw(mut v: ui.View<gui.Msg>, a: gui.App) {
+    let r = a.plan.over
+    if !a.client.connect.on || a.client.picker.on || r.w <= 0.0 { return }
+    let s = a.skin
+    let c: view client.Connect = a.client.connect
+    let first = !a.client.session.on
+    // Whether it asks for the machine of a link that only leads there.
+    let away = c.link != ""
+    let shade = if first { s.canvas } else if s.dark { s.canvas.with_alpha(0.88) } else { s.canvas.with_alpha(0.36) }
+    let style = v.style(parts.still(ui.Style { overlay: true, blocks_input: true, bg: .Some(shade) }))
+    let g = v.open_stack("connect", ui.Box { w: .Fill, h: .Fill, style })
+    let .Some(f) = a.field_at(.Link) else {
+        v.end(move g)
+        return
+    }
+    parts.at(mut v, "card", 0, r, parts.raised(s, 16.0)) { mut v =>
+        let (title, one, two): (str, str, str) = if away {
+            ("Where is that server?", "The link names an address that only the server's own", "machine can reach. Type the SSH host you use for it.")
+        } else {
+            ("Connect to a server", "Type an SSH host, and T3 Desk pairs through it. Or run", "“t3 pair” on the server and paste the link it prints.")
+        }
+        parts.text(mut v, a, title, 24.0, 22.0, r.w - 48.0, 28.0, parts.ink(20.0, faces.STRONG, s.text))
+        parts.text(mut v, a, one, 24.0, 56.0, r.w - 40.0, 20.0, parts.ink(14.0, faces.TEXT, s.muted))
+        parts.text(mut v, a, two, 24.0, 76.0, r.w - 40.0, 20.0, parts.ink(14.0, faces.TEXT, s.muted))
+        parts.frame(mut v, f.at.x - r.x, f.at.y - r.y, f.at.w, f.at.h, s.canvas, 8.0, if c.error == "" { s.primary } else { s.bad })
+        if c.error != "" { parts.lines(mut v, a, c.error, a.error_rows, 24.0, gui.LINK_FOOT + 6.0, 18.0, parts.ink(13.0, faces.TEXT, s.bad_text)) }
+    }
+    parts.field(mut v, a, .Link, if away { "you@server" } else { "you@server or http://…/pair#token=…" }, s.text, s.muted)
+    let y = r.y + gui.LINK_FOOT + a.error_rows.len().to_f32() * 18.0 + 14.0
+    let right = r.x + r.w - 24.0
+    parts.button(mut v, a, "connect", ui.Rect.new(right - 100.0, y, 100.0, 32.0), if c.busy { "Connecting" } else { "Connect" }, .Primary, !c.busy && format.trimmed(c.typed) != "", gui.msg(.Connect))
+    if !first || away { parts.button(mut v, a, "cancel", ui.Rect.new(right - 100.0 - 8.0 - 80.0, y, 80.0, 32.0), "Cancel", .Plain, true, gui.msg(.Close)) }
+    let count = std.num.min(a.client.config.servers.len(), gui.KNOWN)
+    if count > 0 {
+        let top = y + 32.0 + 16.0
+        parts.at(mut v, "known", 0, ui.Rect.new(r.x + 1.0, top, r.w - 2.0, 28.0), ui.Style {}) { mut v =>
+            parts.fill(mut v, 0.0, 0.0, r.w - 2.0, 1.0, s.card_line, 0.0)
+            parts.text(mut v, a, "Servers you used", 23.0, 8.0, 200.0, 20.0, parts.ink(12.0, faces.MEDIUM, s.muted))
+        }
+        for i in 0..count {
+            let each: view config.Server = a.client.config.servers[i]
+            parts.control(mut v, "server", i, ui.Rect.new(r.x + 12.0, top + 32.0 + i.to_f32() * 40.0, r.w - 24.0, 38.0), parts.lit(.None, s.card_hover, 8.0), each.name, true, gui.at(.UseServer, i.to_i64())) { mut v =>
+                parts.icon(mut v, a, sign.SERVER, 12.0, 11.0, 16.0, s.muted)
+                parts.text(mut v, a, each.name, 38.0, 0.0, 160.0, 38.0, parts.ink(14.0, faces.MEDIUM, s.text))
+                parts.text(mut v, a, if each.ssh == "" { each.base.clone() } else { each.ssh.clone() }, 200.0, 0.0, r.w - 24.0 - 212.0, 38.0, parts.ink(12.0, faces.TEXT, s.muted).at_end())
+            }
+        }
+    }
+    v.end(move g)
+}

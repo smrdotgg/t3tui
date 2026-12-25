@@ -1,0 +1,338 @@
+/// The usage page: what the agents used, as a sum, a chart and tables, or how much of each account's limits
+/// is gone. Here is where it all goes, counted from the top left of what scrolls; `figures_view` draws it.
+namespace gui
+
+/// How high the chart is, and the room for its figures at the left.
+pub const CHART: f32 = 224.0
+pub const GUTTER: f32 = 56.0
+/// The column with the sum, beside the chart.
+pub const SUMS: f32 = 288.0
+/// The heights of rows.
+pub const AGENT_ROW: f32 = 62.0
+pub const MODEL_ROW: f32 = 50.0
+pub const TIME_ROW: f32 = 36.0
+pub const TABLE_HEAD: f32 = 32.0
+pub const ASKED_ROW: f32 = 62.0
+pub const LIMIT_ROW: f32 = 100.0
+/// How wide the question is which agents may be read.
+pub const ASKED_WIDE: f32 = 440.0
+
+/// What the page shows.
+@derive(Copy, Eq, Show)
+pub enum Stage {
+    Reading
+    /// There is nothing but an error.
+    Failed
+    /// Which agents may be read is asked first.
+    Asks
+    /// Nothing was used in that time.
+    Empty
+    Read
+    Limits
+    NoLimits
+}
+
+/// A paragraph.
+pub struct Saying {
+    pub text: str
+    pub rows: Vec<lay.Row>
+    pub bad: bool
+    pub y: f32
+}
+
+pub struct Chart {
+    /// Where the bars are, and how far it is from one to the next.
+    pub at: ui.Rect = NOWHERE
+    pub step: f32 = 0.0
+    pub sums: Vec<f64> = []
+    pub axis: usage.Scale = usage.Scale {}
+    /// The bar under the pointer, or the one that the keys chose, or -1.
+    pub over: i64 = -1
+    pub held: i64 = -1
+}
+
+/// One part of what was used by its kind.
+pub struct Share {
+    pub label: str
+    pub said: str
+    pub value: f64
+    /// How strong its color is, from the page's to the text's.
+    pub part: f32
+    /// Where its words are.
+    pub x: f32 = 0.0
+    pub y: f32 = 0.0
+    pub label_w: f32 = 0.0
+}
+
+/// An account and its limits.
+pub struct Bill {
+    pub account: usage_limits.Account
+    pub y: f32
+    pub names_w: f32
+}
+
+/// A column of the table by time: one agent, or all that have none of their own.
+pub struct Column {
+    pub name: str
+    pub of: Vec<u64>
+}
+
+pub struct Figures {
+    pub stage: Stage = .Reading
+    pub metrics: Cuts = Cuts {}
+    pub periods: Cuts = Cuts {}
+    pub splits: Cuts = Cuts {}
+    /// Whether there is so little room that the periods are said short.
+    pub short: bool = false
+    pub says: Vec<Saying> = []
+    /// Whether the sum is beside the chart.
+    pub beside: bool = false
+    pub sums_y: f32 = 0.0
+    /// The one that took the most first, which is also at the foot of each bar.
+    pub agents: Vec<usage.AgentUse> = []
+    pub chart: Chart = Chart {}
+    /// How many of the totals are side by side.
+    pub totals_y: f32 = 0.0
+    pub across: i64 = 5
+    pub shares_y: f32 = 0.0
+    pub shares: Vec<Share> = []
+    pub table_y: f32 = 0.0
+    /// The models with the one that took the most first.
+    pub order: Vec<u64> = []
+    pub columns: Vec<Column> = []
+    pub bills: Vec<Bill> = []
+    pub tall: f32 = 0.0
+}
+
+/// Cost or tokens, whichever the page is of.
+pub fn value_of(metric: usage.Metric, cost: f64, tokens: f64) -> f64 { if metric is .Tokens { tokens } else { cost } }
+
+pub fn say_value(metric: usage.Metric, value: f64) -> str { if metric is .Tokens { usage.amount(value) } else { usage.usd(value) } }
+
+pub fn parts_of(metric: usage.Metric, slot: usage.Slot) -> view Vec<f64> { if metric is .Tokens { slot.tokens } else { slot.cost } }
+
+pub fn metric_names() -> Vec<str> {
+    let out: Vec<str> = []
+    for each in usage.METRICS { out.push(each.1.clone()) }
+    out
+}
+
+pub fn App.period_names(a: App) -> Vec<str> {
+    let out: Vec<str> = []
+    for each in usage.PERIODS { out.push(if !a.figures.short { each.1.clone() } else if each.0 == 1 { "24h" } else { "${each.0}d" }) }
+    out
+}
+
+pub fn App.split_names(a: App) -> Vec<str> { ["Model", if a.client.usage.days == 1 { "Hour" } else { "Day" }] }
+
+/// The days or the hours that are shown, or "".
+pub fn App.range(a: App) -> str {
+    let .Some(s) = usage.summary(a.client) else { return "" }
+    if a.client.usage.metric is .Limits || s.slots.len() < 2 { return "" }
+    if a.client.usage.days == 1 { return "Since yesterday, ${s.slots[0].label}" }
+    "${s.slots[0].label} to ${s.slots[s.slots.len() - 1].label}"
+}
+
+fn App.lay_figures(mut a: App) needs { rule.Meter } {
+    let f = Figures {}
+    f.chart.over = a.figures.chart.over
+    f.chart.held = a.figures.chart.held
+    let r = a.paper.at
+    let limits = a.client.usage.metric is .Limits
+    f.short = r.w < 900.0
+    a.figures.short = f.short
+    // The refresh and the close button are at the end of the strip.
+    f.metrics = a.cut(metric_names(), r.x + r.w - 84.0, r.y + 10.0)
+    if !limits { f.periods = a.cut(a.period_names(), f.metrics.at.x - 8.0, r.y + 10.0) }
+    let y: f32 = 28.0
+    if a.client.usage.error != "" { y = a.say_there(mut f, a.client.usage.error, true, y) + 12.0 }
+    if limits { y = a.lay_limits(mut f, y) } else { y = a.lay_used(mut f, y) }
+    f.tall = y + 40.0
+    a.figures = f
+    a.paper.roll.fit(a.paper.body.h, a.figures.tall)
+}
+
+/// Adds a paragraph at `y`, and gives where it ends.
+fn App.say_there(mut a: App, mut f: Figures, text: str, bad: bool, y: f32) -> f32 needs { rule.Meter } {
+    let rows = lay.rows(text, mut a.ruler, 14.0, faces.TEXT, std.f32.min(720.0, a.paper.wide))
+    let end = y + rows.len().to_f32() * 20.0
+    f.says.push(Saying { text: text.clone(), rows, bad, y })
+    end
+}
+
+fn App.lay_used(mut a: App, mut f: Figures, top: f32) -> f32 needs { rule.Meter } {
+    let y = top
+    let wide = a.paper.wide
+    if usage.kept_at(a.client) < 0 {
+        f.stage = if a.client.usage.error != "" && !usage.loading(a.client) { .Failed } else { .Reading }
+        return y + 420.0
+    }
+    let asked = usage.asked(a.client).len()
+    if asked > 0 {
+        f.stage = .Asks
+        return y + 150.0 + asked.to_f32() * ASKED_ROW + 80.0
+    }
+    let notes: Vec<str> = []
+    if usage.summary(a.client) is .Some(s) {
+        for note in s.notes { notes.push(note.clone()) }
+        if s.unpriced > 0 { notes.push("${usage.percent(s.unpriced.to_f64() / std.num.max(1, s.records).to_f64())} of the records have no known price, so the cost leaves them out.") }
+        f.stage = if s.tokens == 0.0 && s.cost == 0.0 { .Empty } else { .Read }
+    }
+    for note in notes { y = a.say_there(mut f, note, false, y) + 12.0 }
+    if f.stage is .Empty { return y + 200.0 }
+    if notes.len() > 0 { y += 8.0 }
+    f.beside = wide >= 720.0
+    f.sums_y = y
+    a.count_up(mut f)
+    let sums = 76.0 + f.agents.len().to_f32() * AGENT_ROW
+    let chart_x = if f.beside { SUMS + 24.0 } else { 0.0 }
+    let chart_y = if f.beside { y } else { y + sums + 8.0 }
+    f.chart.at = ui.Rect.new(chart_x + GUTTER, chart_y + 32.0, wide - chart_x - GUTTER, CHART)
+    f.chart.step = f.chart.at.w / std.num.max(1, f.chart.sums.len()).to_f32()
+    let chart_end = f.chart.at.y + CHART + 28.0
+    y = (if f.beside { std.f32.max(y + sums, chart_end) } else { chart_end }) + 24.0
+    // The totals.
+    f.totals_y = y
+    f.across = if wide >= 640.0 { 5 } else if wide >= 400.0 { 3 } else { 2 }
+    y += 28.0 + ((5 + f.across - 1) / f.across).to_f32() * 56.0 + 16.0
+    f.shares_y = y
+    let x: f32 = 0.0
+    let line: f32 = 0.0
+    for i in 0..f.shares.len() {
+        let label_w = a.ruler.width(f.shares[i].label, 12.0, faces.TEXT)
+        let w = 14.0 + label_w + 6.0 + a.ruler.width(f.shares[i].said, 12.0, faces.TEXT) + 18.0
+        if x > 0.0 && x + w > wide {
+            x = 0.0
+            line += 20.0
+        }
+        f.shares[i].x = x
+        f.shares[i].y = y + 48.0 + line
+        f.shares[i].label_w = label_w
+        x += w
+    }
+    y += 48.0 + line + 20.0 + 32.0
+    f.table_y = y
+    f.splits = a.cut(a.split_names(), wide, y)
+    y += 40.0 + TABLE_HEAD
+    if a.client.usage.by_time {
+        f.columns = a.columns_of(f.agents)
+        y + a.times().len().to_f32() * TIME_ROW
+    } else {
+        y + f.order.len().to_f32() * MODEL_ROW
+    }
+}
+
+/// Adds up what is not in the summary as it is shown, and puts it in order.
+fn App.count_up(a: App, mut f: Figures) {
+    let .Some(s) = usage.summary(a.client) else { return }
+    let metric = a.client.usage.metric
+    for agent in s.agents {
+        if value_of(metric, agent.cost, agent.tokens) > 0.0 { f.agents.push(agent) }
+    }
+    f.agents.sort_by(|left, right| value_of(metric, right.cost, right.tokens).cmp(value_of(metric, left.cost, left.tokens)))
+    let highest: f64 = 0.0
+    for slot in s.slots {
+        let sum = usage.sum(parts_of(metric, slot))
+        highest = std.f64.max(highest, sum)
+        f.chart.sums.push(sum)
+    }
+    f.chart.axis = usage.scale(highest, 4, if metric is .Tokens { 1.0 } else { 0.01 })
+    for i in 0..s.models.len() { f.order.push(i) }
+    f.order.sort_by(|left, right| {
+        let (one, other): (f64, f64) = (value_of(metric, s.models[left].cost, s.models[left].tokens), value_of(metric, s.models[right].cost, s.models[right].tokens))
+        other.cmp(one).then(s.models[right].tokens.cmp(s.models[left].tokens))
+    })
+    let kinds: Vec<(str, f64, f32)> = if metric is .Tokens {
+        [
+            ("Input", s.input, 0.6), ("Cache read", s.cached, 0.3), ("Cache write", s.written, 0.72), ("Thinking", s.thinking, 0.44)
+            (if s.thinking > 0.0 { "Other output" } else { "Output" }, s.output - s.thinking, 1.0)
+        ]
+    } else {
+        [("Input", s.costs.input, 0.6), ("Cache read", s.costs.cached, 0.3), ("Cache write", s.costs.written, 0.72), ("Output", s.costs.output, 1.0), ("Other", if s.costs.rest >= 0.005 { s.costs.rest } else { 0.0 }, 0.44)]
+    }
+    for (label, value, part) in kinds {
+        if value > 0.0 { f.shares.push(Share { label: label.clone(), said: say_value(metric, value), value, part }) }
+    }
+}
+
+/// The hours or days in which something was used, with the newest first.
+pub fn App.times(a: App) -> Vec<u64> {
+    let out: Vec<u64> = []
+    let .Some(s) = usage.summary(a.client) else { return out }
+    let left = s.slots.len()
+    while left > 0 {
+        left -= 1
+        if usage.sum(s.slots[left].tokens) + usage.sum(s.slots[left].cost) > 0.0 { out.push(left) }
+    }
+    out
+}
+
+/// How wide a column of the table by time is, and the one that says when.
+pub const COLUMN: f32 = 112.0
+pub const WHEN: f32 = 96.0
+
+/// The agents that get a column: as many as there is room for, and then the others in one.
+fn App.columns_of(a: App, agents: Vec<usage.AgentUse>) -> Vec<Column> {
+    let out: Vec<Column> = []
+    let fit = std.num.max(0, ((a.paper.wide - WHEN - COLUMN * 2.0) / COLUMN).to_i64()).to_u64()
+    if agents.len() < 2 || fit == 0 { return out }
+    let alone = if agents.len() <= fit { agents.len() } else { fit - 1 }
+    let others: Vec<u64> = []
+    for i in 0..agents.len() {
+        let index = agents[i].index
+        if i < alone { out.push(Column { name: usage.AGENTS[index].name.clone(), of: [index] }) } else { others.push(index) }
+    }
+    if others.len() > 0 { out.push(Column { name: "The others", of: others }) }
+    out
+}
+
+fn App.lay_limits(mut a: App, mut f: Figures, top: f32) -> f32 needs { rule.Meter } {
+    let y = top
+    f.stage = .Limits
+    f.beside = a.paper.wide >= 560.0
+    let all = usage_limits.limit_accounts(a.client.session.providers)
+    if all.len() == 0 {
+        f.stage = if usage.loading(a.client) { .Reading } else { .NoLimits }
+        return y + 200.0
+    }
+    for account in move all {
+        let names_w = a.ruler.width(account.names, 14.0, faces.MEDIUM)
+        let provider: view store.Provider = a.client.session.providers[account.at]
+        let count = provider.limits.len()
+        let tail = provider.resets > 0 || provider.limits_note != ""
+        f.bills.push(Bill { account, y, names_w })
+        y += 32.0 + count.to_f32() * (a.limit_tall(f.beside) + 12.0) + (if tail { 24.0 } else { 0.0 }) + 24.0
+    }
+    y
+}
+
+pub fn App.limit_tall(_a: App, beside: bool) -> f32 { if beside { LIMIT_ROW } else { LIMIT_ROW + 44.0 } }
+
+/// How long until then, as "41m" or "3d 5h".
+pub fn until(at: i64, now: i64) -> str {
+    let minutes = std.num.max(1, (at - now + when.MINUTE - 1) / when.MINUTE)
+    if minutes < 48 * 60 { return format.took(minutes * when.MINUTE) }
+    let hours = (minutes + 30) / 60
+    if hours % 24 == 0 { "${hours / 24}d" } else { "${hours / 24}d ${hours % 24}h" }
+}
+
+// The chart's bars.
+
+/// The bar at a place in the window, or -1.
+fn App.bar_at(a: App, x: f32, y: f32) -> i64 {
+    let c = a.figures.chart.at
+    if !(a.figures.stage is .Read) || !within(a.paper.body, x, y) || a.figures.chart.step <= 0.0 { return -1 }
+    let (left, top): (f32, f32) = (x - a.paper.body.x - a.paper.x - c.x, y - a.paper.body.y + a.paper.roll.at - c.y)
+    if left < 0.0 || left >= c.w || top < -8.0 || top > c.h + 24.0 { return -1 }
+    std.num.min(a.figures.chart.sums.len().to_i64() - 1, (left / a.figures.chart.step).to_i64())
+}
+
+/// Goes to the next bar with the keys.
+fn App.step_bar(mut a: App, by: i64) {
+    let count = a.figures.chart.sums.len().to_i64()
+    if count == 0 || !(a.figures.stage is .Read) { return }
+    let at = a.figures.chart.over
+    let to = if at < 0 { if by < 0 { count - 1 } else { 0 } } else { std.num.max(0, std.num.min(count - 1, at + by)) }
+    a.figures.chart.over = to
+    a.figures.chart.held = to
+}

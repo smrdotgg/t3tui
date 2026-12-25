@@ -1,0 +1,33 @@
+// What t3desk.exe has in it besides the program: its icon, its manifest, and what Explorer says of it.
+// scripts/desk-pack.ps1 writes the version in place of @VERSION@ and @NUMBERS@.
+1 ICON "t3desk.ico"
+1 24 "t3desk.manifest"
+
+1 VERSIONINFO
+FILEVERSION @NUMBERS@
+PRODUCTVERSION @NUMBERS@
+FILEFLAGSMASK 0x3F
+FILEFLAGS 0
+FILEOS 0x40004
+FILETYPE 1
+FILESUBTYPE 0
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904B0"
+    BEGIN
+      VALUE "CompanyName", "smr"
+      VALUE "FileDescription", "T3 Desk"
+      VALUE "FileVersion", "@VERSION@"
+      VALUE "InternalName", "t3desk"
+      VALUE "LegalCopyright", "MIT License"
+      VALUE "OriginalFilename", "t3desk.exe"
+      VALUE "ProductName", "T3 Desk"
+      VALUE "ProductVersion", "@VERSION@"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x0409, 1200
+  END
+END

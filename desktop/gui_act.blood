@@ -1,0 +1,569 @@
+/// What the controls of the window do, and its menus.
+namespace gui
+
+/// Does what a control or a row says.
+pub fn App.act(mut a: App, move said: Msg) needs { rule.Meter } {
+    match move said {
+        .Do { what: .CopyChosen, n: 1, .. } => a.copy_book()
+        .Do { what: .QuoteChosen, n: 1, .. } => a.quote_book()
+        .Do { what: .CopyChosen, n: 2, .. } => a.copy_shell()
+        .Do { what: .QuoteChosen, n: 2, .. } => a.quote_shell()
+        .Do { what, with, n } => a.run(what, with, n)
+        .Over { what, n } => {
+            if what is .Pick {
+                a.menu.at = n
+            } else if a.client.picker.on {
+                a.client.picker.at = n
+            } else if a.client.browser.on {
+                a.client.browser.at = n
+            }
+        }
+    }
+    a.heed()
+    a.settle_ready()
+    a.redraw()
+}
+
+fn App.run(mut a: App, what: Do, with: str, n: i64) {
+    let open: Do = if a.menu.on { a.menu.from } else { .Nothing }
+    if !(what is .Pick) { a.menu = Menu {} }
+    match what {
+        .Side => {
+            a.prefs.side = !a.prefs.side
+            a.keep()
+        }
+        .Details => {
+            if a.fits_card() {
+                a.prefs.details = !a.prefs.details
+                a.keep()
+            } else {
+                a.popped = !a.popped
+            }
+        }
+        .Drawer => a.toggle_shell()
+        .Seek => if n == 0 { a.close_seek() } else { a.step_seek(n) }
+        .Shell => a.client.open_terminal(with, "", false)
+        .NewShell => a.client.new_terminal("")
+        .EndShell => a.client.close_terminal(with)
+        .ShellAgain => a.restart_shell()
+        .Panel => {
+            a.panel = !a.panel
+            a.widened = false
+            if a.panel && !(a.tab is .Agent) { a.show_changes() }
+        }
+        .Widen => a.widened = !a.widened
+        .Palette => a.open_palette()
+        .Close => a.close_over()
+        .Quit => a.quit()
+        .Open => a.client.open_thread(with)
+        .New => {
+            a.show(.Thread)
+            a.client.new_thread(if with == "" { a.project_now() } else { with })
+        }
+        .Menu => if !(open is .Menu) { a.thread_menu(with, what) }
+        .TitleMenu => if !(open is .TitleMenu) { a.thread_menu(a.client.thread.clone(), what) }
+        .Settle => a.client.toggle_settled(with)
+        .Wake => a.client.wake(with)
+        .SnoozeMenu => if !(open is .SnoozeMenu) { a.snooze_menu(with) }
+        .Unpin => a.client.toggle_pinned(with)
+        .Shelf => {
+            match n {
+                0 => a.prefs.shelves.working = !a.prefs.shelves.working
+                1 => a.prefs.shelves.snoozed = !a.prefs.shelves.snoozed
+                _ => a.prefs.shelves.settled = !a.prefs.shelves.settled
+            }
+            a.keep()
+        }
+        .ClearSearch => {
+            a.search.set("")
+            a.place = .Message
+        }
+        .Settings => a.show(if a.page is .Settings { .Thread } else { .Settings })
+        .Usage => {
+            if a.page is .Usage {
+                a.leave()
+            } else {
+                let metric = a.client.usage.metric
+                usage.show(mut a.client, metric)
+            }
+        }
+        .Leave => a.leave()
+        .Section => {
+            a.find.set("")
+            a.open_chapter(n)
+        }
+        .Found => a.open_found(n)
+        .Set => if !(open is .Set) { a.set(with, n) }
+        .Metric => if n >= 0 && n < 3 { usage.set(mut a.client, usage.METRICS[n.to_u64()].0) }
+        .Period => if n >= 0 && n < 4 { a.period(n.to_u64()) }
+        .ByTime => usage.set_by_time(mut a.client, n == 1)
+        .Refresh => usage.refresh(mut a.client)
+        .Allow => usage.answer(mut a.client, n == 1)
+        .AllowOne => a.client.usage.toggle(with)
+        .Rename => a.rename(a.client.thread.clone())
+        .Project => a.client.new_thread(with)
+        .Parent => a.client.open_thread(a.client.parent())
+        .Editor => {
+            let editor = around.editor(a.client)
+            around.open_editor(mut a.client, editor)
+        }
+        .PickEditor => around.pick_editor(mut a.client)
+        .Changes => a.client.show_diff(.Files)
+        .Branch => around.pick_branch(mut a.client)
+        .Git => around.pick_git(mut a.client)
+        .Script => a.client.run_script(with)
+        .Request | .Link => around.visit(mut a.client, with)
+        .Server => around.press_server(mut a.client, act.Args { n, a: with.clone() })
+        .StopServer => around.stop_server(mut a.client, act.Args { n, a: with.clone() })
+        .SideChat => a.client.open_thread(with)
+        .Agent => around.open_agent(mut a.client, act.Args { a: with.clone() })
+        .Fact | .FactOther => {
+            if n >= 0 && n < a.facts.len().to_i64() {
+                let fact: view Fact = a.facts[n.to_u64()]
+                let goes = if what is .Fact { fact.run.clone() } else { fact.other.clone() }
+                if goes is .Some(goes) { a.client.run(goes) }
+            }
+        }
+        .Latest => {
+            a.feed.stick = true
+            a.feed.sheet.roll.moved = a.now
+        }
+        .Act => a.press_spot(with, n)
+        .CopyChosen => a.copy_chosen()
+        .QuoteChosen => a.quote_chosen()
+        .Send => a.send(false)
+        .Queue => a.send(true)
+        // The button to send turns into this one, so the second press of two quick ones ends up here.
+        .Stop => if a.now >= a.sent + SENT { a.client.stop() }
+        .Attach => a.attach()
+        .Detach => a.client.detach(n)
+        .Model => a.pick_from(what, open)
+        .Mode => a.pick_from(what, open)
+        .Options => a.pick_from(what, open)
+        .Complete => a.client.accept_completion(n)
+        .Plan => a.client.set_planning(!a.client.planning())
+        .Option => if a.asked.multi || a.answers_now() { a.client.pick_option(n) }
+        .Answer => if a.answers_now() { a.client.answer_current() }
+        .Dismiss => if a.answers_now() { a.client.dismiss_question() }
+        .Previous => a.previous_question()
+        .Note => {
+            if n >= 0 && n < a.composer.notes.len().to_i64() {
+                let goes = a.composer.notes[n.to_u64()].run.clone()
+                a.client.run(goes)
+            }
+        }
+        .PickProject => a.client.pick_project()
+        .PickServer => a.client.pick_server()
+        .Worktree => a.client.draft.worktree = !a.client.draft.worktree
+        .Choose => a.choose(n)
+        .Pick => a.pick(n)
+        .Connect => a.client.submit_connect()
+        .UseServer => {
+            if n >= 0 && n < a.client.config.servers.len().to_i64() { a.client.use_server(a.client.config.servers[n.to_u64()].clone()) }
+        }
+        .Folder => browse.choose(mut a.client, n)
+        .Rise => browse.rise(mut a.client)
+        .Make => browse.name(mut a.client)
+        .Hush => a.client.toast = client.Toast {}
+        .Tab => if n == 0 { a.show_changes() } else { a.tab = .Agent }
+        .Leaf => a.press_leaf(with, n)
+        .Leaves => a.turn_leaves()
+        .Reread => a.client.reread()
+        .Scope => if !(open is .Scope) { a.scope_menu() }
+        _ => {}
+    }
+}
+
+/// Does what the client hands back to the app by a name: a line of a menu, or of the palette.
+fn App.own(mut a: App, name: str, move with: act.Args) {
+    match name {
+        "side" => a.run(.Side, "", 0)
+        "details" => a.run(.Details, "", 0)
+        "panel" => a.run(.Panel, "", 0)
+        "settings" => a.show(.Settings)
+        "seek" => a.open_seek()
+        "option" => a.picked_option(with.a)
+        "name-server" => a.client.ask_server_name(with.a)
+        "sure-server" => a.sure_menu(with.a)
+        "forget-server" => a.client.forget_server(with.a)
+        "notified" => if !with.on && a.prefs.notify {
+            a.prefs.notify = false
+            a.keep()
+            a.client.say(with.b, true)
+        }
+        "changes-of" => {
+            a.guessed = false
+            a.client.show_diff(match with.a { "0" => .Thread, "1" => .Turn, _ => .Files })
+        }
+        "quit" => a.quit()
+        "theme" => a.set_theme(with.a)
+        "zoom" => a.zoom(with.a)
+        "night" => {
+            let dark = with.on && with.b == "dark"
+            if dark != a.night {
+                a.night = dark
+                a.paint()
+            }
+        }
+        "attached" => a.attached(with)
+        "pasted" => a.took_pasted(with)
+        "held" => if a.held.len() > 0 && !(a.client.toast.on && a.client.toast.bad) { a.client.say(READS, false) }
+        "picture" => a.picture_apart(with)
+        "more" => a.card_open.push(with.a)
+        "limits" => usage.keep_fresh(mut a.client)
+        _ => {}
+    }
+}
+
+/// Asks for files with the system's own dialog. The window goes on meanwhile, and there is one at a time.
+fn App.attach(mut a: App) {
+    if a.attaching { return }
+    a.attaching = true
+    a.client.uses(a.client.draft_key())
+    a.client.work(.Own { name: "attach" }, act.back("attached", "${a.client.id()} ${a.client.draft_key()}"))
+}
+
+/// Takes the files that were chosen, for the message that they were chosen for.
+priv fn App.attached(mut a: App, move with: act.Args) {
+    a.attaching = false
+    let cut = with.a.find(" ") ?? 0
+    let since = std.num.parse_i64(with.a[..cut]) ?? 0
+    let key = with.a[cut + 1..].clone()
+    if key == a.client.draft_key() { a.place = .Message }
+    if !with.on {
+        a.client.say(with.b, true)
+    } else if with.files.len() > 0 && key == "" && a.client.launched_since(since) {
+        // The next new thread has nothing to do with them.
+        a.client.say("The message that those files were for has been sent already.", true)
+    } else if with.files.len() > 0 || with.b != "" {
+        a.client.take(key, clip.Clip { files: with.files, problem: with.b })
+    }
+}
+
+// Pasting.
+
+/// Has a task read what was pasted in the message: the whole clipboard, or the files that this text at `at`
+/// can stand for.
+fn App.read_pasted(mut a: App, what: str, text: str, at: u64) {
+    let id = a.client.id()
+    a.client.uses(a.client.draft_key())
+    a.pasting.push(Pasting { id, key: a.client.draft_key(), text: text.replace("\r\n", "\n").replace("\r", "\n"), at })
+    a.client.work(.Own { name: what.clone() }, act.back("pasted", "$id"))
+}
+
+/// Takes what was pasted, now that it is read. Files come in the place of the text that stood for them.
+priv fn App.took_pasted(mut a: App, move with: act.Args) {
+    let found: i64 = -1
+    for i in 0..a.pasting.len() { if "${a.pasting[i].id}" == with.a { found = i.to_i64() } }
+    if found < 0 { return }
+    let .Some(one) = a.pasting.try_remove(found.to_u64()) else { return }
+    let out = clip.Clip { files: with.files }
+    if one.text == "" {
+        // For the clipboard as a whole there is no text yet.
+        if with.on { out.text = with.b.clone() }
+        out.problem = if with.on { js.text(with.json) } else { with.b.clone() }
+        if out.files.is_empty() && out.text == "" && out.problem == "" { a.client.say("The clipboard is empty.", false) }
+    } else {
+        // Where nobody can say whether it is files it stays text.
+        if with.on { out.problem = with.b.clone() }
+        if out.files.len() > 0 {
+            let had = a.client.drafts.get_cloned(one.key) ?? ""
+            // Whoever took the text out again does not want the files either.
+            let .Some(at) = nearest(had, one.text, one.at) else { return }
+            if one.key == a.client.draft_key() && a.message.text == had {
+                a.message.drop(at, at + one.text.len(), a.now)
+                a.typed(.Message)
+            } else {
+                let rest = "${had[..at]}${had[at + one.text.len()..]}"
+                a.shift_pasting(one.key, had, rest)
+                a.client.drafts.insert(one.key.clone(), rest)
+            }
+        }
+    }
+    // Nothing goes out without what could not be read. Why is said, and it is for the person to say what now.
+    if out.problem != "" { a.held.retain(|each| each.key != one.key) }
+    a.client.take(one.key, out)
+}
+
+/// A message is another one now: what was pasted in it moves with the letters around it.
+fn App.shift_pasting(mut a: App, key: str, had: str, now: str) {
+    if a.pasting.is_empty() || had == now { return }
+    let old = std.bytes.of_str(had)
+    let new = std.bytes.of_str(now)
+    let most = std.num.min(old.len(), new.len())
+    let head: u64 = 0
+    while head < most && old[head] == new[head] { head += 1 }
+    let tail: u64 = 0
+    while tail < most - head && old[old.len() - 1 - tail] == new[new.len() - 1 - tail] { tail += 1 }
+    for i in 0..a.pasting.len() {
+        if a.pasting[i].key == key && a.pasting[i].at >= old.len() - tail { a.pasting[i].at = a.pasting[i].at + new.len() - old.len() }
+    }
+}
+
+/// Where `what` is in a text, as near to a place as there is one.
+priv fn nearest(text: str, what: str, to: u64) -> Option<u64> {
+    let out: Option<u64> = .None
+    let away: u64 = 0
+    let from: u64 = 0
+    while from <= text.len() {
+        let at = from + (text[from..].find(what) catch { _ => break })
+        let off = if at > to { at - to } else { to - at }
+        if out.is_some() && off >= away { break }
+        out = .Some(at)
+        away = off
+        from = glyph.after(text, at)
+    }
+    out
+}
+
+/// Closes the window once nothing is on its way. Asked for again, it closes at once.
+pub fn App.quit(mut a: App) {
+    if a.waits() && !a.closing {
+        a.closing = true
+        let what: str = if a.client.going() > 0 { "sending" } else { "reading what you pasted" }
+        a.client.say("Still $what. The window closes when that is done.", false)
+        return
+    }
+    a.out.push(.Quit)
+}
+
+/// Whether anything is on its way to the server or back, or from the clipboard.
+priv fn App.waits(a: App) -> bool { a.client.going() > 0 || a.pasting.len() > 0 }
+
+/// Closes a window that waited for that.
+fn App.close_sent(mut a: App) {
+    if !a.closing || a.waits() { return }
+    a.closing = false
+    // A message that could not be sent is back in its field, and why is said below it.
+    if !(a.client.toast.on && a.client.toast.bad) { a.out.push(.Quit) }
+}
+
+fn App.set_theme(mut a: App, name: str) {
+    a.prefs.theme = prefs.theme_of(name)
+    a.paint()
+    a.keep()
+}
+
+/// Makes everything larger or smaller: "in", "out" or "".
+pub fn App.zoom(mut a: App, way: str) {
+    let next = match way {
+        "in" => a.prefs.zoom + 10
+        "out" => a.prefs.zoom - 10
+        _ => 100
+    }
+    a.prefs.zoom = std.num.max(prefs.SMALLEST, std.num.min(prefs.LARGEST, next))
+    a.out.push(.Zoom)
+    a.keep()
+}
+
+/// The project a new thread is for, when nothing says it: that of the thread on screen.
+fn App.project_now(a: App) -> str { a.client.project_id() }
+
+fn App.leave(mut a: App) { a.show(.Thread) }
+
+fn App.fits_card(a: App) -> bool { a.plan.main.w - CARD - CARD_AWAY - CARD_CLEAR >= CARD_ROOM && a.plan.body.h >= 260.0 }
+
+/// Changes a thread's name: in the header where it is on screen, and else in a field of its own.
+pub fn App.rename(mut a: App, id: str) {
+    if id == "" { return }
+    if id != a.client.thread || a.page != .Thread {
+        a.client.ask_name(id)
+        return
+    }
+    a.renaming = id.clone()
+    a.name.set(a.client.name_of(id))
+    a.name.select_all()
+    a.redraw()
+}
+
+/// Keeps the name that is being typed.
+pub fn App.save_name(mut a: App) {
+    let id = std.mem.replace(mut a.renaming, "")
+    if id != "" && format.trimmed(a.name.text) != "" { a.client.retitle(id, a.name.text.clone()) }
+}
+
+// Lists.
+
+/// Whether a press is meant for what is asked now: the second of two quick ones is not, as something
+/// else can be asked at the same place by then. A press does what it does when the button is let go of.
+fn App.answers_now(a: App) -> bool { a.client.now >= a.client.panel.armed_at && !(a.pressed.clicks > 1 && a.now == a.pressed.gone) }
+
+/// Opens the list of the control that was pressed, over it, or closes it.
+fn App.pick_from(mut a: App, what: Do, _open: Do) {
+    let title = match what {
+        .Model => "Model"
+        .Mode => "Permissions"
+        _ => ""
+    }
+    if a.client.picker.on && a.anchor is .Some(_) && a.client.picker.title == title {
+        a.close_over()
+        return
+    }
+    let at = a.anchor_of(what)
+    a.list_at = -1
+    match what {
+        .Model => a.client.pick_model()
+        .Mode => a.client.pick_mode()
+        _ => a.client.pick_effort()
+    }
+    a.anchor = at
+}
+
+/// The corner of a control in the composer that a list can grow from.
+fn App.anchor_of(a: App, what: Do) -> Option<Corner> {
+    let r = match what {
+        .Model => a.composer.model_at
+        .Mode => a.composer.mode_at
+        _ => a.composer.effort_at
+    }
+    if r.w <= 0.0 { .None } else { .Some(Corner { x: r.x, y: r.y, wide: r.w }) }
+}
+
+/// How long a message waits for what was pasted in it before that is said, in ms, and what is said.
+const PATIENT: i64 = 1000
+const READS: str = "Still reading what you pasted. Your message goes out when that is done."
+
+/// Sends what is written, or answers the question that is open.
+fn App.send(mut a: App, queue: bool) {
+    if a.asked_here() {
+        a.sent = a.now
+        a.client.answer_current()
+        return
+    }
+    let key = a.client.draft_key()
+    if a.pasting.any(|each| each.key == key) {
+        a.unhold()
+        a.held.push(Held { key, draft: a.client.draft.id, queue })
+        let _ = a.client.after(PATIENT, act.own("held", ""))
+        return
+    }
+    a.sent = a.now
+    a.client.submit(queue)
+}
+
+/// The message on screen is not to go out by itself any more: somebody writes on.
+fn App.unhold(mut a: App) {
+    let key = a.client.draft_key()
+    a.held.retain(|each| each.key != key)
+}
+
+/// Sends a message that waited for what was pasted in it, once that is there. Whether there was one.
+fn App.send_held(mut a: App) -> bool {
+    for i in 0..a.held.len() {
+        let key = a.held[i].key.clone()
+        if a.pasting.any(|each| each.key == key) { continue }
+        let .Some(one) = a.held.try_remove(i) else { return false }
+        if a.client.toast.text == READS { a.client.toast = client.Toast {} }
+        // The clipboard was empty, and that is no message.
+        if !a.client.has_message(key) { return true }
+        // A new thread has no name yet, so there can be another one in its place by now.
+        if key == a.client.draft_key() && (key != "" || one.draft == a.client.draft.id) {
+            a.sent = a.now
+            a.client.submit(one.queue)
+        } else if !a.client.submit_in(key, one.queue) {
+            a.client.say("A message was not sent, as you left it before what you pasted was read. It is still there.", true)
+        }
+        return true
+    }
+    false
+}
+
+/// Closes what is open over the window: the menu first, and then the list.
+pub fn App.close_over(mut a: App) {
+    if a.menu.on {
+        a.menu = Menu {}
+    } else if a.client.picker.on {
+        a.client.picker = client.Picker {}
+        a.anchor = .None
+    } else if a.client.browser.on {
+        if !browse.unname(mut a.client) { a.client.browser.on = false }
+    } else if a.client.connect.on && a.client.connect.link != "" {
+        // Back from the question of where the link's server is.
+        a.client.connect.link = ""
+        a.client.connect.typed = ""
+        a.client.connect.error = ""
+    } else if a.client.connect.on && a.client.session.on && !a.client.connect.busy {
+        a.client.connect.on = false
+    } else if a.popped {
+        a.popped = false
+    }
+    a.redraw()
+}
+
+fn App.choose(mut a: App, n: i64) {
+    let kept = a.client.picker.on
+    a.client.choose(n)
+    if kept && !a.client.picker.on { a.anchor = .None }
+    // Another list that came in its place starts at its top.
+    a.list_at = -1
+}
+
+/// The palette: threads, and all that can be done.
+pub fn App.open_palette(mut a: App) {
+    if a.client.picker.on {
+        a.close_over()
+        return
+    }
+    a.anchor = .None
+    a.list_at = -1
+    let with = act.Args { on: a.prefs.side, n: a.prefs.zoom }
+    a.client.open_picker("", "Search commands and threads", palette_choices, with)
+}
+
+priv fn palette_choices(mut c: client.Client, move with: act.Args) {
+    // With nothing typed, the few newest threads leave the commands in reach.
+    let out = c.thread_choices(format.trimmed(c.picker.typed) == "")
+    for each in move c.new_commands(key_of) { out.push(each) }
+    for each in move c.model_commands(key_of) { out.push(each) }
+    for each in move c.thread_commands(key_of) { out.push(each) }
+    for each in move c.folder_commands(key_of) { out.push(each) }
+    if c.thread != "" { out.push(client.command_of("Find in the thread", key_of("seek"), act.own("seek", ""))) }
+    out.push(client.command_of("Usage", key_of("usage"), act.of(client.chose_usage)))
+    out.push(client.command_of(if with.on { "Hide the sidebar" } else { "Show the sidebar" }, key_of("side"), act.own("side", "")))
+    out.push(client.command_of("Toggle the thread details", key_of("details"), act.own("details", "")))
+    out.push(client.command_of("Toggle the right panel", key_of("panel"), act.own("panel", "")))
+    out.push(client.command_of("Zoom in", key_of("larger"), act.own("zoom", "in")))
+    out.push(client.command_of("Zoom out", key_of("smaller"), act.own("zoom", "out")))
+    out.push(client.command_of("Light theme", "", act.own("theme", "light")))
+    out.push(client.command_of("Dark theme", "", act.own("theme", "dark")))
+    out.push(client.command_of("Theme of the system", "", act.own("theme", "system")))
+    out.push(client.command_of("Settings", key_of("settings"), act.own("settings", "")))
+    for each in move c.server_commands(key_of) { out.push(each) }
+    out.push(client.command_of("Quit", key_of("quit"), act.own("quit", "")))
+    c.picker.found = out
+}
+
+// Menus.
+
+/// Turns what the client offers into a menu's lines.
+priv fn lines_of(move all: Vec<client.Action>) -> Vec<Item> {
+    let out: Vec<Item> = []
+    for each in move all {
+        let sign = signs.of_action(each.label)
+        out.push(Item { label: each.label.clone(), key: each.key.clone(), sign, bad: each.label == "Archive", apart: each.label.starts_with("New thread in"), run: each.run })
+    }
+    out
+}
+
+/// Opens the menu of a thread where the pointer is.
+fn App.thread_menu(mut a: App, id: str, from: Do) {
+    let items = lines_of(a.client.thread_actions(id))
+    if items.len() == 0 { return }
+    let (x, y): (f32, f32) = if from is .TitleMenu { (a.title_x(), a.strip - 4.0) } else { (a.x, a.y + 4.0) }
+    a.menu = Menu { on: true, x, y, items, from, about: id.clone() }
+}
+
+/// The menu of how long to put a thread off, where the last menu was.
+fn App.snooze_menu(mut a: App, id: str) {
+    let items = lines_of(a.client.snooze_actions(id))
+    for i in 0..items.len() { items[i].sign = "" }
+    a.menu = Menu { on: true, x: a.x, y: a.y + 4.0, wide: 248.0, items, from: .SnoozeMenu, about: id.clone() }
+}
+
+/// Does what a line of the menu says.
+fn App.pick(mut a: App, n: i64) {
+    if n < 0 || n >= a.menu.items.len().to_i64() || a.menu.items[n.to_u64()].head { return }
+    let what = a.menu.items[n.to_u64()].run.clone()
+    a.menu = Menu {}
+    a.client.run(what)
+}

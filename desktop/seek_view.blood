@@ -1,0 +1,20 @@
+/// Draws the field that finds words in the thread: see `gui.Seek`.
+namespace seek_view
+
+pub fn draw(mut v: ui.View<gui.Msg>, a: gui.App) {
+    let r = a.seek.at
+    if r.w <= 0.0 { return }
+    let s = a.skin
+    let on = a.typing() is .Seek
+    let look = parts.raised(s, 10.0)
+    if on { look.border = .Some(s.primary) }
+    parts.at(mut v, "seek", 0, r, look) { mut v => v.describe(0u8, "Find in the thread") }
+    parts.field(mut v, a, .Seek, "Find in the thread", s.text, s.muted)
+    let end = r.x + r.w
+    let said = a.said_found()
+    if said != "" { parts.at(mut v, "found", 0, ui.Rect.new(end - 136.0, r.y, 54.0, r.h), ui.Style {}) { mut v => parts.text(mut v, a, said, 0.0, 0.0, 50.0, r.h, parts.ink(12.0, faces.TEXT, if a.finds_nothing() { s.bad_text } else { s.muted }).at_end()) } }
+    let quiet = parts.Quiet { color: s.muted, over: s.text, fill: s.card_hover, size: 16.0, radius: 6.0 }
+    parts.sign_button(mut v, a, "seek-up", ui.Rect.new(end - 80.0, r.y + 6.0, 24.0, 24.0), sign.CHEVRON_UP, "The one before (Shift+Enter)", quiet, gui.at(.Seek, -1))
+    parts.sign_button(mut v, a, "seek-down", ui.Rect.new(end - 55.0, r.y + 6.0, 24.0, 24.0), sign.CHEVRON_DOWN, "The next one (Enter)", quiet, gui.at(.Seek, 1))
+    parts.sign_button(mut v, a, "seek-close", ui.Rect.new(end - 30.0, r.y + 6.0, 24.0, 24.0), sign.X, "Close (Esc)", quiet, gui.at(.Seek, 0))
+}

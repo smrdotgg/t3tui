@@ -1,0 +1,67 @@
+/// Draws the thread: see `gui.Feed`. The text is painted piece by piece in one part, and what can be
+/// pressed lies over it as controls without a look of their own.
+namespace feed_view
+
+/// How high the fade under the header is, and in how many steps.
+const FADE: f32 = 24.0
+const STEPS: u64 = 12
+
+pub fn draw(mut v: ui.View<gui.Msg>, a: gui.App) {
+    let f: view gui.Feed = a.feed
+    let at = f.sheet.at
+    if at.w <= 0.0 { return }
+    let s = a.skin
+    if f.loading || f.sheet.rows.len() == 0 {
+        empty(mut v, a)
+        return
+    }
+    parts.at(mut v, "feed", 0, at, parts.still(ui.Style { clip_children: true })) { mut v => sheet_view.draw(mut v, a, f.sheet, .Act) }
+    if f.sheet.roll.at > 0.5 {
+        for i in 0..STEPS {
+            let part = 1.0 - (i.to_f32() + 0.5) / STEPS.to_f32()
+            let high = FADE / STEPS.to_f32()
+            parts.at(mut v, "fade", i, ui.Rect.new(at.x, at.y + i.to_f32() * high, at.w - 10.0, high), parts.plain(s.canvas.with_alpha(part * part * (3.0 - 2.0 * part)), 0.0)) { _v => }
+        }
+    }
+}
+
+/// What lies over the end of the thread, and over the composer's edge: the bar and the floating buttons.
+pub fn over(mut v: ui.View<gui.Msg>, a: gui.App) {
+    let f: view gui.Feed = a.feed
+    let at = f.sheet.at
+    if at.w <= 0.0 { return }
+    let s = a.skin
+    parts.bar(mut v, a, "feed-bar", f.sheet.roll, at.x + at.w - 9.0, at.y)
+    if f.down.w > 0.0 {
+        let look = ui.Style { hover_bg: .Some(s.card_hover), pressed_bg: .Some(s.card_hover), ..parts.raised(s, 8.0) }
+        parts.control(mut v, "latest", 0, f.down, look, "Scroll to end", true, gui.msg(.Latest)) { mut v =>
+            parts.icon(mut v, a, sign.CHEVRON_DOWN, 10.0, 7.0, 14.0, s.text)
+            parts.text(mut v, a, "Scroll to end", 30.0, 0.0, 90.0, 28.0, parts.ink(12.0, faces.MEDIUM, s.text))
+            if f.waits != "" { parts.text(mut v, a, "· ${f.waits}", 0.0, 0.0, f.down.w - 11.0, 28.0, parts.ink(12.0, faces.TEXT, s.muted).at_end()) }
+        }
+    }
+    sheet_view.tools(mut v, a, f.sheet.tools, f.sheet.copies, 0)
+}
+
+/// A thread without anything in it, or one that is still being read.
+priv fn empty(mut v: ui.View<gui.Msg>, a: gui.App) {
+    let s = a.skin
+    let lane = a.plan.lane
+    let mid = a.plan.body.y + (a.plan.dock - a.plan.body.y) / 2.0
+    if a.feed.loading {
+        parts.at(mut v, "reading", 0, ui.Rect.new(lane.x, a.plan.dock - 116.0, lane.w, 100.0), ui.Style {}) { mut v =>
+            let fill = skin.over(s.canvas, s.text, 0.07)
+            parts.fill(mut v, 4.0, 0.0, lane.w * 0.86, 12.0, fill, 6.0)
+            parts.fill(mut v, 4.0, 26.0, lane.w * 0.72, 12.0, fill, 6.0)
+            parts.fill(mut v, 4.0, 52.0, lane.w * 0.8, 12.0, fill, 6.0)
+            parts.fill(mut v, 4.0, 78.0, lane.w * 0.4, 12.0, fill, 6.0)
+        }
+        return
+    }
+    parts.at(mut v, "nothing", 0, ui.Rect.new(lane.x, mid - 60.0, lane.w, 120.0), ui.Style {}) { mut v =>
+        parts.frame(mut v, lane.w / 2.0 - 20.0, 0.0, 40.0, 40.0, s.card, 10.0, s.line)
+        parts.icon(mut v, a, sign.MESSAGE_SQUARE, lane.w / 2.0 - 9.0, 11.0, 18.0, s.muted)
+        parts.text(mut v, a, "No messages yet", 0.0, 54.0, lane.w, 24.0, parts.ink(16.0, faces.MEDIUM, s.text).centered())
+        parts.text(mut v, a, "Send a message to start the conversation.", 0.0, 80.0, lane.w, 20.0, parts.ink(14.0, faces.TEXT, s.muted).centered())
+    }
+}
