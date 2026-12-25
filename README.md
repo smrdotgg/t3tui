@@ -203,7 +203,7 @@ This is an independent project, not made by the T3 Code team.
 
 ## Develop
 
-Written in [Blood](https://blood-lang.org), version 0.0.19, with no other library than the ones that come with it. Two short files in C, [tui/native/console.c](tui/native/console.c) and [core/native/zone.c](core/native/zone.c), ask Windows for the three things that Blood does not. [scripts/window.mjs](scripts/window.mjs) gathers what draws the app's window, and [its licenses](scripts/window-licenses.txt) come with it.
+Written in [Blood](https://blood-lang.org), version 0.0.22, with no other library than the ones that come with it. Two short files in C, [tui/native/console.c](tui/native/console.c) and [core/native/zone.c](core/native/zone.c), ask Windows for the three things that Blood does not. [scripts/window.mjs](scripts/window.mjs) gathers what draws the app's window, and [its licenses](scripts/window-licenses.txt) come with it.
 
 ```sh
 sh scripts/get-blood.sh ~/blood    # the compiler, for Linux and for Macs with Apple silicon
