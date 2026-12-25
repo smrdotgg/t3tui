@@ -5,23 +5,7 @@ namespace app
 pub fn App.path_typed(mut a: App) {
     browse.typed(mut a.client, a.path.value.clone(), a.path.at_end())
     // It may have started over.
-    if a.path.value != a.client.browser.typed { a.to_path() }
-}
-
-/// Shows the path of the client's browser, with the cursor after it.
-priv fn App.to_path(mut a: App) { a.path.load(a.client.browser.typed) }
-
-/// Names a new folder in the one that is open.
-pub fn App.name_folder(mut a: App) {
-    browse.name(mut a.client)
-    a.to_path()
-}
-
-/// Goes back from that. False when no folder was being named.
-pub fn App.unname_folder(mut a: App) -> bool {
-    let named = browse.unname(mut a.client)
-    if named { a.to_path() }
-    named
+    if a.path.value != a.client.browser.typed { a.path.load(a.client.browser.typed) }
 }
 
 /// Goes into the highlighted folder.
@@ -29,7 +13,7 @@ priv fn App.enter_folder(mut a: App) {
     let at = a.client.browser.at
     let leaf = browse.parts(a.path.value).leaf
     if a.client.browser.is_at(at, "folder") || a.client.browser.is_at(at, "place") || a.client.browser.is_at(at, "new") {
-        a.choose_folder(at)
+        browse.choose(mut a.client, at)
     } else if a.client.browser.is_at(at, "add") && leaf != "" {
         browse.enter_folder(mut a.client, leaf)
     } else {
@@ -52,7 +36,7 @@ priv fn App.paste_path(mut a: App, value: str) {
 /// A key while the browser is open, those of its field too. False for one that does nothing here.
 pub fn App.browser_key(mut a: App, key: keys.Key) -> bool {
     if key.name is .Escape {
-        if a.client.browser.busy || !a.unname_folder() { a.client.browser.on = false }
+        if a.client.browser.busy || !browse.unname(mut a.client) { a.client.browser.on = false }
         return true
     }
     if pastes(key) {
@@ -72,11 +56,11 @@ priv fn App.folder_key(mut a: App, key: keys.Key) -> bool {
         a.paste_path(key.text)
     } else if key.name is .Enter | .Newline {
         // Enter inside a burst ends a pasted line, and says nothing about the row.
-        if key.alone { a.choose_folder(a.client.browser.at) }
+        if key.alone { browse.choose(mut a.client, a.client.browser.at) }
     } else if key.is("alt+n") {
-        a.name_folder()
+        browse.name(mut a.client)
     } else if (key.name is .Backspace) && at_end && typed.leaf == "" && a.client.browser.naming {
-        let _ = a.unname_folder()
+        let _ = browse.unname(mut a.client)
     } else if (key.name is .Tab) && !key.shift {
         a.enter_folder()
     } else if (key.name is .Tab) || key.is("alt+up") {
@@ -100,13 +84,6 @@ priv fn App.folder_key(mut a: App, key: keys.Key) -> bool {
         return a.edit_path(key)
     }
     true
-}
-
-/// Does what a row is for.
-pub fn App.choose_folder(mut a: App, at: i64) {
-    let named = a.client.browser.naming
-    browse.choose(mut a.client, at)
-    if a.client.browser.naming && !named { a.to_path() }
 }
 
 /// What a key does to the text of the field.

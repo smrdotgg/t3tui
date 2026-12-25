@@ -132,8 +132,9 @@ pub fn encoded(text: str) -> str {
 /// No token is taken to last longer than this many seconds, ten years.
 const LONGEST: i64 = 315_360_000
 
-/// Trades a one-time pairing code for an access token, and names the server it came from.
-pub fn pair(mut w: socket.Watch, base: str, code: str, ssh: str) -> config.Server
+/// Trades a one-time pairing code for an access token, and names the server it came from. The server
+/// lists the access under the `name` of the app.
+pub fn pair(mut w: socket.Watch, base: str, code: str, ssh: str, name: str) -> config.Server
     needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.Dns, std.sys.TlsRoots, std.sys.Env } fails { Problem } {
     let about = describe(mut w, base)?
     if about.protocol != PROTOCOL { fail problem(protocol_problem(about)) }
@@ -142,7 +143,7 @@ pub fn pair(mut w: socket.Watch, base: str, code: str, ssh: str) -> config.Serve
         method: "POST"
         url: "$base/oauth/token"
         headers: [("content-type", "application/x-www-form-urlencoded")]
-        body: std.bytes.of_str(pair_form(code, host))
+        body: std.bytes.of_str(pair_form(code, "$name on $host"))
     }
     let value = request(mut w, ask) catch {
         e => if e.auth { fail Problem { text: "That pairing code was not accepted. Codes work once and expire.", auth: true } } else { fail e }
@@ -159,14 +160,14 @@ pub fn pair(mut w: socket.Watch, base: str, code: str, ssh: str) -> config.Serve
     }
 }
 
-/// What is sent to trade a code for a token.
-pub fn pair_form(code: str, host: str) -> str {
+/// What is sent to trade a code for a token. The server lists that under this label.
+pub fn pair_form(code: str, label: str) -> str {
     let fields: Vec<(str, str)> = [
         ("grant_type", "urn:ietf:params:oauth:grant-type:token-exchange"),
         ("subject_token", code.clone()),
         ("subject_token_type", "urn:t3:params:oauth:token-type:environment-bootstrap"),
         ("requested_token_type", "urn:ietf:params:oauth:token-type:access_token"),
-        ("client_label", "t3tui on $host"),
+        ("client_label", label.clone()),
         ("client_device_type", "desktop"),
         ("client_os", os_name()),
     ]
@@ -181,24 +182,25 @@ pub fn pair_form(code: str, host: str) -> str {
 
 pub fn protocol_problem(about: Descriptor) -> str {
     if about.protocol > PROTOCOL {
-        "${about.label} runs T3 Code ${about.version}, which is newer than this t3tui supports. Run: t3tui update"
+        "${about.label} runs T3 Code ${about.version}, which is newer than this app supports. Update the app."
     } else {
-        "${about.label} runs T3 Code ${about.version}, which is older than this t3tui supports. Update T3 Code on it."
+        "${about.label} runs T3 Code ${about.version}, which is older than this app supports. Update T3 Code on it."
     }
 }
 
-/// The URL of an RPC socket, with a ticket so the access token stays out of it.
-pub fn socket_url(mut w: socket.Watch, base: str, token: str) -> str
+/// The URL of an RPC socket, with a ticket so the access token stays out of it. `surface` is which kind of
+/// client asks, as T3 Code names them: "cli", "desktop", "web" or "mobile".
+pub fn socket_url(mut w: socket.Watch, base: str, token: str, surface: str) -> str
     needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.Dns, std.sys.TlsRoots } fails { Problem } {
     let ask = fetch.Ask { method: "POST", url: "$base/api/auth/websocket-ticket", headers: [("authorization", "Bearer $token")] }
     let value = request(mut w, ask)?
     if !(js.get(value, "ticket").is_str()) { fail problem("The server did not return a socket ticket.") }
-    ticket_url(base, js.str(value, "ticket"))
+    ticket_url(base, js.str(value, "ticket"), surface)
 }
 
-pub fn ticket_url(base: str, ticket: str) -> str {
+pub fn ticket_url(base: str, ticket: str, surface: str) -> str {
     let socket = if base.starts_with("http") { "ws${base[4..]}" } else { base.clone() }
-    "$socket/ws?orchestrationProtocol=$PROTOCOL&clientSurface=cli&clientOs=${os_name()}&wsTicket=${encoded(ticket)}"
+    "$socket/ws?orchestrationProtocol=$PROTOCOL&clientSurface=$surface&clientOs=${os_name()}&wsTicket=${encoded(ticket)}"
 }
 
 /// A page of older rows of a thread.

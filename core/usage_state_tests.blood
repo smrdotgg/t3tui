@@ -76,7 +76,7 @@ test "says why there is nothing to see" {
     assert c.usage.error.contains("paired without permission")
     usage.refresh(mut c)
     reply(mut c, act.Reply { json: js.parse("{\"contractVersion\":7}") })
-    assert c.usage.error.contains("t3tui update") && !usage.loading(c)
+    assert c.usage.error.contains("Update this app") && !usage.loading(c)
 }
 
 test "asks whose files may be read, and saves the rest of the entry as it was" {

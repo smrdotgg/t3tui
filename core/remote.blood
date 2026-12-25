@@ -31,10 +31,10 @@ priv fn digits(text: str) -> bool {
 }
 
 /// Pairs with a server only its own machine can reach, through that machine's SSH.
-pub fn pair_through_tunnel(mut w: socket.Watch, base: str, code: str, target: str) -> config.Server
+pub fn pair_through_tunnel(mut w: socket.Watch, base: str, code: str, target: str, name: str) -> config.Server
     needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.Dns, std.sys.TlsRoots, std.sys.Env, std.sys.Process } fails { api.Problem } {
     let way = tunnel.open(w, target, base)?
-    let paired = try api.pair(mut w, way.base, code, target)
+    let paired = try api.pair(mut w, way.base, code, target, name)
     tunnel.close(move way)
     match move paired {
         .Ok(server) => {
@@ -57,7 +57,7 @@ if [ ! -x "$bin" ]; then
   PATH="$PATH:$HOME/.bun/bin:$HOME/.local/bin:$HOME/.npm-global/bin:/usr/local/bin:/opt/homebrew/bin"
   bin=$(command -v t3) || { echo "T3TUI no-command"; exit 0; }
 fi
-"$bin" pair --base-dir "$dir" --label t3tui 2>&1
+"$bin" pair --base-dir "$dir" --label "$label" 2>&1
 "#
 
 /// Runs a script on the host, and gives what it wrote and how it ended.
@@ -95,13 +95,13 @@ priv fn run(w: socket.Watch, target: str, script: str) -> (str, i64) needs { std
 }
 
 /// Pairs with the T3 Code server that runs on an SSH host, with no link to copy.
-pub fn pair_over_ssh(mut w: socket.Watch, target: str) -> config.Server
+pub fn pair_over_ssh(mut w: socket.Watch, target: str, name: str) -> config.Server
     needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.Dns, std.sys.TlsRoots, std.sys.Env, std.sys.Process } fails { api.Problem } {
     if !tunnel.valid_target(target) { fail api.problem("\"$target\" is not a pairing link or an SSH host.") }
-    let (output, code) = run(w, target, PAIR_SCRIPT)?
+    let (output, code) = run(w, target, "label='$name'\n$PAIR_SCRIPT")?
     let found = pairing_in(output, target, code)?
-    if found.base.starts_with("https://") { return api.pair(mut w, found.base, found.code, "")? }
-    pair_through_tunnel(mut w, found.base, found.code, target)?
+    if found.base.starts_with("https://") { return api.pair(mut w, found.base, found.code, "", name)? }
+    pair_through_tunnel(mut w, found.base, found.code, target, name)?
 }
 
 /// The pairing that the script's answer has, or why it has none.

@@ -189,6 +189,6 @@ test "a limit's pace says when it would be full, once there is a rate to go by" 
 
 test "says when the server counts in a way this cannot" {
     assert usage.version_problem(js.parse("{\"contractVersion\":3}")).contains("too old")
-    assert usage.version_problem(js.parse("{\"contractVersion\":7}")).contains("t3tui update")
+    assert usage.version_problem(js.parse("{\"contractVersion\":7}")).contains("Update this app")
     assert usage.version_problem(js.parse("{\"contractVersion\":5}")) == ""
 }

@@ -44,10 +44,11 @@ pub struct Desk {
     waker: std.sys.Waker
     /// What the task waits with, until it takes it.
     watch: std.sync.Channel<socket.Watch>
+    surface: str
 }
 
-/// A desk, for `scope { fork { net.run(desk) } … }`.
-pub fn open() -> Desk needs { std.sys.Poll } fails { std.sys.IoError } {
+/// A desk, for `scope { fork { net.run(desk) } … }`. `surface` is the kind of app: see `api.socket_url`.
+pub fn open(surface: str) -> Desk needs { std.sys.Poll } fails { std.sys.IoError } {
     let watch = socket.Watch.open()?
     let made = try watch.waker()
     match move made {
@@ -59,7 +60,7 @@ pub fn open() -> Desk needs { std.sys.Poll } fails { std.sys.IoError } {
                 // There is room for it, so this never is.
                 .Err(.Full(back)) | .Err(.Closed(back)) => back.close()
             }
-            Desk { asks: std.sync.Channel.unbounded<Ask>(), events: std.sync.Channel.unbounded<Event>(), wanted, waker, watch: one }
+            Desk { asks: std.sync.Channel.unbounded<Ask>(), events: std.sync.Channel.unbounded<Event>(), wanted, waker, watch: one, surface: surface.clone() }
         }
         .Err(e) => {
             watch.close()
@@ -100,7 +101,7 @@ pub fn Desk.next(d: Desk) -> Option<Event> { d.events.try_recv().ok() }
 
 /// Puts the desk away, when the task has ended.
 pub fn Desk.close(move d: Desk) needs { std.sys.Poll } {
-    let Desk { asks, events, wanted, waker, watch } = move d
+    let Desk { asks, events, wanted, waker, watch, .. } = move d
     for each in move std.sync.Channel.into_vec(move watch) { each.close() }
     std.sync.Channel.release(move asks)
     std.sync.Channel.release(move events)
@@ -194,7 +195,7 @@ priv fn through(d: Desk, mut w: socket.Watch, mut todo: Vec<Ask>, epoch: i64, se
     needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.Dns, std.sys.TlsRoots, bell.Bell } {
     let about = api.describe(mut w, base) catch { e => return .Some(refused(epoch, e)) }
     if unfit(about, server) is .Some(problem) { return .Some(.Blocked { epoch, problem: problem.clone() }) }
-    let url = api.socket_url(mut w, base, server.token) catch { e => return .Some(refused(epoch, e)) }
+    let url = api.socket_url(mut w, base, server.token, d.surface) catch { e => return .Some(refused(epoch, e)) }
     let s = socket.TextSocket.open(mut w, url, socket.after(15_000)) catch { e => return .Some(.Lost { epoch, reason: said(e) }) }
     d.tell(.Opened { epoch, base: base.clone() })
     let r = rpc.Rpc.new(when.now())

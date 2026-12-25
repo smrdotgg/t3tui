@@ -243,3 +243,27 @@ test "a window opens where there can be one" {
     }
     assert !a.client.toast.bad
 }
+
+priv fn ignored(mut _c: client.Client, move _with: act.Args, move _said: str) {}
+
+test "a name to change is all selected each time it is asked for" {
+    let a = begin("")
+    for _ in 0..2 {
+        a.client.ask_text("Rename", "Name", "Old", act.Say { run: ignored, with: act.Args {} })
+        a.heed()
+        assert a.wording.value == "Old" && a.wording.has_selection()
+        a.input(keys.Key { name: .End })
+        a.input(keys.Key { name: .Escape })
+        assert !a.client.picker.on
+    }
+}
+
+test "a path that is shown again has the cursor after it" {
+    let a = begin("")
+    browse.go(mut a.client, "/srv/", .None)
+    a.heed()
+    a.path.select_all()
+    browse.go(mut a.client, "/srv/", .None)
+    a.heed()
+    assert a.path.value == "/srv/" && a.path.at_end() && !a.path.has_selection()
+}

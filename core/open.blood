@@ -1,4 +1,4 @@
-/// Opens links, files and editors on the machine t3tui runs on.
+/// Opens links, files and editors on this machine.
 namespace open
 
 priv struct EditorKind {

@@ -371,7 +371,7 @@ pub fn open(move start: Start) -> i64
     } {
     // Asked now, as an update puts another file in its place.
     let program = disk.program()
-    let opened = try net.open()
+    let opened = try net.open("cli")
     match move opened {
         .Err(e) => command.sorry("The connection could not be prepared: ${e.kind.message()}")
         .Ok(desk) => {
@@ -423,7 +423,7 @@ priv fn play(start: Start, program: str, move h: host.Host, move desk: net.Desk)
         std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, std.sys.Process,
         std.os.Libc, std.os.ExitCleanup, std.tasks.Tasks, terminal.HostSys, terminal.TermWakeSys, terminal.TermWakeCtlSys, console.ConsoleSys, zone.ZoneSys, http.Client
     } {
-    let shop = worker.open(if disk.is_installed(program) { program } else { "" })
+    let shop = worker.open("t3tui", if disk.is_installed(program) { program } else { "" }, start.config)
     let bell = h.waker()
     let f = frame.Frame.new(h.columns, h.rows)
     f.truecolor = h.depth is .Truecolor

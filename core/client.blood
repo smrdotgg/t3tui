@@ -3,6 +3,9 @@
 /// client's state, calls the client for each key and click, and hands it what comes from outside. The
 /// client does nothing to the world: it leaves what it wants done in `out`, and what the app has to
 /// hear of in `told`. The other files of this namespace have the rest of what a client does.
+///
+/// Three things follow what is on screen, so the app says that each time it draws: it sets `usage.glanced`
+/// and `around.shown`, and calls `around.follow`.
 namespace client
 
 /// How long what is said stays on screen.
@@ -20,6 +23,9 @@ pub enum Told {
     Row(str)
     /// Text goes in the message where the cursor is, as typing it does.
     Write(str)
+    /// A field starts anew with the text that is there now, be it the same as before. The cursor goes after
+    /// it, or all of it is selected where `picker.edits`.
+    Text(Place)
     /// The message is to be written on, so the keys go there.
     Compose
     /// Changes are on screen: `Client.viewer`.
@@ -39,6 +45,17 @@ pub enum Told {
     Ring(str)
     /// The app is to do something that it knows by this name: see `act.own`.
     Do { name: str, with: act.Args }
+}
+
+/// What a person types in a field of the app. The client gets what is in it after each change, and the app
+/// takes over whatever text the client has that is another one than its field's.
+pub enum Place {
+    /// `Client.text`, which `Client.typed` changes.
+    Message
+    /// `picker.typed`.
+    Query
+    /// `browser.typed`, which `browse.typed` changes.
+    Path
 }
 
 /// Something to pick from a list.

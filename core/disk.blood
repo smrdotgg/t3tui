@@ -1,4 +1,4 @@
-/// This computer as t3tui needs it: which system it is, where its folders are, and the file that
+/// This computer as the client needs it: which system it is, where its folders are, and the file that
 /// the settings are kept in.
 namespace disk
 
@@ -59,7 +59,7 @@ pub fn is_folder(path: str) -> bool needs { std.sys.Fs } {
     if about(path) is .Some(found) { found.kind is .Dir } else { false }
 }
 
-/// Where t3tui keeps its settings.
+/// Where t3tui keeps its settings, for all apps on this client.
 pub fn config_dir() -> str needs { std.sys.Env } {
     let own = env("T3TUI_HOME")
     if own != "" { return own }
@@ -71,20 +71,23 @@ pub fn config_dir() -> str needs { std.sys.Env } {
     join([if xdg != "" { xdg } else { join([home(), ".config"]) }, "t3tui"])
 }
 
-/// The settings that are kept, or those of a new t3tui where there are none yet.
+/// The settings that are kept, or the first ones where there are none yet.
 pub fn load() -> config.Config needs { std.sys.Env, std.sys.Fs } fails { Failed } {
     let file = join([config_dir(), "config.json"])
     if !exists(file) { return config.read("") }
     config.read(text_of(file)?)
 }
 
-/// Writes the settings so only their owner can read them: they hold access tokens.
-pub fn save(c: config.Config) needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { Failed } {
+/// Writes the settings so only their owner can read them: they hold access tokens. What is not as it was
+/// in `known`, when they were last read or written, goes over what the file has now. The rest of it stays
+/// as another app wrote it.
+pub fn save(c: config.Config, known: config.Config) needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { Failed } {
     let dir = config_dir()
     make_private(dir)?
     let file = join([dir, "config.json"])
     let next = "$file.${std.sys.Process.pid()}.tmp"
-    put(next, std.bytes.of_str(config.write(c)), 0o600)?
+    let there = if exists(file) { text_of(file)? } else { "" }
+    put(next, std.bytes.of_str(config.write(c, known, there)), 0o600)?
     rename(next, file)?
 }
 
@@ -94,7 +97,7 @@ pub fn make_private(dir: str) needs { std.sys.Fs } fails { Failed } {
     let above = dirname(dir)
     if above != dir && above != "." { make_private(above)? }
     std.sys.Fs.create_dir_mode(dir, 0o700) catch {
-        // Another t3tui can have made it since.
+        // Another app can have made it since.
         e => if !is_folder(dir) { fail failed(e) }
     }
 }

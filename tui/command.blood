@@ -158,8 +158,9 @@ priv fn obey(asked: Asked) -> i64
         }
         "forget" => {
             let .Some(server) = c.find(rest) else { fail refused("There is no saved server by that name. See t3tui servers.") }
+            let before = c.clone()
             c.servers.retain(|each| each.id != server.id)
-            save(c)?
+            save(c, before)?
             out("Forgot ${server.name}. Its access can also be revoked in T3 Code's connection settings.\n")
             return 0
         }
@@ -190,8 +191,8 @@ priv fn obey(asked: Asked) -> i64
     stage.open(stage.Start { config: c, server, mouse: asked.mouse, resumed: asked.resumed.clone(), left })
 }
 
-priv fn save(c: config.Config) needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { Refused } {
-    disk.save(c) catch { disk.Failed { why } => fail refused(why) }
+priv fn save(c: config.Config, known: config.Config) needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { Refused } {
+    disk.save(c, known) catch { disk.Failed { why } => fail refused(why) }
 }
 
 // Servers.
@@ -228,17 +229,18 @@ priv fn paired(mut c: config.Config, ssh: str, base: str, code: str) -> config.S
         .Err(e) => fail refused(e.kind.message())
         .Ok(w) => {
             let got = if base == "" {
-                try remote.pair_over_ssh(mut w, ssh)
+                try remote.pair_over_ssh(mut w, ssh, "t3tui")
             } else if ssh != "" {
-                try remote.pair_through_tunnel(mut w, base, code, ssh)
+                try remote.pair_through_tunnel(mut w, base, code, ssh, "t3tui")
             } else {
-                try api.pair(mut w, base, code, "")
+                try api.pair(mut w, base, code, "", "t3tui")
             }
             w.close()
             match got {
                 .Ok(server) => {
+                    let before = c.clone()
                     c.remember(server.clone())
-                    save(c)?
+                    save(c, before)?
                     server.clone()
                 }
                 .Err(e) => {
@@ -299,7 +301,7 @@ priv fn print_threads(c: config.Config, server: config.Server) -> i64
         std.sys.Stdio, std.sys.Env, std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, std.sys.Process,
         std.os.Libc, std.tasks.Tasks, terminal.TermWakeSys, terminal.TermWakeCtlSys
     } fails { Refused } {
-    let opened = try net.open()
+    let opened = try net.open("cli")
     match move opened {
         .Err(e) => fail refused(e.kind.message())
         .Ok(desk) => {
@@ -346,6 +348,7 @@ priv fn follow(settings: config.Config, server: config.Server, desk: net.Desk, w
             std.tasks.sleep(std.time.millis(10)) catch { _ => return 1 }
         }
         while c.tick(when.now()) {}
+        while c.settle_one() {}
     }
 }
 

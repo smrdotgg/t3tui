@@ -16,17 +16,17 @@ test "reads what a server says about itself" {
 }
 
 test "says which of the two is too old" {
-    assert api.protocol_problem(api.Descriptor { label: "Box", version: "9", protocol: 3 }) == "Box runs T3 Code 9, which is newer than this t3tui supports. Run: t3tui update"
-    assert api.protocol_problem(api.Descriptor { label: "Box", version: "0", protocol: 1 }) == "Box runs T3 Code 0, which is older than this t3tui supports. Update T3 Code on it."
+    assert api.protocol_problem(api.Descriptor { label: "Box", version: "9", protocol: 3 }) == "Box runs T3 Code 9, which is newer than this app supports. Update the app."
+    assert api.protocol_problem(api.Descriptor { label: "Box", version: "0", protocol: 1 }) == "Box runs T3 Code 0, which is older than this app supports. Update T3 Code on it."
 }
 
 test "writes text into addresses as JavaScript does" {
     assert api.encoded("a b/ü+&=?") == "a%20b%2F%C3%BC%2B%26%3D%3F"
     assert api.encoded("-_.!~*'()aZ09") == "-_.!~*'()aZ09"
-    let url = api.ticket_url("https://box:1", "t/1")
+    let url = api.ticket_url("https://box:1", "t/1", "cli")
     assert url.starts_with("wss://box:1/ws?orchestrationProtocol=2&clientSurface=cli&clientOs=") && url.ends_with("&wsTicket=t%2F1")
-    assert api.ticket_url("http://box", "x").starts_with("ws://box/ws?")
-    let form = api.pair_form("A B", "my box")
+    assert api.ticket_url("http://box", "x", "desktop").starts_with("ws://box/ws?orchestrationProtocol=2&clientSurface=desktop&")
+    let form = api.pair_form("A B", "t3tui on my box")
     assert form.starts_with("grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Atoken-exchange&subject_token=A%20B&")
     assert form.contains("&client_label=t3tui%20on%20my%20box&client_device_type=desktop&client_os=")
 }

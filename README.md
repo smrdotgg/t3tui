@@ -216,7 +216,7 @@ blood build --dev tui/main.blood -o dist/t3tui    # in a minute, and slower than
 npm ci --prefix scripts && node scripts/smoke.mjs dist/t3tui
 ```
 
-There are two packages. [core](core) is a client of T3 Code without a screen: threads, messages, models, Git, terminals, settings, and the connection. [tui](tui) shows it in a terminal, and has what only a terminal app has: keys, the mouse, and what is drawn where. The core never uses anything of the app, which `sh scripts/core-alone.sh` checks, so another app can be built on it.
+There are two packages. [core](core) is a client of T3 Code without a screen: threads, messages, models, Git, terminals, settings, and the connection. [tui](tui) shows it in a terminal, and has what only a terminal app has: which key does what, the mouse, and what is drawn where. The core never uses anything of the app, which `sh scripts/core-alone.sh` checks, so another app can be built on it.
 
 Both are a state that knows no clock, network or terminal. [core/client.blood](core/client.blood) takes what a person did and what the server said. It leaves what it wants done in one list, and what the app has to show in another. [tui/app.blood](tui/app.blood) does the same for keys. [tui/stage.blood](tui/stage.blood) is the terminal, [core/net.blood](core/net.blood) the connection, and [core/worker.blood](core/worker.blood) all that takes time. So `sh scripts/replay.sh` can play whole sessions to the app, and compares each screen with what t3tui showed when it was written in TypeScript, up to version 0.7.21.
 

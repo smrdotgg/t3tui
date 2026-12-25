@@ -1,0 +1,46 @@
+namespace config_tests
+
+const START: str = "{\"servers\":[{\"id\":\"a\",\"base\":\"https://a.test\",\"token\":\"1\"},{\"id\":\"b\",\"base\":\"https://b.test\",\"token\":\"2\"}],\"last\":\"a\"}"
+
+priv fn ids(c: config.Config) -> str {
+    let out: Vec<str> = []
+    for each in c.servers { out.push("${each.id}=${each.token}") }
+    std.text.join(out, " ")
+}
+
+test "two apps keep what each other wrote" {
+    let known = config.read(START)
+    let one = known.clone()
+    one.fold = false
+    one.remember(config.Server { id: "c", base: "https://c.test", token: "3" })
+    let file = config.write(one, known, START)
+    let two = known.clone()
+    two.tips = false
+    two.servers.retain(|each| each.id != "a")
+    two.remember(config.Server { id: "b", base: "https://b.test", token: "new" })
+    let both = config.read(config.write(two, known, file))
+    assert !both.fold && !both.tips
+    assert ids(both) == "c=3 b=new"
+    assert both.last == "b"
+    // One goes on from what it wrote itself, and brings nothing back.
+    let later = one.clone()
+    later.popup = false
+    let end = config.read(config.write(later, one, config.write(two, known, file)))
+    assert ids(end) == "b=new c=3" && !end.tips && !end.popup
+}
+
+test "what a newer app keeps in the file stays there" {
+    let text = "{\"zoom\":2,\"servers\":[{\"id\":\"a\",\"base\":\"https://a.test\",\"token\":\"1\",\"color\":\"red\"}]}"
+    let known = config.read(text)
+    let c = known.clone()
+    c.servers[0].name = "Box"
+    let v = js.parse(config.write(c, known, text))
+    assert js.int(v, "zoom") == 2
+    let server = js.list(v, "servers")[0].clone()
+    assert js.str(server, "color") == "red" && js.str(server, "name") == "Box" && js.str(server, "token") == "1"
+}
+
+test "settings that are gone or broken are written whole" {
+    let c = config.read(START)
+    for text in ["", "{\"serv", "[]"] { assert ids(config.read(config.write(c, c, text))) == "a=1 b=2" }
+}

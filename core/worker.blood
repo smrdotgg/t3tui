@@ -7,7 +7,7 @@ const MS: u64 = 1_000_000
 /// How many tasks there are for what is done on this machine, and for what waits for a server.
 const NEAR: u64 = 3
 const FAR: u64 = 4
-/// How often to look whether another t3tui was put in the place of this one, in ms.
+/// How often to look whether another t3tui was installed in the place of this one, in ms.
 const LOOK: u64 = 10_000
 
 pub enum Order {
@@ -56,12 +56,18 @@ pub struct Shop {
     others: Shared<Atomic<i64>>
     /// Set when the settings are written and no more of them will come.
     saved: std.sync.WaitFlag
+    /// What the app calls itself.
+    name: str
     /// The installed program, or "" for one that was not.
     program: str
+    /// The settings as they were read.
+    known: config.Config
 }
 
-/// A shop, for the tasks of `Shop.run`.
-pub fn open(program: str) -> Shop {
+/// A shop for an app of this name. `program` is the t3tui to look for newer versions of, or "", and `known`
+/// the settings as they were read. `Shop.rest` counts on tasks of the app: one of `Shop.run`, one that asks
+/// for `Shop.next_own` until there are no more, and one that says `Shop.done` when the connection has ended.
+pub fn open(name: str, program: str, known: config.Config) -> Shop {
     Shop {
         near: std.sync.Channel.unbounded<Order>()
         far: std.sync.Channel.unbounded<Order>()
@@ -77,7 +83,9 @@ pub fn open(program: str) -> Shop {
         tidy: Shared.new_atomic<i64>(FAR.to_i64() + 2)
         others: Shared.new_atomic<i64>(NEAR.to_i64() + 2)
         saved: std.sync.WaitFlag.new()
+        name: name.clone()
         program: program.clone()
+        known: known.clone()
     }
 }
 
@@ -138,7 +146,7 @@ pub fn Shop.rest(s: Shop) -> bool needs { std.sys.Fs } {
     let _ = s.saved.wait_timeout(5_000 * MS)
     ended(s.tidy, 800)
     let all = ended(s.others, 40)
-    // A viewer can still be reading one, but t3tui made them only to be looked at.
+    // A viewer can still be reading one, but they were made only to be looked at.
     let _ = s.shelf.try_with_mutex { mut shelf => shelf.clear() }
     all && s.tidy.with({ n => n.load(.Acquire) }) == 0
 }
@@ -222,11 +230,16 @@ pub fn Shop.run(s: Shop)
 
 /// Writes the settings, one after the other.
 priv fn Shop.keep(s: Shop) needs { std.sys.Env, std.sys.Fs, std.sys.Process, bell.Bell } {
+    let known = s.known.clone()
     loop {
         let last = s.saves.recv() catch { _ => break }
         // Of several, only the last counts.
         while s.saves.try_recv() is .Ok(newer) { last = newer }
-        disk.save(last) catch { disk.Failed { why } => s.tell(.Unsaved(why)) }
+        let written = try disk.save(last, known)
+        match written {
+            .Ok(_) => known = last
+            .Err(disk.Failed { why }) => s.tell(.Unsaved(why))
+        }
     }
     s.saved.notify_all()
 }
@@ -306,7 +319,7 @@ priv fn Shop.do_far(s: Shop)
                 let order = s.far.recv() catch { _ => break }
                 if s.is_over() { continue }
                 if move order is .Job { id, job, base, token } {
-                    let reply = far_job(mut w, job, base, token) catch { e => act.failure(e.text) }
+                    let reply = far_job(mut w, job, base, token, s.name) catch { e => act.failure(e.text) }
                     s.tell(.Reply { id, reply })
                 }
             }
@@ -322,7 +335,7 @@ priv fn Shop.do_far(s: Shop)
     less(s.tidy)
 }
 
-priv fn far_job(mut w: socket.Watch, move job: fx.Job, base: str, token: str) -> act.Reply
+priv fn far_job(mut w: socket.Watch, move job: fx.Job, base: str, token: str, name: str) -> act.Reply
     needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.Dns, std.sys.TlsRoots, std.sys.Env, std.sys.Process } fails { api.Problem } {
     match move job {
         .Download(path) => act.Reply { bytes: api.download(mut w, path)? }
@@ -331,9 +344,9 @@ priv fn far_job(mut w: socket.Watch, move job: fx.Job, base: str, token: str) ->
             act.Reply {}
         }
         .History { thread, cursor } => act.Reply { json: api.history_page(mut w, base, token, thread, cursor)? }
-        .Pair { base: there, code } => act.Reply { json: api.pair(mut w, there, code, "")?.to_json() }
+        .Pair { base: there, code } => act.Reply { json: api.pair(mut w, there, code, "", name)?.to_json() }
         .PairSsh { host, base: there, code } => {
-            let server = if there == "" { remote.pair_over_ssh(mut w, host)? } else { remote.pair_through_tunnel(mut w, there, code, host)? }
+            let server = if there == "" { remote.pair_over_ssh(mut w, host, name)? } else { remote.pair_through_tunnel(mut w, there, code, host, name)? }
             act.Reply { json: server.to_json() }
         }
         _ => act.Reply {}
@@ -421,7 +434,7 @@ priv fn close_all(mut ways: Vec<Way>) needs { std.sys.Process } {
     for each in move std.mem.replace(mut ways, []) { tunnel.close(each.tunnel) }
 }
 
-/// Follows whether there is a newer t3tui, and installs it.
+/// Follows whether there is a newer t3tui, and installs it, for the app that is one.
 priv fn Shop.do_updates(s: Shop)
     needs { http.Client, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Random, bell.Bell } {
     let u = update.Updates.new(s.program)

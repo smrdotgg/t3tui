@@ -26,9 +26,10 @@ pub fn Client.typed(mut c: Client, text: str) {
     c.complete(text)
 }
 
-/// Replaces what is written. The app puts its cursor at the end.
+/// Replaces what is written.
 pub fn Client.set_text(mut c: Client, text: str) {
     c.drafts.insert(c.draft_key(), text.clone())
+    c.told.push(.Text(.Message))
     c.close_completions()
 }
 

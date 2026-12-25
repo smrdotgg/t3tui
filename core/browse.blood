@@ -290,10 +290,11 @@ pub fn open(mut c: client.Client, move places: Vec<Row>) {
     c.redraw()
 }
 
-/// Shows a folder, or whatever path is given. The app puts its cursor after it.
+/// Shows a folder, or whatever path is given.
 pub fn go(mut c: client.Client, path: str, move seek: Option<str>) {
     c.browser.naming = false
     c.browser.typed = path.clone()
+    c.told.push(.Text(.Path))
     show(mut c, seek)
 }
 
@@ -415,6 +416,7 @@ priv fn checked(mut c: client.Client, move with: act.Args, move reply: act.Reply
 pub fn name(mut c: client.Client) {
     if c.browser.can_create() && !c.browser.busy {
         c.browser.naming = true
+        c.told.push(.Text(.Path))
         show(mut c, .None)
     }
 }

@@ -25,7 +25,7 @@ pub fn git_problem(problem: str, sent: std.json.Value, hook: str) -> str {
     if hook != "" { return "A hook refused: ${format.one_line(format.clean(hook))}" }
     let told = js.str(sent, "detail")
     if told == "" { told = problem.clone() }
-    if told.contains("non-zero status") { return "Git refused, and the server does not say why. Try it in a terminal, on ctrl+t." }
+    if told.contains("non-zero status") { return "Git refused, and the server does not say why. Try it in a terminal." }
     format.one_line(format.clean(told))
 }
 

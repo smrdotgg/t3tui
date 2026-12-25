@@ -14,7 +14,7 @@ pub struct Server {
     pub route: str = ""
 }
 
-/// The columns of the sidebar until a person drags its divider.
+/// The columns of the terminal app's sidebar until a person drags its divider.
 pub const SIDEBAR: i64 = 34
 /// The same for the panel at the right.
 pub const ASIDE: i64 = 38
@@ -37,9 +37,9 @@ pub struct Config {
     pub popup: bool = true
     /// Whether a button says what it does, and its shortcut, where the mouse rests on it.
     pub tips: bool = true
-    /// Whether t3tui says so when the mouse does not reach it.
+    /// Whether the terminal app says so when the mouse does not reach it.
     pub mouse_notice: bool = true
-    /// Whether t3tui installs newer versions by itself.
+    /// Whether the terminal app installs newer versions by itself.
     pub auto_update: bool = true
     /// The editor that opened a folder last.
     pub editor: str = ""
@@ -110,13 +110,13 @@ pub fn read(text: str) -> Config {
     c
 }
 
-/// The text of the settings' file.
-pub fn write(c: Config) -> str {
+/// The settings as their file has them.
+pub fn Config.to_json(c: Config) -> std.json.Value {
     let servers: Vec<std.json.Value> = []
     for each in c.servers { servers.push(each.to_json()) }
     let open: Vec<std.json.Value> = []
     for each in c.open { open.push(js.s(each)) }
-    let v = js.object([
+    js.object([
         ("servers", js.items(servers)),
         ("last", js.s(c.last)),
         ("model", c.model.clone()),
@@ -133,9 +133,48 @@ pub fn write(c: Config) -> str {
         ("open", js.items(open)),
         ("usage", js.s(c.usage)),
     ])
+}
+
+/// The text for the settings' file, which has `text` now. Another app can have changed that since this one
+/// last read or wrote the settings, as `known`: only what is not as it was then goes over it.
+pub fn write(c: Config, known: Config, text: str) -> str {
+    let there = js.parse(text)
+    let v = laid_over(there, c.to_json(), known.to_json())
+    if there.is_object() { js.set(mut v, "servers", joined(c, known, js.list(there, "servers"))) }
     let out = std.json.format_pretty(v.encode()) catch { _ => v.encode() }
     out.push("\n")
     out
+}
+
+/// What is `there`, with each field of `ours` that it does not have, or that is not as in `before`.
+priv fn laid_over(there: std.json.Value, ours: std.json.Value, before: std.json.Value) -> std.json.Value {
+    if !there.is_object() { return ours.clone() }
+    let out = there.clone()
+    for key in js.keys(ours) {
+        let value = js.get(ours, key)
+        if !js.has(there, key) || value != js.get(before, key) { js.set(mut out, key, value) }
+    }
+    out
+}
+
+/// The servers for a file that has these: those that only another app knows, and then our own.
+priv fn joined(c: Config, known: Config, there: Vec<std.json.Value>) -> std.json.Value {
+    let out: Vec<std.json.Value> = []
+    for each in there {
+        let id = js.str(each, "id")
+        if c.server(id) is .None && known.server(id) is .None { out.push(each.clone()) }
+    }
+    for each in c.servers {
+        let ours = each.to_json()
+        let before = if known.server(each.id) is .Some(server) { server.to_json() } else { js.empty() }
+        let kept: std.json.Value = .Null
+        for other in there {
+            if js.str(other, "id") == each.id { kept = other.clone() }
+        }
+        // Another app forgot one that is not there any more.
+        if kept.is_object() || ours != before { out.push(laid_over(kept, ours, before)) }
+    }
+    js.items(out)
 }
 
 /// Adds a server, or replaces the one kept for the same environment.

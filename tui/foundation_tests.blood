@@ -47,7 +47,7 @@ test "settings survive being written and read" {
     assert c.servers.len() == 1
     assert c.servers[0].name == "https://x.test"
     assert !c.fold
-    let again = config.read(config.write(c))
+    let again = config.read(config.write(c, config.Config {}, ""))
     assert again.open.len() == 1
     assert again.sidebar_columns == 34
     c.remember(config.Server { id: "a", base: "https://y.test", token: "u" })

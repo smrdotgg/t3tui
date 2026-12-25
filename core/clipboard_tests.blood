@@ -167,7 +167,7 @@ test "the clipboard of a Linux desktop is read through its own tool" {
         defer std.r#test.TempDir.close_quiet(move t)
         let bin = t.path()
         std.sys.Env.Test.set("PATH", "$bin:/usr/bin:/bin")
-        assert clip.read_clipboard().problem == "There is no clipboard on the machine t3tui runs on."
+        assert clip.read_clipboard().problem == "There is no clipboard on this machine."
         std.sys.Env.Test.set("DISPLAY", ":7")
         // No X tool of that name but the one made here is asked: this one says it holds an image.
         fake(bin, "xclip", "case \"$$5\" in TARGETS) echo TARGETS; echo image/png;; image/png) echo $PNG | base64 -d;; esac")?

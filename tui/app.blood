@@ -277,7 +277,7 @@ pub fn App.run(mut a: App, move what: cue.Cue) {
     a.heed()
 }
 
-/// Hears what the client told, and takes the texts that it changed into the fields. It comes after
+/// Hears what the client told, and takes its texts into the fields that have another. It comes after
 /// everything that the client is asked to do.
 pub fn App.heed(mut a: App) {
     while a.client.told.len() > 0 {
@@ -291,8 +291,19 @@ pub fn App.heed(mut a: App) {
         if a.query.value != a.client.picker.typed { a.query.load(a.client.picker.typed) }
         if a.wording.value != "" { a.wording.load("") }
     } else if a.wording.value != a.client.picker.typed {
-        a.wording.load(a.client.picker.typed)
-        a.wording.select_all()
+        a.renew(.Query)
+    }
+}
+
+/// A field starts anew with what the client has for it.
+priv fn App.renew(mut a: App, place: client.Place) {
+    match place {
+        .Message => a.editor.load(a.client.text())
+        .Path => a.path.load(a.client.browser.typed)
+        .Query => {
+            a.wording.load(a.client.picker.typed)
+            a.wording.select_all()
+        }
     }
 }
 
@@ -308,6 +319,7 @@ priv fn App.hear(mut a: App, move told: client.Told) {
         .Latest => a.anchor = Anchor {}
         .Row(id) => a.reveal_item(id)
         .Write(text) => a.write_text(text)
+        .Text(place) => a.renew(place)
         .Compose => {
             a.sidebar_focus = false
             a.aside.focus = false

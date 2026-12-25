@@ -1,5 +1,5 @@
 /// What the tests of the TypeScript app did, done again. Written by scripts/pack-traces.mjs: do not
-/// edit it. src/replay.blood says how to run one, and how to see how far each one gets.
+/// edit it. tui/replay.blood says how to run one, and how to see how far each one gets.
 namespace replay_tests
 
 test "app-01 opens the newest thread and shows its timeline" { provide { std.sys.Host } { replay.check("app-01") } }

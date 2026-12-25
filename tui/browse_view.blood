@@ -16,15 +16,15 @@ priv fn press_nothing(mut _a: app.App, move _with: act.Args) {}
 
 priv fn press_close(mut a: app.App, move _with: act.Args) { a.client.browser.on = false }
 
-priv fn press_row(mut a: app.App, move with: act.Args) { a.choose_folder(with.n) }
+priv fn press_row(mut a: app.App, move with: act.Args) { browse.choose(mut a.client, with.n) }
 
-priv fn press_on(mut a: app.App, move _with: act.Args) { a.choose_folder(a.client.browser.at) }
+priv fn press_on(mut a: app.App, move _with: act.Args) { browse.choose(mut a.client, a.client.browser.at) }
 
 priv fn press_rise(mut a: app.App, move _with: act.Args) { browse.rise(mut a.client) }
 
-priv fn press_name(mut a: app.App, move _with: act.Args) { a.name_folder() }
+priv fn press_name(mut a: app.App, move _with: act.Args) { browse.name(mut a.client) }
 
-priv fn press_back(mut a: app.App, move _with: act.Args) { let _ = a.unname_folder() }
+priv fn press_back(mut a: app.App, move _with: act.Args) { let _ = browse.unname(mut a.client) }
 
 /// The server's folders, to make a project of one. It keeps its height, so nothing jumps.
 pub fn draw_browser(mut a: app.App, mut f: frame.Frame, l: look.Look, rect: cells.Rect) {

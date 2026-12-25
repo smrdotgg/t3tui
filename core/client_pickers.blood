@@ -24,10 +24,10 @@ pub fn Client.open_picker(mut c: Client, title: str, placeholder: str, choices: 
     c.redraw()
 }
 
-/// Asks for one line of text. It starts with `preset`, which the app has all of selected, where there is
-/// one to change.
+/// Asks for one line of text. It starts with `preset`, where there is one to change.
 pub fn Client.ask_text(mut c: Client, title: str, placeholder: str, preset: str, move submit: act.Say) {
     c.picker = Picker { on: true, title: title.clone(), placeholder: placeholder.clone(), typed: preset.clone(), submit: [submit], edits: preset != "" }
+    c.told.push(.Text(.Query))
     c.close_completions()
     c.redraw()
 }

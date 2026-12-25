@@ -376,7 +376,7 @@ priv fn read_linux(here: Here) -> Clip needs { std.sys.Env, std.sys.Fs, std.sys.
     let clip = Clip {}
     let wayland = disk.env("WAYLAND_DISPLAY") != ""
     if !wayland && disk.env("DISPLAY") == "" {
-        clip.problem = "There is no clipboard on the machine t3tui runs on."
+        clip.problem = "There is no clipboard on this machine."
         return clip
     }
     let listed = if wayland { run("wl-paste", ["--list-types"]) } else { run("xclip", ["-selection", "clipboard", "-o", "-t", "TARGETS"]) }

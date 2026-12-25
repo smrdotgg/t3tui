@@ -468,7 +468,7 @@ priv fn reads_of(driver: str) -> str {
 pub fn version_problem(raw: std.json.Value) -> str {
     let version = js.int(raw, "contractVersion")
     if version < OLDEST { return "The server's T3 Code is too old to show its usage here. Update it." }
-    if version > NEWEST { "The server's T3 Code counts usage in a newer way. Run t3tui update." } else { "" }
+    if version > NEWEST { "The server's T3 Code counts usage in a newer way. Update this app." } else { "" }
 }
 
 /// Slots side by side as one, for a chart with less room than slots. The newest group is whole.

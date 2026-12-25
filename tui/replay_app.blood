@@ -295,7 +295,7 @@ pub fn Run.value(r: Run, name: str) -> Option<std.json.Value> {
         "usage.open" => js.b(r.a.client.usage.open)
         _ => {
             if !name.starts_with("config.") { return .None }
-            js.get(js.parse(config.write(r.a.client.config)), name[7..])
+            js.get(r.a.client.config.to_json(), name[7..])
         }
     }
     .Some(v)

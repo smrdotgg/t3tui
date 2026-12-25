@@ -653,7 +653,7 @@ priv fn Run.compare_values(mut r: Run, step: std.json.Value, op: str, result: Op
     }
     if js.int(step, "saved") > 0 && r.saves == 0 && op != "start" { r.faults.push("the settings were not saved") }
     if js.has(step, "config") || op == "end" {
-        let now = js.parse(config.write(r.a.client.config))
+        let now = r.a.client.config.to_json()
         for name in js.keys(r.config) {
             let differs = r.ids.differs(lean(js.get(r.config, name)), lean(js.get(now, name)))
             if differs != "" { r.faults.push("the setting $name: $differs") }
