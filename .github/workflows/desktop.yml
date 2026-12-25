@@ -1,0 +1,145 @@
+# Tests T3 Desk, makes its packages, and opens each on its own system. The release takes the packages.
+name: Desktop
+on:
+  push:
+    branches: [main]
+    paths: &paths [core/**, desktop/**, scripts/**, install-desk.*, workspace.blood, package.lock, .github/workflows/desktop.yml]
+  pull_request:
+    paths: *paths
+  workflow_call:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Blood
+        run: |
+          sh scripts/get-blood.sh "$RUNNER_TEMP/blood"
+          echo "$RUNNER_TEMP/blood" >> "$GITHUB_PATH"
+      - name: Install what the window is made of
+        if: runner.os == 'Linux'
+        run: sh scripts/desk-setup.sh
+      - run: blood pkg fetch
+      - run: blood test desktop
+
+  # The program as LLVM's own language, for every platform.
+  emit:
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        name: [linux-x64, linux-arm64, macos-arm64, macos-x64, windows-x64]
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Blood
+        run: |
+          sh scripts/get-blood.sh "$RUNNER_TEMP/blood"
+          echo "$RUNNER_TEMP/blood" >> "$GITHUB_PATH"
+      - run: sh scripts/emit.sh ${{ matrix.name }} emitted t3desk
+      - uses: actions/upload-artifact@v7
+        with:
+          name: desk-emitted-${{ matrix.name }}
+          path: emitted
+          if-no-files-found: error
+          retention-days: 1
+
+  pack:
+    needs: emit
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: linux-x64, os: ubuntu-24.04 }
+          - { name: linux-arm64, os: ubuntu-24.04-arm }
+          - { name: macos-arm64, os: macos-15 }
+          - { name: macos-x64, os: macos-15 }
+          - { name: windows-x64, os: windows-2025 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: desk-emitted-${{ matrix.name }}
+          path: emitted
+      - name: Install what the window is made of
+        if: runner.os == 'Linux'
+        run: sh scripts/desk-setup.sh
+      - name: Build
+        if: runner.os != 'Windows'
+        run: |
+          "${CC:-clang}" --version
+          sh scripts/link.sh emitted "$RUNNER_TEMP/t3desk"
+          sh scripts/desk-pack.sh ${{ matrix.name }} "$RUNNER_TEMP/t3desk" out
+      # A library more is one that somebody does not have. The C library is that of Ubuntu 22.04.
+      - name: See what it needs of the system
+        if: runner.os == 'Linux'
+        run: |
+          readelf -d "$RUNNER_TEMP/t3desk" | sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p' | sort | tee needs
+          test "$(grep -vcE '^(ld-linux.*|lib(c|m|gcc_s|xcb|wayland-client|xkbcommon|fontconfig|freetype|harfbuzz))\.so\.[0-9]+$' needs)" = 0
+          objdump -T "$RUNNER_TEMP/t3desk" | grep -oE 'GLIBC_[0-9.]+' | sort -uV | tail -n 1 | tee newest
+          test "$( (cat newest; echo GLIBC_2.35) | sort -V | tail -n 1)" = GLIBC_2.35
+      - name: See what it needs of the system
+        if: runner.os == 'macOS'
+        run: |
+          otool -L "$RUNNER_TEMP/t3desk"
+          test "$(otool -L "$RUNNER_TEMP/t3desk" | tail -n +2 | grep -vcE '^\s+/(usr/lib|System/Library)/')" = 0
+      - name: Build
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          clang --version
+          scripts/desk-pack.ps1 emitted out
+          & "$(Split-Path (Get-Command clang).Source)\llvm-readobj.exe" --coff-imports "$env:RUNNER_TEMP\t3desk-pack\t3desk\t3desk.exe" | Select-String "^  Name:" | ForEach-Object Line
+      - uses: actions/upload-artifact@v7
+        with:
+          name: t3desk-${{ matrix.name }}
+          path: out/t3desk-${{ matrix.name }}.*
+          if-no-files-found: error
+
+  try:
+    needs: pack
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-15, macos-15-intel, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v8
+        with:
+          path: release
+          pattern: t3desk-*
+          merge-multiple: true
+      - name: Install and open it
+        if: runner.os != 'Windows'
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then
+            sudo apt-get update -q >/dev/null
+            # Nothing it needs is installed for it here but a screen that is none, and a driver that draws on it.
+            sudo apt-get install -yq xvfb xdotool imagemagick desktop-file-utils mesa-vulkan-drivers >/dev/null
+          fi
+          (cd release && { sha256sum t3desk-* 2>/dev/null || shasum -a 256 t3desk-*; } > SHA256SUMS && cat SHA256SUMS)
+          sh scripts/try-desk.sh release "$RUNNER_TEMP/desk.png"
+      - name: Install and open it
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          Get-ChildItem release -Filter t3desk-* | ForEach-Object { "$((Get-FileHash $_.FullName).Hash.ToLower())  $($_.Name)" } | Set-Content release\SHA256SUMS
+          scripts/try-desk.ps1 release "$env:RUNNER_TEMP\desk.png"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: desk-pictures-${{ matrix.os }}
+          path: ${{ runner.temp }}/desk*.png
