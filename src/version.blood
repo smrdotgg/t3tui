@@ -2,5 +2,5 @@
 namespace version
 
 /// Kept the same as package.blood. The release checks it.
-pub const VERSION: str = "0.7.21"
+pub const VERSION: str = "0.8.0"
 pub const REPO: str = "smrdotgg/t3tui"

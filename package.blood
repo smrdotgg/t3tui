@@ -1,6 +1,6 @@
 Package {
     name: "t3tui"
-    version: "0.7.21"
+    version: "0.8.0"
     entry: "t3tui.main"
     ffi: Ffi {
         symbols: ["t3tui_console_*"]
