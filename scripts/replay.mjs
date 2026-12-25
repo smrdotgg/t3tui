@@ -1,10 +1,10 @@
-// Reads what the tests of src/replay_tests.blood print, and lists how far each trace gets: see replay.sh.
+// Reads what the tests of tui/replay_tests.blood print, and lists how far each trace gets: see replay.sh.
 import { readFileSync } from "node:fs"
 
 const text = readFileSync(0, "utf8")
 const lines = text.split("\n")
 const traces = new Map()
-const known = [...readFileSync(new URL("../src/replay_tests.blood", import.meta.url), "utf8").matchAll(/^test "(\S+) /gm)].map((found) => found[1])
+const known = [...readFileSync(new URL("../tui/replay_tests.blood", import.meta.url), "utf8").matchAll(/^test "(\S+) /gm)].map((found) => found[1])
 let last = null
 for (const [index, line] of lines.entries()) {
   const verdict = /(\w+-\d+): (\d+) of (\d+) steps before the first difference, (\d+) the same\. (.*)$/.exec(line)

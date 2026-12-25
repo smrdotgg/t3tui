@@ -1,0 +1,33 @@
+namespace stage_tests
+
+const MS: u64 = 1_000_000
+
+test "a frame waits for what else comes, but not for a person" {
+    let p = stage.Pace { at: 1000 * MS, cost: 2 * MS }
+    assert p.due(false, false) == .None
+    assert p.due(true, false) == .Some(1012 * MS)
+    assert p.due(false, true) == .Some(1100 * MS)
+    p.cost = 40 * MS
+    assert p.due(true, true) == .Some(1040 * MS)
+    p.urgent = true
+    assert p.due(true, true) == .Some(1000 * MS)
+}
+
+test "a wait is never too short" {
+    assert stage.until(5 * MS, 9 * MS) == 0
+    assert stage.until(9 * MS, 5 * MS) == 4
+    assert stage.until(9 * MS + 1, 5 * MS) == 5
+}
+
+test "the shape of the pointer is read from its sequence" {
+    assert stage.shape_in("\x1b]22;pointer\x1b\\") == .Some("pointer")
+    assert stage.shape_in("\x1b]22;text\x07") == .Some("text")
+    assert stage.shape_in("\x1b]0;title\x07") == .None
+}
+
+test "a wait ends at the first of what there is to do" {
+    assert stage.sooner(-1, 40) == 40
+    assert stage.sooner(30, 40) == 30
+    assert stage.sooner(50, 40) == 40
+    assert stage.sooner(-1, -5) == 0
+}

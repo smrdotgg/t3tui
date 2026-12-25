@@ -6,4 +6,4 @@
 # BLOOD is the command that runs the compiler, if it is another than `blood`.
 set -u
 cd "$(dirname "$0")/.."
-N=1000000 ${BLOOD:-blood} test src/replay_tests.blood --show-output "$@" 2>&1 | node scripts/replay.mjs
+N=1000000 ${BLOOD:-blood} test tui/replay_tests.blood --show-output "$@" 2>&1 | node scripts/replay.mjs

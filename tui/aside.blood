@@ -1,0 +1,344 @@
+/// The panel at the right: the workspace, its Git state, agents, background work, terminals and
+/// servers, as rows. What they show and do is the client's: see `around`.
+namespace aside
+
+@derive(Copy, Eq, Show)
+pub enum RowKind {
+    Heading
+    Row
+    Gap
+}
+
+/// What `x` does to a row, and the word for that.
+pub struct Other {
+    pub word: str
+    pub run: cue.Cue
+}
+
+/// One row of the panel.
+pub struct AsideRow {
+    pub id: str
+    pub kind: RowKind
+    pub mark: str = ""
+    pub tone: look.Tone = .Plain
+    /// Its mark turns while what it names goes on.
+    pub spins: bool = false
+    pub label: str = ""
+    pub detail: str = ""
+    pub end: str = ""
+    pub run: Option<cue.Cue> = .None
+    pub other: Option<Other> = .None
+}
+
+pub struct Aside {
+    /// Drawn beside the thread, or over it, now.
+    pub shown: bool = false
+    /// Whether there is room for it beside the thread, and whether it is there.
+    pub fits: bool = false
+    pub beside: bool = false
+    pub focus: bool = false
+    pub at: str = ""
+    pub top: i64 = 0
+    /// Set while the wheel, not the selection, decides what shows.
+    pub held: bool = false
+    pub x: i64 = 0
+    /// The most columns there is room for.
+    pub most: i64 = 0
+    /// The lists that show all they have.
+    pub opened: Vec<str> = []
+}
+
+/// How many ended agents and side chats show before "more" is pressed.
+const FEW: i64 = 4
+
+pub fn agent_mark(status: str) -> (str, look.Tone) {
+    match status {
+        "completed" | "idle" => ("✓", .Good)
+        "failed" => ("×", .Bad)
+        "cancelled" | "interrupted" => ("■", .Dim)
+        _ => ("○", .Accent)
+    }
+}
+
+// The panel's rows
+
+priv fn gap() -> AsideRow { AsideRow { id: "", kind: .Gap } }
+
+priv fn heading(mut out: Vec<AsideRow>, label: str, end: str, tone: look.Tone) {
+    if out.len() > 0 { out.push(gap()) }
+    out.push(AsideRow { id: "", kind: .Heading, tone, label: label.clone(), end: end.clone() })
+}
+
+priv fn row(id: str, mark: str, tone: look.Tone, label: str, move run: Option<cue.Cue>) -> AsideRow {
+    AsideRow { id: id.clone(), kind: .Row, mark: mark.clone(), tone, label: format.clean(label), run }
+}
+
+pub fn rows(a: app.App) -> Vec<AsideRow> {
+    let out: Vec<AsideRow> = []
+    if !a.client.session.on || !a.client.session.shell.ready { return out }
+
+    let parent = a.client.parent()
+    if parent != "" {
+        let title = a.client.title_of(parent)
+        if title == "" { title = "Main thread" }
+        let up = row("parent", "‹", .Accent, title, .Some(cue.core_text(client.chose_thread, parent)))
+        up.end = "alt+u"
+        out.push(up)
+        out.push(gap())
+    }
+
+    workspace(a, mut out)
+    let at = a.client.kept()
+    if at >= 0 {
+        task_rows(a, a.client.session.kept[at.to_u64()].steps(), mut out)
+        agent_rows(a, mut out)
+        background_rows(a, mut out)
+        side_rows(a, mut out)
+        terminal_rows(a, mut out)
+        server_rows(a, mut out)
+        automation_rows(a, mut out)
+    }
+    limit_rows(a, mut out)
+    out
+}
+
+/// How many of a list show, when only a few do until "more" is pressed.
+priv fn most_of(a: app.App, name: str, count: i64, few: i64) -> i64 { if a.aside.opened.contains(name) { count } else { std.num.min(count, few) } }
+
+priv fn more(mut out: Vec<AsideRow>, name: str, count: i64) {
+    if count > 0 { out.push(row("more:$name", "", .Dim, "$count more", .Some(cue.text(show_more, name)))) }
+}
+
+priv fn show_more(mut a: app.App, move with: act.Args) {
+    if !a.aside.opened.contains(with.a) { a.aside.opened.push(with.a.clone()) }
+}
+
+priv fn workspace(a: app.App, mut out: Vec<AsideRow>) {
+    let folder = a.client.folder()
+    if folder == "" { return }
+    let open = row("editor", "↗", .Accent, "Open in ${open.editor_name(around.editor(a.client))}", .Some(cue.core(around.open_folder)))
+    open.end = "alt+o"
+    open.other = .Some(Other { word: "choose", run: cue.core(client.chose_pick_editor) })
+    out.push(open)
+    let git: view around.Git = a.client.around.git
+    if !git.repository {
+        let plain = row("folder", "", .Plain, format.base_name(folder), .Some(cue.core(around.copy_folder)))
+        if git.on { plain.end = "no repository" }
+        out.push(plain)
+        return
+    }
+    let apart = ""
+    if git.ahead > 0 { apart.push("↑${git.ahead}") }
+    if git.ahead > 0 && git.behind > 0 { apart.push(" ") }
+    if git.behind > 0 { apart.push("↓${git.behind}") }
+    if apart == "" && !a.client.draft.on && store.text(a.client.thread_raw(), "worktreePath") != "" { apart = "worktree" }
+    let on = row("branch", "", .Plain, if git.branch == "" { "No branch" } else { git.branch.clone() }, .Some(cue.core(around.choose_branch)))
+    on.end = apart
+    out.push(on)
+    if git.changed {
+        let label = if git.files > 0 { format.plural(git.files, "changed file") } else { "Changed files" }
+        let changed = row("changes", "", .Add, label, .Some(cue.core(around.show_changes)))
+        changed.end = "+${git.added} -${git.removed}"
+        out.push(changed)
+    }
+    git_rows(a, mut out)
+    for request in around.requests(a.client) {
+        let tone: look.Tone = if request.state == "open" { .Good } else if request.state == "merged" { .Accent } else { .Dim }
+        let link = row("pr:${request.url}", "", tone, "#${request.number} ${request.title}", .Some(cue.core_text(around.open_page, request.url)))
+        link.end = request.state.clone()
+        link.other = .Some(Other { word: "copy", run: cue.does(act.Act { run: around.copy, with: act.Args { a: request.url.clone(), b: "Copied the link." } }) })
+        out.push(link)
+    }
+}
+
+/// What Git does now, or the likeliest thing to do with it.
+priv fn git_rows(a: app.App, mut out: Vec<AsideRow>) {
+    let now = around.doing(a.client)
+    if now != "" {
+        let going = row("", "○", .Accent, now, .None)
+        going.spins = true
+        out.push(going)
+        return
+    }
+    let actions = around.git_actions(a.client)
+    if actions.len() == 0 { return }
+    let first = row("git", "", .Plain, actions[0].label, .Some(cue.does(actions[0].run.clone())))
+    if actions.len() > 1 {
+        first.end = "x more"
+        first.other = .Some(Other { word: "more", run: cue.core(client.chose_pick_git) })
+    }
+    out.push(first)
+}
+
+priv fn task_rows(a: app.App, steps: Vec<store.Step>, mut out: Vec<AsideRow>) {
+    let count = steps.len().to_i64()
+    if count == 0 { return }
+    let done: i64 = 0
+    let at: i64 = -1
+    for i in 0..steps.len() {
+        if steps[i].status == "completed" { done += 1 } else if at < 0 { at = i.to_i64() }
+    }
+    heading(mut out, "Tasks", "$done/$count", .Dim)
+    let all = a.aside.opened.contains("tasks") || count <= 6
+    let from: i64 = if all { 0 } else { std.num.max(0, std.num.min(count - 5, if at < 0 { count } else { at - 1 })) }
+    let to: i64 = if all { count } else { from + 5 }
+    for i in from..to {
+        let step: view store.Step = steps[i.to_u64()]
+        let running = step.status == "running"
+        let finished = step.status == "completed"
+        let tone: look.Tone = if finished { .Good } else if running { .Accent } else { .Dim }
+        let each = row("", if finished { "✓" } else { "○" }, tone, step.text, .None)
+        each.spins = running
+        out.push(each)
+    }
+    more(mut out, "tasks", count - (to - from))
+}
+
+priv fn agent_rows(a: app.App, mut out: Vec<AsideRow>) {
+    let all = around.agents(a.client)
+    if all.len() == 0 { return }
+    let count = all.len().to_i64()
+    let works = around.running(all)
+    heading(mut out, "Agents", if works > 0 { "$works running" } else { "" }, if works > 0 { .Accent } else { .Dim })
+    let most = most_of(a, "agents", count, std.num.max(works, FEW))
+    for i in 0..most {
+        let agent: view store.Agent = all[i.to_u64()]
+        let (mark, tone): (str, look.Tone) = agent_mark(agent.status)
+        let title = format.one_line(agent.title)
+        let with = act.Args { a: agent.id.clone(), b: agent.run_id.clone(), c: agent.thread_id.clone(), on: agent.own, json: js.s(title) }
+        let each = row("agent:${agent.id}", mark, tone, title, .Some(cue.does(act.Act { run: around.open_agent, with: with.clone() })))
+        each.spins = agent.status == "running" || agent.status == "pending"
+        if !agent.active() {
+            each.end = format.ago(agent.ended_at, a.client.now)
+        } else {
+            if agent.started_at > 0 { each.end = format.took(a.client.now - agent.started_at) }
+            if agent.thread_id != "" || agent.run_id != "" { each.other = .Some(Other { word: "stop", run: cue.does(act.Act { run: around.stop_agent, with }) }) }
+        }
+        out.push(each)
+    }
+    more(mut out, "agents", count - most)
+}
+
+priv fn background_rows(a: app.App, mut out: Vec<AsideRow>) {
+    let tasks = around.background(a.client)
+    if tasks.len() == 0 { return }
+    let count = tasks.len().to_i64()
+    heading(mut out, "Background", "$count running", .Accent)
+    let most = most_of(a, "background", count, FEW)
+    for i in 0..most {
+        let task: view store.Background = tasks[i.to_u64()]
+        let spent = if task.started_at > 0 { format.took(a.client.now - task.started_at) } else { "" }
+        let tone: look.Tone = if task.needs_person { .Warn } else if task.awaited { .Accent } else { .Good }
+        let goes = cue.does(act.Act { run: around.open_background, with: act.Args { a: task.url.clone(), b: task.item_id.clone(), c: task.thread_id.clone() } })
+        let each = row("background:${task.id}", if task.needs_person { "!" } else { "●" }, tone, format.one_line(task.label), .Some(goes))
+        // Turns while the agent waits for it: one it left running, such as a dev server, only is there.
+        each.spins = task.awaited && !task.needs_person
+        if task.command != task.label { each.detail = format.one_line(task.command) }
+        each.end = if task.needs_person { "needs you" } else if !task.awaited { spent } else if spent == "" { "awaited" } else { "awaited $spent" }
+        if task.command != "" {
+            each.other = .Some(Other { word: "copy", run: cue.does(act.Act { run: around.copy, with: act.Args { a: task.command.clone(), b: "Copied the command." } }) })
+        }
+        out.push(each)
+    }
+    more(mut out, "background", count - most)
+}
+
+priv fn side_rows(a: app.App, mut out: Vec<AsideRow>) {
+    if a.client.parent() != "" { return }
+    heading(mut out, "Side chats", "", .Dim)
+    let chats = around.side_chats(a.client)
+    let count = chats.len().to_i64()
+    let most = most_of(a, "sides", count, FEW)
+    for i in 0..most {
+        let chat: view store.ThreadRow = a.client.session.shell.threads[chats[i.to_u64()]]
+        let attention = chat.attention()
+        let works = attention is .Working || attention is .Waiting
+        let asks = attention is .Approval || attention is .Input
+        let done = attention is .Done
+        let id = chat.id().to_owned()
+        let title = chat.title().to_owned()
+        let mark = if works { "○" } else if asks { "!" } else if done { "●" } else { "" }
+        let tone: look.Tone = if asks { .Warn } else if done { .Good } else { .Accent }
+        let each = row("side:$id", mark, tone, title, .Some(cue.core_text(client.chose_thread, id)))
+        each.spins = works
+        each.end = format.ago(chat.activity(), a.client.now)
+        each.other = .Some(Other { word: "delete", run: cue.does(act.Act { run: around.delete_side_chat, with: act.Args { a: id, b: format.one_line(title) } }) })
+        out.push(each)
+    }
+    more(mut out, "sides", count - most)
+    out.push(row("side+", "+", .Accent, "New side chat", .Some(cue.core(client.chose_side_chat))))
+}
+
+priv fn terminal_rows(a: app.App, mut out: Vec<AsideRow>) {
+    heading(mut out, "Terminals", "", .Dim)
+    let own = around.own_terminals(a.client)
+    for terminal in own {
+        let mark = if terminal.ended { "×" } else if terminal.busy { "●" } else { "›" }
+        let each = row("terminal:${terminal.id}", mark, if terminal.busy { .Good } else { .Dim }, terminal.label, .Some(cue.core_text(client.chose_terminal, terminal.id)))
+        if terminal.ended { each.end = "ended" }
+        each.other = .Some(Other { word: "close", run: cue.core_text(client.chose_close_terminal, terminal.id) })
+        out.push(each)
+    }
+    let add = row("terminal+", "+", .Accent, "New terminal", .Some(cue.core(client.chose_new_terminal)))
+    if own.len() == 0 { add.end = "ctrl+t" }
+    out.push(add)
+    for script in around.scripts(a.client) {
+        let each = row("script:${script.name}", "▸", .Accent, script.name, .Some(cue.core_text(client.chose_script, script.command)))
+        each.detail = format.one_line(script.command)
+        out.push(each)
+    }
+}
+
+priv fn server_rows(a: app.App, mut out: Vec<AsideRow>) {
+    let first = true
+    for server in a.client.around.servers {
+        if server.thread_id != a.client.thread { continue }
+        if first { heading(mut out, "Servers", "", .Dim) }
+        first = false
+        let goes = cue.does(act.Act { run: around.press_server, with: act.Args { a: server.url.clone(), n: server.port } })
+        let each = row("server:${server.port}", "●", .Good, ":${server.port}", .Some(goes))
+        each.detail = server.name.clone()
+        each.other = .Some(Other { word: "stop", run: cue.does(act.Act { run: around.stop_server, with: act.Args { n: server.pid, m: server.port } }) })
+        out.push(each)
+    }
+}
+
+priv fn automation_rows(a: app.App, mut out: Vec<AsideRow>) {
+    let first = true
+    for task in a.client.around.automations {
+        if task.thread_id != a.client.thread { continue }
+        if first { heading(mut out, "Automations", "", .Dim) }
+        first = false
+        let mark = if task.failed { "×" } else if task.on { "◷" } else { "‖" }
+        let tone: look.Tone = if task.failed { .Bad } else if task.on { .Accent } else { .Dim }
+        let goes = cue.does(act.Act { run: around.pick_automation, with: act.Args { a: task.id.clone(), b: task.title.clone(), on: task.on } })
+        let each = row("automation:${task.id}", mark, tone, task.title, .Some(goes))
+        if !task.on {
+            each.end = "paused"
+        } else if task.next_at > a.client.now {
+            let left = format.ago(a.client.now, task.next_at)
+            each.end = if left == "now" { "soon" } else { "in $left" }
+        }
+        out.push(each)
+    }
+}
+
+priv fn limit_rows(a: app.App, mut out: Vec<AsideRow>) {
+    let selection = a.client.selection()
+    let .Some(provider) = a.client.provider(js.str(selection, "instanceId")) else { return }
+    if provider.limits.len() == 0 { return }
+    heading(mut out, "Usage", "", .Dim)
+    for limit in provider.limits {
+        let tone: look.Tone = if limit.used >= 90.0 { .Bad } else if limit.used >= 75.0 { .Warn } else { .Plain }
+        let each = row("limit:${limit.label}", "", tone, limit.label, .Some(cue.core(show_limits)))
+        each.end = "${std.f64.floor(limit.used + 0.5).to_i64()}%"
+        if limit.resets_at > a.client.now {
+            let minutes: i64 = (limit.resets_at - a.client.now + when.MINUTE - 1) / when.MINUTE
+            let left = format.took(minutes * when.MINUTE)
+            each.end.push(" · resets in ${left[..left.find(" ") ?? left.len()]}")
+        }
+        out.push(each)
+    }
+}
+
+priv fn show_limits(mut c: client.Client, move _with: act.Args) { usage.show(mut c, .Limits) }

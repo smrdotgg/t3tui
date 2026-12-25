@@ -1,0 +1,53 @@
+namespace format_tests
+
+test "strips what would move or color the terminal" {
+    assert format.clean("\u{1b}[31mred\u{1b}[0m \u{1b}]0;title\u{7}ok\u{1b}(B") == "red ok"
+    assert format.clean("10%\r50%\rdone\nnext\r\n") == "done\nnext\n"
+    assert format.clean("a\tb\u{0}\u{7}") == "a  b"
+    assert format.clean("\u{9b}31mx\u{9b}y") == "x"
+    assert format.clean("é ← 日本\n") == "é ← 日本\n"
+    assert format.clean("a\u{1b}]8;;http://x\u{1b}\\link\u{1b}]8;;\u{1b}\\") == "alink"
+    assert format.one_line("\n\n  a   b \n c") == "a b"
+    assert format.one_line(" \n") == ""
+}
+
+test "words for time" {
+    assert format.ago(0, 30_000) == "now"
+    assert format.ago(9, 0) == "now"
+    assert format.ago(0, 5 * 60_000) == "5m"
+    assert format.ago(0, 50 * 3_600_000) == "2d"
+    assert format.ago(0, 20 * 86_400_000) == "2w"
+    assert format.took(72_000) == "1m 12s"
+    assert format.took(120_000) == "2m"
+    assert format.took(7_500_000) == "2h 5m"
+    assert format.took(-5) == "0s"
+    assert format.plural(1, "agent") == "1 agent"
+    assert format.plural(0, "agent") == "0 agents"
+}
+
+test "ranks what was meant above what merely matches" {
+    assert format.score("mod", "Change model") > 0
+    assert format.score("cm", "Change model") > 0
+    assert format.score("xyz", "Change model") == -1
+    assert format.score("read", "Read the port") > format.score("read", "Unread the port")
+    assert format.score("port shop", "Read the port shop") > 0
+    assert format.score("", "anything") == 0
+    assert format.score("é", "Café") > 0
+}
+
+test "paths are short" {
+    assert format.short_path("/home/dev/shop/src/a.ts", "/home/dev/shop", "") == "src/a.ts"
+    assert format.short_path("/home/dev/other", "/home/dev/shop", "/home/dev") == "~/other"
+    assert format.short_path("/home/developer", "", "/home/dev") == "/home/developer"
+    assert format.base_name("/a/b.ts") == "b.ts"
+    assert format.base_name("C:\\a\\b\\") == "b"
+    assert format.base_name("/") == "/"
+}
+
+test "cleans text from a program" {
+    assert format.clean("\x1b[1;31mred\x1b[0m\r\nnext\tx") == "red\nnext  x"
+    assert format.clean("10%\r50%\r100%\nab\rc") == "100%\nc"
+    assert format.clean("\x1b]0;title\x07a\x1b]8;;http://x\x1b\\b\x1b(Bc\u{9b}1mé\0\x7f") == "abcé"
+    assert format.clean("a\x1b") == "a"
+    assert format.clean("a\x1b]0;never ends") == "a"
+}

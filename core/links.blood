@@ -1,0 +1,342 @@
+/// Web addresses in text that is laid out in rows, and the files that links name.
+namespace links
+
+/// A part of a row that names a web address: indexes in bytes, the end not included.
+@derive(Eq, Show)
+pub struct LinkPart {
+    pub row: i64
+    pub from: i64
+    pub to: i64
+    pub url: str
+}
+
+/// A file that a link names, and where in it.
+@derive(Eq, Show)
+pub struct Place {
+    pub path: str
+    pub line: i64
+    pub column: i64
+}
+
+/// The byte at `at`, or 0 past the end.
+priv fn byte_at(s: str, at: u64) -> u8 { if at < s.len() { s.byte(at) } else { 0 } }
+
+priv fn is_digit(b: u8) -> bool { b >= '0' && b <= '9' }
+
+priv fn is_letter(b: u8) -> bool { (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') }
+
+/// Whether `word`, in small letters, is at `at` in any case.
+priv fn has_at(s: str, at: u64, word: str) -> bool {
+    if at + word.len() > s.len() { return false }
+    for i in 0..word.len() {
+        if std.text.ascii_lower(s.byte(at + i)) != word.byte(i) { return false }
+    }
+    true
+}
+
+/// Where the address after `http://` or `https://` at `at` goes on, or 0 when there is none.
+priv fn after_scheme(s: str, at: u64) -> u64 {
+    if has_at(s, at, "https://") { at + 8 } else if has_at(s, at, "http://") { at + 7 } else { 0 }
+}
+
+/// The start of the next address at or after `from`, or the end of the text.
+priv fn next_start(s: str, from: u64) -> u64 {
+    let at: u64 = from
+    while true {
+        let mark: u64 = s.find_from("://", at) ?? s.len()
+        if mark >= s.len() { return s.len() }
+        if mark >= from + 5 && has_at(s, mark - 5, "https") { return mark - 5 }
+        if mark >= from + 4 && has_at(s, mark - 4, "http") { return mark - 4 }
+        at = mark + 3
+    }
+    s.len()
+}
+
+/// Whether an address ends before this character.
+priv fn ends_address(c: u32) -> bool {
+    glyph.is_space(c) || c == '<' || c == '>' || c == '"' || c == '\'' || c == '`' || c == 0x2502 || c == 0x2503 || c == 0x2026
+}
+
+priv fn count_in(s: str, from: u64, to: u64, b: u8) -> i64 {
+    let total: i64 = 0
+    for i in from..to {
+        if s.byte(i) == b { total += 1 }
+    }
+    total
+}
+
+priv fn is_loose(s: str, from: u64, to: u64, open: u8, close: u8) -> bool {
+    count_in(s, from, to, close) > count_in(s, from, to, open)
+}
+
+/// Where the web address that starts at `from` ends, without the punctuation of the sentence around
+/// it, or `from` when it is none.
+priv fn address_end(s: str, from: u64) -> u64 {
+    let host = after_scheme(s, from)
+    if host == 0 { return from }
+    let end: u64 = host
+    while end < s.len() {
+        let (c, next): (u32, u64) = glyph.point_at(s, end)
+        if ends_address(c) { break }
+        end = next
+    }
+    if end == host { return from }
+    while end > from {
+        let last = s.byte(end - 1)
+        // A closing bracket belongs to the address only when it was opened in it.
+        let drop = match last {
+            ')' => is_loose(s, from, end, '(', ')')
+            ']' => is_loose(s, from, end, '[', ']')
+            '}' => is_loose(s, from, end, '{', '}')
+            '.' | ',' | ';' | ':' | '!' | '?' | '*' | '_' | '~' => true
+            _ => false
+        }
+        if !drop { break }
+        end -= 1
+    }
+    if end <= host { return from }
+    let first = s.byte(host)
+    if first == '/' || first == '?' || first == '#' { from } else { end }
+}
+
+pub fn addresses_in(text: str) -> Vec<str> {
+    let found: Vec<str> = []
+    let at = next_start(text, 0)
+    while at < text.len() {
+        let end = address_end(text, at)
+        if end > at {
+            let url = text[at..end].clone()
+            if !found.contains(url) { found.push(url) }
+        }
+        at = next_start(text, after_scheme(text, at))
+    }
+    // The longest first, so one that starts another does not take its place.
+    found.sort_by(|a, b| b.len().cmp(a.len()))
+    found
+}
+
+/// Where a text's addresses are once it is laid out in rows. One may go on in the rows below, after
+/// what those rows start with, or be cut short with "…".
+pub fn link_parts(rows: Vec<str>, source: str) -> Vec<LinkPart> {
+    let out: Vec<LinkPart> = []
+    let urls = addresses_in(source)
+    if urls.is_empty() { return out }
+    for index in 0..rows.len() {
+        let stop = glyph.end_trimmed(rows[index])
+        let from = next_start(rows[index], 0)
+        while from < rows[index].len() {
+            part_at(rows, urls, index, from, stop, mut out)
+            from = next_start(rows[index], after_scheme(rows[index], from))
+        }
+    }
+    out
+}
+
+/// Adds the parts of the address that starts at `from` in a row whose text ends at `stop`.
+priv fn part_at(rows: Vec<str>, urls: Vec<str>, index: u64, from: u64, stop: u64, mut out: Vec<LinkPart>) {
+    let rest = rows[index][from..stop].clone()
+    let row = index.to_i64()
+    let start = from.to_i64()
+    for url in urls {
+        if rest.starts_with(url) {
+            out.push(LinkPart { row, from: start, to: start + url.len().to_i64(), url: url.clone() })
+            return
+        }
+    }
+    let cut = rest.ends_with("…")
+    let short: u64 = if cut { rest.len() - 3 } else { rest.len() }
+    let chosen: Option<u64> = .None
+    for i in 0..urls.len() {
+        if urls[i].starts_with(rest[0..short]) {
+            chosen = .Some(i)
+            break
+        }
+    }
+    let .Some(at) = chosen else { return }
+    let url = urls[at].clone()
+    out.push(LinkPart { row, from: start, to: start + rest.len().to_i64(), url: url.clone() })
+    let done: u64 = if cut { url.len() } else { short }
+    let next: u64 = index + 1
+    while done < url.len() && next < rows.len() {
+        let size = goes_on(rows[next], url[done..])
+        if size == 0 { break }
+        let lead = lead_of(rows[next])
+        out.push(LinkPart { row: next.to_i64(), from: lead.to_i64(), to: (lead + size).to_i64(), url: url.clone() })
+        done += size
+        next += 1
+    }
+}
+
+/// Where a row's own text starts, after spaces and bars.
+priv fn lead_of(row: str) -> u64 {
+    let end = glyph.end_trimmed(row)
+    let at: u64 = 0
+    while at < end {
+        let (c, next): (u32, u64) = glyph.point_at(row, at)
+        if !glyph.is_space(c) && c != 0x2502 && c != 0x2503 { break }
+        at = next
+    }
+    at
+}
+
+/// How many bytes of `left`, the rest of an address, a row starts with.
+priv fn goes_on(row: str, left: str) -> u64 {
+    let body = row[lead_of(row)..glyph.end_trimmed(row)].clone()
+    if body.starts_with(left) { left.len() } else if left.starts_with(body) { body.len() } else { 0 }
+}
+
+/// An address without control characters, which would end the link's escape sequence early.
+pub fn safe(url: str) -> str {
+    let out = ""
+    let from: u64 = 0
+    let at: u64 = 0
+    while at < url.len() {
+        let (c, next): (u32, u64) = glyph.point_at(url, at)
+        if glyph.is_control(c) {
+            out.push(url[from..at])
+            from = next
+        }
+        at = next
+    }
+    out.push(url[from..])
+    out
+}
+
+/// A link's path without `file://` and the machine after it, or `.None` when it is no file.
+priv fn path_of(link: str) -> Option<str> {
+    if has_at(link, 0, "file://") {
+        let at: u64 = link.find_from("/", 7) ?? link.len()
+        if is_letter(byte_at(link, at + 1)) && byte_at(link, at + 2) == ':' { at += 1 }
+        return .Some(link[at..].clone())
+    }
+    // A scheme has two letters or more: one is a drive of Windows.
+    let at: u64 = 0
+    if is_letter(byte_at(link, 0)) {
+        while is_letter(byte_at(link, at)) || is_digit(byte_at(link, at)) || byte_at(link, at) == '+' || byte_at(link, at) == '.' || byte_at(link, at) == '-' { at += 1 }
+    }
+    if at >= 2 && byte_at(link, at) == ':' && !is_named_line(link, at) { return .None }
+    .Some(link.clone())
+}
+
+/// Whether what is before the first `:`, at `colon`, is a file's name, and a line's number follows.
+priv fn is_named_line(link: str, colon: u64) -> bool {
+    if !is_digit(byte_at(link, colon + 1)) { return false }
+    for i in 1..colon {
+        if link.byte(i) == '.' && i + 1 < colon { return true }
+    }
+    false
+}
+
+/// A number's digits at `at`: its value, and where they end.
+priv fn number_at(s: str, at: u64) -> (i64, u64) {
+    let value: i64 = 0
+    let end: u64 = at
+    while is_digit(byte_at(s, end)) {
+        if value < 1_000_000_000_000 { value = value * 10 + (s.byte(end) - '0').to_i64() }
+        end += 1
+    }
+    (value, end)
+}
+
+/// The line and column that `#L7C3-L9` or `:7:3` at `at` names, when that is all that follows.
+priv fn spot_at(s: str, at: u64) -> Option<(i64, i64)> {
+    let hash = s.byte(at) == '#'
+    if hash && byte_at(s, at + 1) != 'L' { return .None }
+    let first: u64 = if hash { at + 2 } else { at + 1 }
+    let (line, end): (i64, u64) = number_at(s, first)
+    if end == first { return .None }
+    let column: i64 = 1
+    let more: u8 = if hash { 'C' } else { ':' }
+    if byte_at(s, end) == more {
+        let (value, stop): (i64, u64) = number_at(s, end + 1)
+        if stop > end + 1 {
+            column = value
+            end = stop
+        }
+    }
+    if byte_at(s, end) == '-' {
+        if hash {
+            end = s.len()
+        } else {
+            let (_, stop): (i64, u64) = number_at(s, end + 1)
+            if stop > end + 1 { end = stop }
+        }
+    }
+    if end == s.len() { .Some((line, column)) } else { .None }
+}
+
+/// A file that a link names, and where in it, or `.None` when the link is no file.
+pub fn file_of(link: str) -> Option<Place> {
+    let .Some(path) = path_of(link) else { return .None }
+    let line: i64 = 1
+    let column: i64 = 1
+    for at in 0..path.len() {
+        if path.byte(at) != '#' && path.byte(at) != ':' { continue }
+        if spot_at(path, at) is .Some(spot) {
+            line = spot.0
+            column = spot.1
+            path = path[0..at].clone()
+            break
+        }
+    }
+    // One that is not encoded stays as it is.
+    if decoded(path) is .Some(plain) { path = plain.clone() }
+    if path.is_empty() || path.starts_with("#") { return .None }
+    .Some(Place { path, line, column })
+}
+
+priv fn hex(b: u8) -> i64 {
+    if is_digit(b) { return (b - '0').to_i64() }
+    let low = std.text.ascii_lower(b)
+    if low >= 'a' && low <= 'f' { (low - 'a').to_i64() + 10 } else { -1 }
+}
+
+/// A part of an address without its `%20`s, or `.None` when it is not well encoded.
+pub fn decoded(s: str) -> Option<str> {
+    let out = std.bytes.Bytes.new()
+    let at: u64 = 0
+    while at < s.len() {
+        let b = s.byte(at)
+        if b != '%' {
+            out.push_byte(b)
+            at += 1
+            continue
+        }
+        let high = hex(byte_at(s, at + 1))
+        let low = hex(byte_at(s, at + 2))
+        if high < 0 || low < 0 { return .None }
+        out.push_byte((high * 16 + low).to_u8())
+        at += 3
+    }
+    (try out.to_str()).ok()
+}
+
+/// Whether `encodeURI` leaves a byte as it is, and it may stand in a mention.
+priv fn is_plain(b: u8) -> bool {
+    if (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') { return true }
+    match b {
+        ';' | ',' | '/' | ':' | '@' | '=' | '+' | '-' | '_' | '.' | '!' | '~' | '*' | '\'' => true
+        0x24 => true
+        _ => false
+    }
+}
+
+const HEX: str = "0123456789ABCDEF"
+
+/// A file mention as T3 Code writes one: its name, linked to its encoded path.
+pub fn mention(path: str) -> str {
+    let name = format.base_name(path).replace("\\", "\\\\").replace("[", "\\[").replace("]", "\\]")
+    let target = ""
+    for i in 0..path.len() {
+        let b = path.byte(i)
+        if is_plain(b) {
+            target.push_byte(b)
+        } else {
+            target.push("%")
+            target.push_byte(HEX.byte((b >> 4).to_u64()))
+            target.push_byte(HEX.byte((b & 15).to_u64()))
+        }
+    }
+    if !target.contains("/") && !target.contains(".") { target = "./$target" }
+    "[$name]($target)"
+}

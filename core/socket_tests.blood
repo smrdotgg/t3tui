@@ -1,0 +1,90 @@
+namespace socket_tests
+
+test "reads where a URL leads" {
+    let a = socket.address("http://127.0.0.1:3773") ?? socket.Address {}
+    assert a == socket.Address { host: "127.0.0.1", port: 3773, shown: "127.0.0.1:3773" }
+    let b = socket.address("wss://Box.TS.net/ws?a=1#x") ?? socket.Address {}
+    assert b == socket.Address { secure: true, host: "box.ts.net", port: 443, shown: "box.ts.net", path: "/ws?a=1" }
+    let c = socket.address("http://[fd7a::1]:80?q") ?? socket.Address {}
+    assert c == socket.Address { host: "fd7a::1", port: 80, shown: "[fd7a::1]:80", path: "/?q" }
+    let d = socket.address("ws://[::1]/") ?? socket.Address {}
+    assert d.host == "::1" && d.port == 80 && d.shown == "[::1]"
+}
+
+test "refuses what is no such URL" {
+    for each in ["", "box:3773", "ftp://box", "http://", "http://user:pass@box", "http://box:0", "http://box:70000", "http://box:x", "http://[::1", "http://a b/"] {
+        assert socket.address(each) is .None
+    }
+}
+
+/// A server's frame: like a client's, without the mask.
+priv fn frame(mut out: std.bytes.Bytes, kind: u8, text: str, last: bool) {
+    out.push_byte(if last { 128 | kind } else { kind })
+    if text.len() < 126 {
+        out.push_byte(text.len().to_u8())
+    } else if text.len() < 65_536 {
+        out.push_byte(126)
+        out.push_u16_be(text.len().to_u16())
+    } else {
+        out.push_byte(127)
+        out.push_u64_be(text.len())
+    }
+    out.push_str(text)
+}
+
+priv fn greeted(mut out: std.bytes.Bytes) -> http.WsClient fails { http.WsError } {
+    let nonce: [u8; 16] = [7; 16]
+    let c = http.WsClient.connect("box", "/ws", nonce, [], .None, http.WsClientConfig { max_frame_bytes: socket.MOST_BYTES, max_message_bytes: socket.MOST_BYTES })?
+    c.consume_tx(c.tx_view().len())
+    let key = "BwcHBwcHBwcHBwcHBwcHBw=="
+    out.push_str("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${http.websocket_accept_key(key)}\r\n\r\n")
+    c
+}
+
+test "reads frames however the network splits them" {
+    let long = "é漢🚀".repeat(20_000)
+    for step in [1u64, 7, 4096, 1_000_000] {
+        let bytes = std.bytes.Bytes.new()
+        let c = greeted(mut bytes)?
+        frame(mut bytes, 1, "short", true)
+        frame(mut bytes, 1, long, true)
+        frame(mut bytes, 1, "first ", false)
+        frame(mut bytes, 9, "p", true)
+        frame(mut bytes, 0, "second", true)
+        frame(mut bytes, 1, "a".repeat(300), true)
+        let events: Vec<http.WsEvent> = []
+        let from: u64 = 0
+        while from < bytes.len() {
+            let to = std.num.min<u64>(bytes.len(), from + step)
+            c.receive(bytes.view_range(from, to), mut events)?
+            from = to
+        }
+        let got: Vec<str> = []
+        let pings: i64 = 0
+        for each in events {
+            if each is .Message(.Text(text)) { got.push(text.clone()) }
+            if each is .Ping(_) { pings += 1 }
+        }
+        assert got.len() == 4
+        assert got[0] == "short" && got[1] == long && got[2] == "first second" && got[3] == "a".repeat(300)
+        assert pings == 1
+        assert c.has_pending_reply()
+    }
+}
+
+test "says why a server that is not one refused" {
+    assert socket.refusal(.BadUpgrade { status: 403, why: "" }) == "The server refused the connection (HTTP 403)."
+    assert socket.refusal(.BadUpgrade { status: 0, why: "" }) == "The server refused the connection."
+    assert socket.refusal(.BadAcceptKey) == "The server refused the connection (HTTP 101)."
+    assert socket.refusal(.HeaderTooLarge { len: 70_000, max: 65_536 }) == "The server did not answer as a T3 Code server does."
+    assert socket.refusal(.MaskedServerFrame) == "The server sent something unreadable."
+}
+
+test "says why TLS with a server failed" {
+    assert socket.secure_reason(.Alert { code: 40, at: .ClientHello }) == "it refused TLS 1.3, and this app speaks no older one"
+}
+
+test "a path is sent as a request can have it" {
+    let a = socket.address("http://box/a b\r\nx: y?é=%20") ?? socket.Address {}
+    assert a.path == "/a%20b%0D%0Ax:%20y?%C3%A9=%20"
+}

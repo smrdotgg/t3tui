@@ -1,0 +1,447 @@
+/// Reads Markdown as agents write it: paragraphs, headings, lists and task lists, quotes, code blocks,
+/// tables, rules, and the inline code, strong, emphasis, strikethrough and links in them. An app lays out
+/// what this gives.
+namespace prose
+
+/// Deeper quotes and list items are read as text: hostile input must not exhaust the stack.
+const MAX_NESTING: i64 = 16
+
+/// A run of text that looks the same.
+pub struct Piece {
+    pub text: str
+    /// What it is: `STRONG`, `EMPHASIS` and the others, added up.
+    pub flags: i64
+    /// Where a link goes, or "".
+    pub url: str = ""
+}
+
+@derive(Copy, Eq, Show)
+pub enum Kind {
+    /// `parts` are its lines: one, and one more for each hard break.
+    Text
+    /// `parts` has its one line, and `level` is from 1 to 6.
+    Heading
+    /// `lines` are of code, in the language that `name` says, or "".
+    Code
+    Rule
+    /// `blocks` is what is quoted.
+    Quote
+    List
+    /// `rows` starts with the one of its head.
+    Table
+    /// Raw HTML, without its tags: `parts` has one text, or none.
+    Html
+}
+
+/// An item of a list.
+pub struct Entry {
+    /// The number before it, with the mark after that, or "" where it has a bullet.
+    pub number: str = ""
+    /// Whether it is a task, and whether that is done.
+    pub task: bool = false
+    pub done: bool = false
+    pub blocks: Vec<Block> = []
+}
+
+pub struct Block {
+    pub kind: Kind
+    /// Whether it stands apart from the one before it: in a list, only where the source has a blank line.
+    pub apart: bool = true
+    pub level: i64 = 0
+    pub name: str = ""
+    pub parts: Vec<Vec<Piece>> = []
+    pub lines: Vec<str> = []
+    pub blocks: Vec<Block> = []
+    pub entries: Vec<Entry> = []
+    pub rows: Vec<Vec<Vec<Piece>>> = []
+    /// Where the cells of each column go: -1 left, 0 in the middle, 1 right.
+    pub sides: Vec<i64> = []
+}
+
+/// The blocks of a text.
+pub fn read(source: str) -> Vec<Block> {
+    let whole = source.replace("\r\n", "\n").replace("\r", "\n")
+    blocks(whole.split("\n"), 0, 0)
+}
+
+/// The inline parts of one text.
+pub fn pieces(move source: str, flags: i64) -> Vec<Piece> {
+    let out: Vec<Piece> = []
+    inline(source, flags, mut out, 0)
+    out
+}
+
+/// Whether a text has none of the two characters that end a line only for a regular expression.
+priv fn is_one_line(s: str, from: u64) -> bool {
+    for at in from..s.len() {
+        if s.byte(at) == 0xe2 && byte_at(s, at + 1) == 0x80 && (byte_at(s, at + 2) == 0xa8 || byte_at(s, at + 2) == 0xa9) { return false }
+    }
+    true
+}
+
+/// The backticks or tildes that open a code block on this line, or "".
+priv fn fence_of(line: str) -> str {
+    let at = indented(line)
+    let b = byte_at(line, at)
+    if b != '`' && b != '~' { return "" }
+    let run = run_at(line, at, b, line.len())
+    if run < 3 || !is_one_line(line, at + run) { return "" }
+    line[at..at + run].clone()
+}
+
+/// A heading's level, or 0, and where its text starts and ends.
+@derive(Copy)
+priv struct Heading {
+    level: u64
+    from: u64
+    to: u64
+}
+
+priv fn heading_of(line: str) -> Heading {
+    let none = Heading { level: 0, from: 0, to: 0 }
+    let at = indented(line)
+    let level = run_at(line, at, '#', 6)
+    if level == 0 { return none }
+    let from = skip_space(line, at + level)
+    // The `#`s that may close it are no part of its text.
+    let to = glyph.end_trimmed(line)
+    while to > from && line.byte(to - 1) == '#' { to -= 1 }
+    to = std.num.max(from, glyph.end_trimmed(line[0..to]))
+    if to > from && (from == at + level || !is_one_line(line[0..to], from)) { return none }
+    Heading { level, from, to }
+}
+
+priv fn is_rule(line: str) -> bool {
+    let at = indented(line)
+    let b = byte_at(line, at)
+    if b != '-' && b != '*' && b != '_' { return false }
+    let count: u64 = 0
+    while at < line.len() {
+        if line.byte(at) == b {
+            count += 1
+            at += 1
+            continue
+        }
+        let next = skip_space(line, at)
+        if next == at { return false }
+        at = next
+    }
+    count >= 3
+}
+
+/// Where a quoted line's text starts, or `NOWHERE` when the line is no quote.
+priv fn quote_of(line: str) -> u64 {
+    let at = indented(line)
+    if byte_at(line, at) != '>' { return NOWHERE }
+    let from: u64 = if byte_at(line, at + 1) == ' ' { at + 2 } else { at + 1 }
+    if is_one_line(line, from) { from } else { NOWHERE }
+}
+
+/// A line that starts a list's item.
+@derive(Copy)
+priv struct Item {
+    on: bool = false
+    indent: u64 = 0
+    /// Where its marker ends, and where its text starts.
+    end: u64 = 0
+    from: u64 = 0
+    ordered: bool = false
+    /// The list's kind: its bullet, or `.` or `)` after a number. Another kind starts a new list.
+    kind: u8 = 0
+}
+
+priv fn item_of(line: str) -> Item {
+    let indent: u64 = 0
+    while byte_at(line, indent) == ' ' { indent += 1 }
+    if indent > 12 { return Item {} }
+    let at: u64 = indent
+    while is_digit(byte_at(line, at)) { at += 1 }
+    let ordered = at > indent
+    let kind = byte_at(line, at)
+    let fits = if ordered { at - indent <= 9 && (kind == '.' || kind == ')') } else { kind == '-' || kind == '*' || kind == '+' }
+    if !fits { return Item {} }
+    let end: u64 = at + 1
+    let from = skip_space(line, end)
+    if from == end && end < line.len() { return Item {} }
+    if !is_one_line(line, from) { return Item {} }
+    Item { on: true, indent, end, from, ordered, kind }
+}
+
+/// Where a table's divider cell, like `:--:`, at `at` ends, or `NOWHERE`.
+priv fn divider_cell(line: str, at: u64) -> u64 {
+    let from: u64 = if byte_at(line, at) == ':' { at + 1 } else { at }
+    let end: u64 = from + run_at(line, from, '-', line.len())
+    if end == from { return NOWHERE }
+    if byte_at(line, end) == ':' { end + 1 } else { end }
+}
+
+priv fn is_divider(line: str) -> bool {
+    let at = skip_space(line, 0)
+    if byte_at(line, at) == '|' { at = skip_space(line, at + 1) }
+    while true {
+        let end = divider_cell(line, at)
+        if end == NOWHERE { return false }
+        at = skip_space(line, end)
+        if at >= line.len() { return true }
+        if line.byte(at) != '|' { return false }
+        at = skip_space(line, at + 1)
+        if at >= line.len() { return true }
+    }
+    false
+}
+
+/// Splits a table row into its cells, at the pipes that aren't escaped.
+priv fn cells_of(line: str) -> Vec<str> {
+    let row = trimmed(line)
+    if row.starts_with("|") { row = row[1..].clone() }
+    if row.ends_with("|") && !row.ends_with("\\|") { row = row[0..row.len() - 1].clone() }
+    let cells: Vec<str> = []
+    let cell = ""
+    let from: u64 = 0
+    for at in 0..row.len() {
+        if row.byte(at) != '|' { continue }
+        if at > 0 && row.byte(at - 1) == '\\' {
+            cell.push(row[from..at - 1])
+            from = at
+            continue
+        }
+        cell.push(row[from..at])
+        cells.push(trimmed(cell))
+        cell = ""
+        from = at + 1
+    }
+    cell.push(row[from..])
+    cells.push(trimmed(cell))
+    cells
+}
+
+/// Where the cells go that a table's divider is over.
+priv fn sides_of(divider: str) -> Vec<i64> {
+    let out: Vec<i64> = []
+    for cell in cells_of(divider) {
+        let left = cell.starts_with(":")
+        let right = cell.ends_with(":")
+        out.push(if left && right { 0 } else if right { 1 } else { -1 })
+    }
+    out
+}
+
+/// A table's rows, each as long as the longest.
+priv fn table(source: Vec<Vec<str>>) -> Vec<Vec<Vec<Piece>>> {
+    let count: u64 = 0
+    for row in source { count = std.num.max(count, row.len()) }
+    let out: Vec<Vec<Vec<Piece>>> = []
+    for at in 0..source.len() {
+        let cells: Vec<Vec<Piece>> = []
+        for column in 0..count {
+            cells.push(if column < source[at].len() { pieces(source[at][column].clone(), if at == 0 { STRONG } else { 0 }) } else { [] })
+        }
+        out.push(cells)
+    }
+    out
+}
+
+/// How many characters of white space a line starts with.
+priv fn lead_of(line: str) -> u64 {
+    let count: u64 = 0
+    let at: u64 = 0
+    while at < line.len() {
+        let (c, next): (u32, u64) = glyph.point_at(line, at)
+        if !glyph.is_space(c) { break }
+        count += 1
+        at = next
+    }
+    count
+}
+
+/// A line without its first `count` characters.
+priv fn without(line: str, count: u64) -> str {
+    let at: u64 = 0
+    for _ in 0..count {
+        let (_, next): (u32, u64) = glyph.point_at(line, at)
+        at = next
+    }
+    line[at..].clone()
+}
+
+priv fn line_at(source: Vec<str>, at: u64) -> str { if at < source.len() { source[at].clone() } else { "" } }
+
+/// Whether a line in a paragraph starts another block.
+priv fn interrupts(line: str) -> bool {
+    if is_blank(line) || heading_of(line).level > 0 || quote_of(line) != NOWHERE || is_rule(line) || item_of(line).on || !fence_of(line).is_empty() { return true }
+    let html = html_kind(line)
+    html.on && html.interrupt
+}
+
+/// The lines of a list's item from the one after its first, up to where the item ends.
+priv fn item_body(source: Vec<str>, item: Item, mut index: u64, mut body: Vec<str>) {
+    let under: u64 = item.end + 1
+    while index < source.len() {
+        let spaces = lead_of(source[index])
+        let blank = is_blank(source[index])
+        if !blank && spaces < under && (spaces <= item.indent || item_of(source[index]).on) { return }
+        if blank {
+            // A blank line ends the list unless an indented line comes after it.
+            let after = line_at(source, index + 1)
+            if is_blank(after) || lead_of(after) < under { return }
+        }
+        body.push(without(source[index], std.num.min(spaces, under)))
+        index += 1
+    }
+}
+
+/// A paragraph's lines as one text: soft breaks are spaces, a hard break is a line of its own.
+priv fn paragraphs(lines: Vec<str>) -> Vec<str> {
+    let parts: Vec<str> = []
+    let current: Vec<str> = []
+    for line in lines {
+        let content = trimmed(line)
+        if content.ends_with("\\") { content = content[0..content.len() - 1].clone() }
+        if !current.is_empty() || !content.is_empty() { current.push(content) }
+        if line.ends_with("  ") || line.ends_with("\\") {
+            parts.push(std.text.join(current, " "))
+            current = []
+        }
+    }
+    if !current.is_empty() { parts.push(std.text.join(current, " ")) }
+    parts
+}
+
+priv fn parts_of(lines: Vec<str>) -> Vec<Vec<Piece>> {
+    let out: Vec<Vec<Piece>> = []
+    for part in paragraphs(lines) { out.push(pieces(part.clone(), 0)) }
+    out
+}
+
+/// The items of one list, each with the lines indented under it.
+priv fn list(source: Vec<str>, first: Item, mut index: u64, depth: i64, nesting: i64) -> Vec<Entry> {
+    let out: Vec<Entry> = []
+    while index < source.len() {
+        let item = item_of(source[index])
+        if !item.on || item.indent != first.indent || item.kind != first.kind { break }
+        let content = source[index][item.from..].clone()
+        let entry = Entry { number: if item.ordered { source[index][item.indent..item.end].clone() } else { "" } }
+        let tick = byte_at(content, 1)
+        if content.starts_with("[") && (tick == ' ' || tick == 'x' || tick == 'X') && byte_at(content, 2) == ']' {
+            let from = skip_space(content, 3)
+            if from > 3 {
+                entry.task = true
+                entry.done = tick != ' '
+                content = content[from..].clone()
+            }
+        }
+        let body: Vec<str> = [content]
+        index += 1
+        item_body(source, item, mut index, mut body)
+        entry.blocks = blocks(body, depth + 1, nesting + 1)
+        out.push(entry)
+        while index < source.len() && is_blank(source[index]) {
+            let next = item_of(line_at(source, index + 1))
+            if !next.on || next.indent != first.indent || next.kind != first.kind { break }
+            index += 1
+        }
+    }
+    out
+}
+
+/// A block of HTML, which is raw: its text is not Markdown, so it is given as it is.
+priv fn html_block(source: Vec<str>, html: Html, mut index: u64) -> Vec<Vec<Piece>> {
+    let parts: Vec<str> = []
+    while index < source.len() {
+        let line = source[index].clone()
+        if html.end.is_empty() && is_blank(line) { break }
+        let closed = !html.end.is_empty() && (if html.insensitive { small(line, 0, line.len()) } else { line.clone() }).contains(html.end)
+        parts.push(line)
+        index += 1
+        if closed { break }
+    }
+    let plain = trimmed(plain_html(std.text.join(parts, " ")))
+    if plain.is_empty() { return [] }
+    [[Piece { text: plain, flags: 0 }]]
+}
+
+priv fn blocks(source: Vec<str>, depth: i64, nesting: i64) -> Vec<Block> {
+    let out: Vec<Block> = []
+    // Give the rest as text, markers and all, so the words still show.
+    if nesting >= MAX_NESTING { return [Block { kind: .Text, apart: false, parts: parts_of(source) }] }
+    let blank = false
+    let index: u64 = 0
+    while index < source.len() {
+        let line = source[index].clone()
+        if is_blank(line) {
+            blank = true
+            index += 1
+            continue
+        }
+        let apart = depth == 0 || blank
+        blank = false
+        let fence = fence_of(line)
+        if !fence.is_empty() {
+            let after = trimmed(line[indented(line) + fence.len()..])
+            let name = after[0..after.find(" ") ?? after.len()].clone()
+            let body: Vec<str> = []
+            index += 1
+            while index < source.len() && !trimmed(source[index]).starts_with(fence) {
+                body.push(source[index].clone())
+                index += 1
+            }
+            index += 1
+            out.push(Block { kind: .Code, apart, name, lines: body })
+            continue
+        }
+        let html = html_kind(line)
+        if html.on {
+            let parts = html_block(source, html, mut index)
+            out.push(Block { kind: .Html, apart, parts })
+            continue
+        }
+        let heading = heading_of(line)
+        if heading.level > 0 {
+            let part = pieces(line[heading.from..heading.to].clone(), if heading.level == 1 { HEADING | ACCENT } else { HEADING })
+            out.push(Block { kind: .Heading, apart, level: heading.level.to_i64(), parts: [part] })
+            index += 1
+            continue
+        }
+        if is_rule(line) {
+            out.push(Block { kind: .Rule, apart })
+            index += 1
+            continue
+        }
+        if quote_of(line) != NOWHERE {
+            let body: Vec<str> = []
+            while index < source.len() && !is_blank(source[index]) {
+                let from = quote_of(source[index])
+                body.push(if from == NOWHERE { source[index].clone() } else { source[index][from..].clone() })
+                index += 1
+            }
+            out.push(Block { kind: .Quote, apart, blocks: blocks(body, depth, nesting + 1) })
+            continue
+        }
+        let item = item_of(line)
+        if item.on {
+            let entries = list(source, item, mut index, depth, nesting)
+            out.push(Block { kind: .List, apart, entries })
+            continue
+        }
+        if line.contains("|") && is_divider(line_at(source, index + 1)) {
+            let sides = sides_of(source[index + 1])
+            let rows: Vec<Vec<str>> = [cells_of(line)]
+            index += 2
+            while index < source.len() && source[index].contains("|") {
+                rows.push(cells_of(source[index]))
+                index += 1
+            }
+            out.push(Block { kind: .Table, apart, rows: table(rows), sides })
+            continue
+        }
+        // A paragraph: up to a blank line, or a line that starts another block.
+        let body: Vec<str> = [line]
+        index += 1
+        while index < source.len() && !interrupts(source[index]) {
+            body.push(source[index].clone())
+            index += 1
+        }
+        out.push(Block { kind: .Text, apart, parts: parts_of(body) })
+    }
+    out
+}

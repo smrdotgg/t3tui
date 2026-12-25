@@ -1,0 +1,8 @@
+/// Wakes the app that waits, from a task beside it. Each app has its own way to be woken, and gives
+/// it to the tasks as a layer.
+namespace bell
+
+pub shareable service Bell {
+    /// Something is there to be taken: more rings before that are one.
+    fn ring() -> ();
+}

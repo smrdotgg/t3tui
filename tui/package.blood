@@ -1,0 +1,16 @@
+/// The app in the terminal.
+Package {
+    name: "t3tui"
+    version: "0.8.0"
+    entry: "t3tui.main"
+    ffi: Ffi {
+        symbols: ["t3tui_console_*"]
+        windows: Link { c_sources: ["native/console.c"], libs: ["user32", "gdi32"] }
+    }
+    deps: [
+        Dep { name: "t3core", caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio], allow_ffi: true }
+        Dep { name: "terminal", source: .Blood, caps: [.Env, .Tty], allow_ffi: true }
+        Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
+        Dep { name: "vt", source: .Blood, caps: [.Env] }
+    ]
+}

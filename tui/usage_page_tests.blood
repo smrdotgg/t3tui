@@ -1,0 +1,24 @@
+namespace usage_page_tests
+
+const NOW: i64 = 1_800_000_000_000
+
+test "the arrows choose a column, from the end they come from" {
+    let u = usage_page.Page { columns: 3 }
+    u.move_by(-1)
+    assert u.at == 2
+    u.move_by(1)
+    assert u.at == 2
+    u.at = -1
+    u.move_by(1)
+    assert u.at == 0
+}
+
+test "says how long until then, and draws figures large" {
+    assert usage_view.until(NOW + 173 * when.MINUTE, NOW) == "2h 53m"
+    assert usage_view.until(NOW + 77 * when.HOUR, NOW) == "3d 5h"
+    assert usage_view.until(NOW + 72 * when.HOUR, NOW) == "3d"
+    assert usage_view.until(NOW + 1, NOW) == "1m"
+    assert usage_view.big_text("$$1,204.5K").len() == 3
+    assert usage_view.big_text("17") == ["▀█  ▀▀█", " █    █", "▀▀▀   ▀"]
+    assert usage_view.big_text("?").is_empty()
+}

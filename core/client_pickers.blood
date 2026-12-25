@@ -1,0 +1,539 @@
+/// The lists to pick from: models, options, permissions, projects, servers and queued messages. What a
+/// restart hands on is here too.
+namespace client
+
+/// Whose a model is: the provider's, and the service behind it where the name does not say both.
+priv fn source_of(provider: store.Provider, model: store.Model) -> str {
+    if model.from == "" { return provider.name.clone() }
+    if model.from.lower().starts_with(provider.name.lower()) { model.from.clone() } else { "${provider.name} · ${model.from}" }
+}
+
+/// Opens a list of what `choices` puts in `picker.found`. That is asked again on each draw, so it
+/// changes nothing else.
+pub fn Client.open_picker(mut c: Client, title: str, placeholder: str, choices: fn(mut Client, move act.Args) -> (), move with: act.Args) {
+    c.picker = Picker { on: true, title: title.clone(), placeholder: placeholder.clone(), lists: [Lister { run: choices, with }] }
+    let at: i64 = 0
+    for choice in c.picked() {
+        if choice.current {
+            c.picker.at = at
+            break
+        }
+        at += 1
+    }
+    c.close_completions()
+    c.redraw()
+}
+
+/// Asks for one line of text. It starts with `preset`, where there is one to change.
+pub fn Client.ask_text(mut c: Client, title: str, placeholder: str, preset: str, move submit: act.Say) {
+    c.picker = Picker { on: true, title: title.clone(), placeholder: placeholder.clone(), typed: preset.clone(), submit: [submit], edits: preset != "" }
+    c.told.push(.Text(.Query))
+    c.close_completions()
+    c.redraw()
+}
+
+/// Asks an open picker for its choices, and gives the places in `picker.found` of those it lists now: all
+/// of them in order, or what matches with the best first.
+priv fn Client.find_choices(mut c: Client) -> Vec<i64> {
+    c.picker.found = []
+    let out: Vec<i64> = []
+    if !c.picker.on || c.picker.lists.len() == 0 { return out }
+    let lister = c.picker.lists[0].clone()
+    let run = lister.run
+    run(mut c, lister.with)
+    let query: view str = c.picker.typed
+    let all = format.trimmed(query) == ""
+    let matches: Vec<(i64, i64)> = []
+    let rest: Vec<i64> = []
+    for i in 0..c.picker.found.len() {
+        let choice: view Choice = c.picker.found[i]
+        if all {
+            out.push(i.to_i64())
+        } else if choice.stays {
+            rest.push(i.to_i64())
+        } else {
+            let label = format.score(query, choice.label)
+            let score = if label >= 0 { label + 60 } else { format.score(query, "${choice.label} ${choice.detail}") }
+            if score >= 0 { matches.push((score, i.to_i64())) }
+        }
+    }
+    matches.sort_by(|left, right| right.0.cmp(left.0))
+    for each in matches { out.push(each.1) }
+    for each in rest { out.push(each) }
+    out
+}
+
+/// What an open picker lists now, to look at: only `choose` knows what each of them does.
+pub fn Client.picked(mut c: Client) -> Vec<Choice> from {} {
+    let places = c.find_choices()
+    let out: Vec<Choice> = []
+    for at in places {
+        let each: view Choice = c.picker.found[at.to_u64()]
+        out.push(Choice {
+            label: each.label.clone()
+            detail: each.detail.clone()
+            end: each.end.clone()
+            current: each.current
+            stays: each.stays
+            keeps: each.keeps
+            run: act.none()
+        })
+    }
+    out
+}
+
+/// Takes what is listed at a place, or the typed text where nothing is.
+pub fn Client.choose(mut c: Client, at: i64) {
+    if !c.picker.on { return }
+    let places = c.find_choices()
+    if at >= 0 && at < places.len().to_i64() {
+        let place = places[at.to_u64()].to_u64()
+        let what = c.picker.found[place].run.clone()
+        if !c.picker.found[place].keeps { c.picker = Picker {} }
+        let run = what.run
+        run(mut c, what.with)
+    } else if c.picker.submit.len() > 0 {
+        let typed = format.trimmed(c.picker.typed).to_owned()
+        if typed != "" {
+            let submit = c.picker.submit[0].clone()
+            c.picker = Picker {}
+            let run = submit.run
+            run(mut c, submit.with, typed)
+        }
+    }
+    c.redraw()
+}
+
+// Starting again, and newer versions of the app.
+
+/// Whether nothing is on its way that would be lost by ending now. It says so where there is.
+pub fn Client.may_end(mut c: Client) -> bool {
+    if c.sending.len() == 0 && c.reading == 0 { return true }
+    c.say("Still sending. Try again in a moment.", false)
+    false
+}
+
+/// What is open, with everything that was written and not sent, for an app that goes on from here:
+/// `resume` takes it. That one may be of another version, so this keeps its shape.
+pub fn Client.left(c: Client) -> std.json.Value {
+    let files = js.empty()
+    for each in c.attached {
+        let some: Vec<std.json.Value> = []
+        for file in each.files {
+            some.push(js.object([
+                ("name", js.s(file.name)),
+                ("mime", js.s(file.mime)),
+                ("image", js.b(file.image)),
+                ("data", js.s(std.enc.base64_str(file.bytes, .Standard))),
+            ]))
+        }
+        js.set(mut files, each.key, js.items(some))
+    }
+    let texts = js.empty()
+    for key in c.drafts.keys_view() {
+        let text = c.drafts.get_cloned(key) ?? ""
+        if text != "" { js.set(mut texts, key, js.s(text)) }
+    }
+    let unused: Vec<std.json.Value> = []
+    for id in c.unused { unused.push(js.s(id)) }
+    let draft: std.json.Value = if c.draft.on {
+        js.object([
+            ("projectId", js.s(c.draft.project_id)),
+            ("worktree", js.b(c.draft.worktree)),
+            ("model", if c.draft.model.is_object() { c.draft.model.clone() } else { js.empty() }),
+            ("runtimeMode", js.s(c.draft.runtime_mode)),
+            ("interactionMode", js.s(c.draft.interaction_mode)),
+        ])
+    } else {
+        .Null
+    }
+    js.object([
+        ("server", js.s(c.session.server.id)),
+        ("thread", js.s(c.thread)),
+        ("terminal", js.s(if c.terminal.on { c.terminal.id } else { "" })),
+        ("draft", draft),
+        ("unused", js.items(unused)),
+        ("texts", texts),
+        ("files", files),
+    ])
+}
+
+/// Goes on where the app before this one was `left`.
+pub fn Client.resume(mut c: Client, left: std.json.Value) {
+    let texts = js.obj(left, "texts")
+    for key in js.keys(texts) { let _ = c.drafts.insert(key.clone(), js.str(texts, key)) }
+    let files = js.obj(left, "files")
+    for key in js.keys(files) {
+        let some: Vec<clip.Attached> = []
+        for file in js.list(files, key) {
+            let data = js.str(file, "data")
+            let bytes: Vec<u8> = std.enc.base64_decode_vec_with(std.bytes.of_str(data), .Standard, .Lenient) catch { _ => [] }
+            some.push(clip.Attached { name: js.str(file, "name"), mime: js.str(file, "mime"), image: js.bool(file, "image"), bytes, id: c.id() })
+        }
+        c.attached.retain(|each| each.key != key)
+        c.attached.push(Files { key: key.clone(), files: some })
+    }
+    for id in js.list(left, "unused") {
+        if id.is_str() && !c.unused.contains(js.text(id)) { c.unused.push(js.text(id)) }
+    }
+    let draft = js.get(left, "draft")
+    if draft.is_object() {
+        c.draft = Draft {
+            on: true
+            project_id: js.str(draft, "projectId")
+            worktree: js.bool(draft, "worktree")
+            model: js.obj(draft, "model")
+            runtime_mode: js.str(draft, "runtimeMode")
+            interaction_mode: js.str(draft, "interactionMode")
+        }
+    } else {
+        c.resuming_thread = js.str(left, "thread")
+        c.resuming_terminal = js.str(left, "terminal")
+    }
+    c.redraw()
+}
+
+/// Takes what is known of newer versions, as `update.Updates.json` has it.
+pub fn Client.take_updates(mut c: Client, json: std.json.Value) {
+    c.updates = update.Updates.read(json)
+    c.redraw()
+}
+
+/// Looks for a newer version of the app, and installs it where the settings say so.
+pub fn Client.look_for_updates(mut c: Client) { c.work(.Update { auto: c.config.auto_update }, act.Then { run: updates_told, with: act.Args {} }) }
+
+/// Installs the version that was found.
+pub fn Client.install_update(mut c: Client) { c.work(.Install, act.Then { run: updates_told, with: act.Args {} }) }
+
+priv fn updates_told(mut c: Client, move _with: act.Args, move reply: act.Reply) {
+    if !reply.failed { c.take_updates(reply.json) }
+}
+
+// Models, their options, and permissions.
+
+pub fn Client.pick_model(mut c: Client) { c.open_picker("Model", "Search models", model_choices, act.Args {}) }
+
+priv fn model_choices(mut c: Client, move _with: act.Args) {
+    let out: Vec<Choice> = []
+    let selection = c.selection()
+    let instance = js.str(selection, "instanceId")
+    let slug = js.str(selection, "model")
+    for provider in c.session.providers {
+        if !provider.usable { continue }
+        for model in provider.models {
+            let current = provider.id == instance && model.slug == slug
+            let with = act.Args { a: provider.id.clone(), b: model.slug.clone(), on: current }
+            out.push(Choice { label: model.name.clone(), detail: source_of(provider, model), current, run: act.Act { run: chose_model, with } })
+        }
+    }
+    c.picker.found = out
+}
+
+priv fn chose_model(mut c: Client, move with: act.Args) {
+    if !with.on { c.set_model(js.object([("instanceId", js.s(with.a)), ("model", js.s(with.b))])) }
+}
+
+pub fn Client.pick_options(mut c: Client) {
+    let options: Vec<std.json.Value> = []
+    if c.model() is .Some(model) { options = model.options.clone() }
+    if options.len() == 0 {
+        c.say("${c.model_label()} has no options.", false)
+        return
+    }
+    if options.len() == 1 && js.str(options[0], "type") == "select" {
+        c.pick_value(options[0].clone())
+        return
+    }
+    c.open_picker("Model options", "Search options", option_choices, act.Args { json: js.items(options) })
+}
+
+priv fn option_choices(mut c: Client, move with: act.Args) {
+    let out: Vec<Choice> = []
+    for i in 0..js.size(with.json) {
+        if with.json.at_view(i) is .Some(found) {
+            let descriptor = found.to_owned()
+            let detail = c.option_label(descriptor)
+            out.push(Choice { label: js.str(descriptor, "label"), detail, run: act.Act { run: chose_option, with: act.Args { json: descriptor } } })
+        }
+    }
+    c.picker.found = out
+}
+
+priv fn chose_option(mut c: Client, move with: act.Args) {
+    if js.str(with.json, "type") == "boolean" {
+        let on = c.option_value(with.json) is .Bool(true)
+        c.set_option(js.str(with.json, "id"), js.b(!on))
+    } else {
+        c.pick_value(with.json)
+    }
+}
+
+/// The choices of one option.
+priv fn Client.pick_value(mut c: Client, move descriptor: std.json.Value) {
+    let title = js.str(descriptor, "label")
+    c.open_picker(title, "Search", value_choices, act.Args { json: descriptor })
+}
+
+priv fn value_choices(mut c: Client, move with: act.Args) {
+    let value = c.option_value(with.json)
+    let option = js.str(with.json, "id")
+    let out: Vec<Choice> = []
+    for each in js.list(with.json, "options") {
+        let id = js.str(each, "id")
+        out.push(Choice {
+            label: js.str(each, "label")
+            detail: js.str(each, "description")
+            current: value.is_str() && js.text(value) == id
+            run: act.Act { run: chose_value, with: act.Args { a: option.clone(), b: id } }
+        })
+    }
+    c.picker.found = out
+}
+
+priv fn chose_value(mut c: Client, move with: act.Args) { c.set_option(with.a, js.s(with.b)) }
+
+pub fn Client.pick_effort(mut c: Client) {
+    let effort = c.effort()
+    if effort is .Null { c.pick_options() } else { c.pick_value(effort) }
+}
+
+pub fn Client.pick_mode(mut c: Client) {
+    let offered: Vec<std.json.Value> = []
+    if c.provider(js.str(c.selection(), "instanceId")) is .Some(provider) {
+        for mode in provider.modes { offered.push(js.s("$mode")) }
+    }
+    c.open_picker("Permissions", "Search", mode_choices, act.Args { json: js.items(offered) })
+}
+
+/// Those that the agent offers, or all where it does not say.
+priv fn mode_choices(mut c: Client, move with: act.Args) {
+    let offered: Vec<str> = []
+    for i in 0..js.size(with.json) {
+        if with.json.at_view(i) is .Some(id) { offered.push(js.text(id)) }
+    }
+    let now = c.runtime_mode()
+    let out: Vec<Choice> = []
+    for mode in modes() {
+        if offered.len() > 0 && !offered.contains(mode.id) { continue }
+        out.push(Choice { label: mode.label.clone(), detail: mode.detail.clone(), current: mode.id == now, run: act.text(chose_mode, mode.id) })
+    }
+    c.picker.found = out
+}
+
+priv fn chose_mode(mut c: Client, move with: act.Args) { c.set_mode(with.a) }
+
+// Projects and servers.
+
+pub fn Client.pick_project(mut c: Client) {
+    if c.session.on && c.session.shell.projects.len() == 0 {
+        c.add_project()
+        return
+    }
+    c.open_picker("Project", "Search projects", project_choices, act.Args {})
+}
+
+priv fn project_choices(mut c: Client, move _with: act.Args) {
+    let out: Vec<Choice> = []
+    let home = c.remote_home()
+    let now = c.project_id()
+    for project in c.session.shell.projects.values_view() {
+        out.push(Choice {
+            label: project.title.clone()
+            detail: format.short_path(project.root, "", home)
+            current: project.id == now
+            run: act.text(chose_project, project.id)
+        })
+    }
+    by_label(mut out)
+    out.push(Choice { label: "Add project…", stays: true, run: act.of(chose_add_project) })
+    c.picker.found = out
+}
+
+/// Sorts by name, whatever the case.
+priv fn by_label(mut choices: Vec<Choice>) { choices.sort_by(|left, right| left.label.lower().cmp(right.label.lower())) }
+
+/// Opens the server's folders, to make a project of one.
+pub fn Client.add_project(mut c: Client) {
+    if !c.session.on { return }
+    let places = c.places()
+    browse.open(mut c, places)
+    c.close_completions()
+    c.redraw()
+}
+
+/// The project a folder already is, or "".
+pub fn Client.project_at(c: Client, path: str) -> str {
+    let wanted = browse.trimmed(path)
+    for project in c.session.shell.projects.values_view() {
+        if browse.trimmed(project.root) == wanted { return project.id.clone() }
+    }
+    ""
+}
+
+/// A folder, and how many projects are in it.
+struct Holding {
+    path: str
+    count: i64
+}
+
+priv fn place(path: str, detail: str) -> browse.Row {
+    browse.Row { kind: "place", label: path.clone(), path: path.clone(), detail: detail.clone() }
+}
+
+/// Where to look for a new project's folder: first where most of the others are.
+priv fn Client.places(c: Client) -> Vec<browse.Row> {
+    let holding: Vec<Holding> = []
+    for project in c.session.shell.projects.values_view() {
+        let folder = browse.above(project.root)
+        // Not what tools keep for themselves, such as ~/.t3/scratch.
+        if !browse.rooted(folder) || folder.contains("/.") || folder.contains("\\.") { continue }
+        let known = false
+        for i in 0..holding.len() {
+            if holding[i].path == folder {
+                holding[i].count += 1
+                known = true
+            }
+        }
+        if !known { holding.push(Holding { path: folder, count: 1 }) }
+    }
+    let current = ""
+    if c.session.shell.projects.get_view(c.project_id()) is .Some(project) { current = browse.above(project.root) }
+    holding.sort_by(|left, right| {
+        if left.count != right.count { return right.count.cmp(left.count) }
+        let one: i64 = if left.path == current { 0 } else { 1 }
+        let other: i64 = if right.path == current { 0 } else { 1 }
+        one.cmp(other)
+    })
+    let out: Vec<browse.Row> = []
+    let usual = js.str(c.session.settings, "addProjectBaseDirectory")
+    let base = if browse.rooted(usual) { browse.inside(usual) } else { "" }
+    if base != "" { out.push(place(base, "from T3 Code's settings")) }
+    let most: u64 = std.num.min(8, holding.len())
+    for i in 0..most {
+        if holding[i].path != base { out.push(place(holding[i].path, format.plural(holding[i].count, "project"))) }
+    }
+    if !has_place(out, "~/") { out.push(place("~/", "home")) }
+    if !has_place(out, "/") { out.push(place("/", "everything")) }
+    out
+}
+
+priv fn has_place(rows: Vec<browse.Row>, path: str) -> bool {
+    for row in rows {
+        if row.path == path { return true }
+    }
+    false
+}
+
+pub fn Client.pick_server(mut c: Client) { c.open_picker("Server", "Search servers", server_choices, act.Args {}) }
+
+priv fn server_choices(mut c: Client, move _with: act.Args) {
+    let out: Vec<Choice> = []
+    for server in c.config.servers {
+        out.push(Choice {
+            label: server.name.clone()
+            detail: if server.ssh == "" { server.base.clone() } else { "${server.ssh} (SSH)" }
+            current: server.id == c.session.server.id
+            run: act.text(chose_server, server.id)
+        })
+    }
+    out.push(command_of("Add server…", "", act.of(chose_add_server)))
+    c.picker.found = out
+}
+
+priv fn chose_server(mut c: Client, move with: act.Args) {
+    if c.config.server(with.a) is .Some(server) { c.use_server(server.clone()) }
+}
+
+priv fn chose_add_server(mut c: Client, move _with: act.Args) { c.ask_server("") }
+
+// Queued messages.
+
+pub fn Client.pick_queued(mut c: Client) {
+    let at = c.kept()
+    if at < 0 { return }
+    if c.session.kept[at.to_u64()].queued().len() == 0 {
+        c.say("No messages are queued.", false)
+        return
+    }
+    c.open_picker("Queued messages", "Search", queued_choices, act.Args { a: c.thread.clone() })
+}
+
+/// Text on one line, with a space for each run of them.
+priv fn flat(text: str) -> str {
+    let out = ""
+    let spaced = false
+    let at: u64 = 0
+    while at < text.len() {
+        let (c, next): (u32, u64) = glyph.point_at(text, at)
+        if !glyph.is_space(c) { out.push(text[at..next]) } else if !spaced { out.push(" ") }
+        spaced = glyph.is_space(c)
+        at = next
+    }
+    out
+}
+
+priv fn queued_choices(mut c: Client, move with: act.Args) {
+    let at = c.session.kept_at(with.a)
+    if at < 0 { return }
+    let out: Vec<Choice> = []
+    for item in c.session.kept[at.to_u64()].queued() {
+        let label = flat(format.clean(item.text))
+        let run = act.Act { run: chose_queued, with: act.Args { a: item.run_id.clone(), b: item.text.clone() } }
+        out.push(Choice { label: if label == "" { "Message" } else { label }, run })
+    }
+    c.picker.found = out
+}
+
+/// What to do with the queued message of the run `a`, whose text is `b`.
+priv fn chose_queued(mut c: Client, move with: act.Args) {
+    let at = c.kept()
+    if at < 0 { return }
+    if c.session.kept[at.to_u64()].active_run() is .Some(active) {
+        with.on = true
+        with.c = js.str(active, "id")
+    }
+    with.json = js.s(c.thread)
+    c.open_picker("Queued message", "Search", queued_actions, with)
+}
+
+priv fn queued_actions(mut c: Client, move with: act.Args) {
+    let first = if with.on {
+        command_of("Send now", "", act.Act { run: chose_send_now, with: with.clone() })
+    } else {
+        command_of("Send the queue", "", act.Act { run: chose_send_queue, with: with.clone() })
+    }
+    c.picker.found = [
+        first,
+        command_of("Edit", "", act.Act { run: chose_edit_queued, with: with.clone() }),
+        command_of("Remove", "", act.Act { run: chose_remove_queued, with: with.clone() }),
+    ]
+}
+
+priv fn chose_send_now(mut c: Client, move with: act.Args) {
+    let fields = js.object([("queuedRunId", js.s(with.a)), ("targetRunId", js.s(with.c))])
+    session.command(mut c, "queued-message.promote-to-steer", js.text(with.json), fields, reported())
+}
+
+priv fn chose_send_queue(mut c: Client, move with: act.Args) {
+    session.command(mut c, "queue.resume", js.text(with.json), js.empty(), reported())
+}
+
+priv fn chose_edit_queued(mut c: Client, move with: act.Args) {
+    let thread = js.text(with.json)
+    let fields = js.object([("runId", js.s(with.a))])
+    session.command(mut c, "queued-run.cancel", thread, fields, act.Then { run: queued_withdrawn, with })
+}
+
+/// What was queued is written again.
+priv fn queued_withdrawn(mut c: Client, move with: act.Args, move reply: act.Reply) {
+    if reply.failed {
+        c.say(reply.problem, true)
+        return
+    }
+    c.restore(js.text(with.json), with.b, [])
+    c.redraw()
+}
+
+priv fn chose_remove_queued(mut c: Client, move with: act.Args) {
+    session.command(mut c, "queued-run.cancel", js.text(with.json), js.object([("runId", js.s(with.a))]), reported())
+}

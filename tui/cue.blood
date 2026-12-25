@@ -1,0 +1,44 @@
+/// What the terminal app does later: when a place is pressed, or while a button is held. It is the
+/// app's own, or something of the client's.
+namespace cue
+
+/// One of these goes with every place on the screen that can be pressed.
+pub struct Cue {
+    /// What the app does.
+    pub run: fn(mut app.App, move act.Args) -> ()
+    /// What the client does instead, if it is that.
+    pub core: fn(mut client.Client, move act.Args) -> ()
+    pub is_core: bool = false
+    pub with: act.Args = act.Args {}
+}
+
+/// The same once more, to run while what it was read from stays.
+pub fn Cue.again(c: Cue) -> Cue { Cue { run: c.run, core: c.core, is_core: c.is_core, with: c.with.clone() } }
+
+/// Has the mouse until its button is let go: it hears of each move, and of the end.
+pub struct Hold {
+    pub run: fn(mut app.App, move act.Args, move keys.Mouse) -> ()
+    pub with: act.Args = act.Args {}
+}
+
+priv fn nothing(mut _a: app.App, move _with: act.Args) {}
+
+priv fn no_core(mut _c: client.Client, move _with: act.Args) {}
+
+pub fn of(run: fn(mut app.App, move act.Args) -> ()) -> Cue { Cue { run, core: no_core } }
+
+pub fn text(run: fn(mut app.App, move act.Args) -> (), a: str) -> Cue { Cue { run, core: no_core, with: act.Args { a: a.clone() } } }
+
+pub fn with(run: fn(mut app.App, move act.Args) -> (), move with: act.Args) -> Cue { Cue { run, core: no_core, with } }
+
+pub fn number(run: fn(mut app.App, move act.Args) -> (), n: i64) -> Cue { Cue { run, core: no_core, with: act.Args { n } } }
+
+pub fn none() -> Cue { of(nothing) }
+
+/// Something of the client's.
+pub fn does(move what: act.Act) -> Cue { Cue { run: nothing, core: what.run, is_core: true, with: what.with } }
+
+/// The same, for a function of the client that needs nothing else, or a text.
+pub fn core(run: fn(mut client.Client, move act.Args) -> ()) -> Cue { does(act.of(run)) }
+
+pub fn core_text(run: fn(mut client.Client, move act.Args) -> (), a: str) -> Cue { does(act.text(run, a)) }

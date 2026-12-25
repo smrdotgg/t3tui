@@ -1,0 +1,622 @@
+/// The composer: what is written, its files and completions, sending, plans, and the answers to
+/// what the agent asks.
+namespace client
+
+const PLAN_PREFIX: str = "PLEASE IMPLEMENT THIS PLAN:\n"
+/// The most files T3 Code takes with one message.
+const MOST_FILES: u64 = 100
+/// How long the draft stays as it is before the server is asked for files with such a name.
+const LOOK_MS: i64 = 100
+
+/// One way to answer a request for approval.
+pub struct Decision {
+    pub id: str
+    pub label: str
+    pub warning: str
+}
+
+pub fn Client.draft_key(c: Client) -> str { c.thread.clone() }
+
+pub fn Client.text(c: Client) -> str { c.drafts.get_cloned(c.thread) ?? "" }
+
+/// The message is another now, as a person typed it. The app calls this after each change to its field.
+pub fn Client.typed(mut c: Client, text: str) {
+    c.drafts.insert(c.draft_key(), text.clone())
+    c.recall = -1
+    c.complete(text)
+}
+
+/// Replaces what is written.
+pub fn Client.set_text(mut c: Client, text: str) {
+    c.drafts.insert(c.draft_key(), text.clone())
+    c.told.push(.Text(.Message))
+    c.close_completions()
+}
+
+/// Where the files of the draft on screen are in `attached`, or -1.
+pub fn Client.files_at(c: Client) -> i64 { files_of(c.attached, c.thread) }
+
+priv fn files_of(all: Vec<Files>, key: str) -> i64 {
+    for i in 0..all.len() {
+        if all[i].key == key { return i.to_i64() }
+    }
+    -1
+}
+
+/// How many files the draft on screen has.
+pub fn Client.file_count(c: Client) -> i64 {
+    let at = c.files_at()
+    if at < 0 { 0 } else { c.attached[at.to_u64()].files.len().to_i64() }
+}
+
+priv fn Client.set_files(mut c: Client, key: str, move files: Vec<clip.Attached>) {
+    let at = files_of(c.attached, key)
+    if at < 0 { c.attached.push(Files { key: key.clone(), files }) } else { c.attached[at.to_u64()].files = files }
+}
+
+pub fn Client.clear_draft(mut c: Client) {
+    c.set_text("")
+    let key = c.draft_key()
+    c.attached.retain(|each| each.key != key)
+}
+
+pub fn Client.detach(mut c: Client, at: i64) {
+    let slot = c.files_at()
+    if slot >= 0 && at >= 0 { let _ = c.attached[slot.to_u64()].files.try_remove(at.to_u64()) }
+}
+
+/// `name`, or with a number where a file has it already: every pasted picture is called image.png,
+/// and the agent should be able to tell them apart.
+priv fn free_name(files: Vec<clip.Attached>, name: str) -> str {
+    let out = name.clone()
+    let count: i64 = 2
+    while files.any(|other| other.name == out) {
+        let dot: u64 = name.rfind(".") ?? 0
+        out = if dot > 0 { "${name[..dot]}-$count${name[dot..]}" } else { "$name-$count" }
+        count += 1
+    }
+    out
+}
+
+/// Adds what a paste held to the draft it was pasted in, which may no longer be on screen.
+pub fn Client.take(mut c: Client, key: str, move clip: clip.Clip) {
+    if files_of(c.attached, key) < 0 { c.attached.push(Files { key: key.clone(), files: [] }) }
+    let slot = files_of(c.attached, key).to_u64()
+    let problem = clip.problem.clone()
+    for file in clip.files {
+        if c.attached[slot].files.len() >= MOST_FILES {
+            problem = "T3 Code takes $MOST_FILES files with one message."
+            break
+        }
+        let id = c.id()
+        let added = clip.Attached { id, name: free_name(c.attached[slot].files, file.name), ..file.clone() }
+        if added.image { c.work(.Swatches { bytes: added.bytes.clone() }, act.Then { run: attached_swatches, with: act.Args { n: id } }) }
+        c.attached[slot].files.push(added)
+    }
+    if clip.text != "" && key == c.thread { c.told.push(.Write(clip.text)) }
+    if problem != "" { c.say(problem, true) }
+}
+
+/// The colors of an image that was attached. Its draft may have moved on.
+priv fn attached_swatches(mut c: Client, move with: act.Args, move reply: act.Reply) {
+    if reply.failed { return }
+    for i in 0..c.attached.len() {
+        for j in 0..c.attached[i].files.len() {
+            if c.attached[i].files[j].id == with.n {
+                c.attached[i].files[j].swatches = reply.numbers.clone()
+                c.attached[i].files[j].painted = true
+            }
+        }
+    }
+    c.redraw()
+}
+
+/// Reads the clipboard itself, for what a terminal cannot paste: images and files.
+pub fn Client.paste_clipboard(mut c: Client) {
+    c.reading += 1
+    c.work(.Clipboard, act.Then { run: clipboard_read, with: act.Args { a: c.draft_key() } })
+}
+
+priv fn clipboard_read(mut c: Client, move with: act.Args, move reply: act.Reply) {
+    c.reading -= 1
+    if reply.failed {
+        c.say(reply.problem, true)
+        return
+    }
+    let found = std.mem.replace(mut reply.clip, clip.Clip {})
+    let nothing = found.files.len() == 0 && found.text == "" && found.problem == ""
+    c.take(with.a, found)
+    if nothing { c.say("The clipboard is empty.", false) }
+    c.redraw()
+}
+
+pub fn Client.close_completions(mut c: Client) {
+    c.completions = []
+    c.completion_at = 0
+    c.completion_for = ""
+    c.cancel(c.completion_timer)
+    c.completion_timer = 0
+}
+
+/// Where the last word of a text starts, which is its end after a space.
+priv fn last_word(text: str) -> u64 {
+    let from: u64 = 0
+    let at: u64 = 0
+    while at < text.len() {
+        let (c, next): (u32, u64) = glyph.point_at(text, at)
+        if glyph.is_space(c) { from = next }
+        at = next
+    }
+    from
+}
+
+priv fn is_skill(name: str) -> bool {
+    for i in 0..name.len() {
+        let b = name.byte(i)
+        let plain = (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9')
+        if !plain && b != '_' && b != ':' && b != '-' { return false }
+    }
+    true
+}
+
+/// Offers what the end of the draft could be: a command, a skill, or a file.
+pub fn Client.complete(mut c: Client, text: str) {
+    c.close_completions()
+    if c.shelling() { return }
+    let from = last_word(text)
+    let word = text[from..].clone()
+    if !word.starts_with("/") && !word.starts_with("$$") && !word.starts_with("@") { return }
+    let query = word[1..].clone()
+    if from == 0 && word.starts_with("/") {
+        let all = c.local_commands()
+        let more = c.agent_commands("/", text)
+        for i in 0..more.len() { all.push(more[i].clone()) }
+        c.completions = ranked(query, all)
+    } else if word.starts_with("$$") && is_skill(query) {
+        c.completions = ranked(query, c.agent_commands("$$", text))
+    } else if word.starts_with("@") {
+        c.complete_file(text, query)
+    }
+}
+
+/// Those that match what was typed, the best first.
+priv fn ranked(query: str, all: Vec<Completion>) -> Vec<Completion> {
+    let found: Vec<(i64, i64)> = []
+    for i in 0..all.len() {
+        let (_, after): (u32, u64) = glyph.point_at(all[i].label, 0)
+        let value = format.score(query, all[i].label[after..])
+        if value >= 0 { found.push((value, i.to_i64())) }
+    }
+    if query != "" { found.sort_by(|left, right| right.0.cmp(left.0)) }
+    let out: Vec<Completion> = []
+    for each in found { out.push(all[each.1.to_u64()].clone()) }
+    out
+}
+
+/// The commands of the app itself, with what they do. Those after `/settings` need a thread.
+priv fn command_list(app: str) -> Vec<(str, str)> {
+    [
+        ("/new", "Start a new thread")
+        ("/editor", "Open the folder in your editor")
+        ("/model", "Change the model")
+        ("/permissions", "Change what the agent may do")
+        ("/plan", "Plan before building")
+        ("/build", "Leave plan mode")
+        ("/usage", "Show cost, tokens and limits")
+        ("/settings", "Change how $app looks and works")
+        ("/diff", "Show what changed")
+        ("/side", "Start a side chat")
+        ("/fork", "Fork this thread from a message")
+        ("/terminal", "Open a terminal")
+        ("/git", "Commit, push, or switch branch")
+        ("/rename", "Rename this thread")
+        ("/move", "Move this thread to another project")
+        ("/settle", "Settle this thread")
+        ("/copy", "Copy the last reply")
+    ]
+}
+
+const WITHOUT_THREAD: u64 = 8
+
+priv fn Client.local_commands(c: Client) -> Vec<Completion> {
+    let out: Vec<Completion> = []
+    for each in command_list(c.name) {
+        if c.thread == "" && out.len() == WITHOUT_THREAD { break }
+        out.push(Completion { label: each.0.clone(), detail: each.1.clone(), run: act.text(run_command, each.0) })
+    }
+    out
+}
+
+priv fn run_command(mut c: Client, move with: act.Args) {
+    let id = c.thread.clone()
+    match with.a {
+        "/new" => c.new_thread("")
+        "/editor" => {
+            let editor = around.editor(c)
+            around.open_editor(mut c, editor)
+        }
+        "/model" => c.pick_model()
+        "/permissions" => c.pick_mode()
+        "/plan" => c.set_planning(true)
+        "/build" => c.set_planning(false)
+        "/usage" => {
+            let metric = c.usage.metric
+            usage.show(mut c, metric)
+        }
+        "/settings" => c.told.push(.Settings)
+        "/diff" => c.show_diff(.Thread)
+        "/side" => c.side_chat()
+        "/fork" => c.pick_fork()
+        "/terminal" => c.toggle_terminal()
+        "/git" => around.pick_git(mut c)
+        "/rename" => c.rename(id)
+        "/move" => c.pick_move(id)
+        "/settle" => c.toggle_settled(id)
+        "/copy" => c.copy_reply()
+        _ => {}
+    }
+}
+
+/// The commands or skills of the agent that begin with `mark`, but those that the app has too.
+priv fn Client.agent_commands(c: Client, mark: str, text: str) -> Vec<Completion> {
+    let out: Vec<Completion> = []
+    let .Some(provider) = c.provider(js.str(c.selection(), "instanceId")) else { return out }
+    let before: view str = text[..(text.rfind(mark) ?? 0)]
+    let own = command_list(c.name)
+    for command in provider.commands {
+        if command.name.starts_with(mark) && !own.any(|each| each.0 == command.name) {
+            out.push(Completion { label: command.name.clone(), detail: command.detail.clone(), text: "$before${command.name} ", run: act.none() })
+        }
+    }
+    out
+}
+
+priv fn Client.complete_file(mut c: Client, text: str, query: str) {
+    let cwd = c.folder()
+    if !c.session.on || cwd == "" { return }
+    c.completion_for = text.clone()
+    c.completion_timer = c.after(LOOK_MS, act.Act { run: look_for_files, with: act.Args { a: text.clone(), b: query.clone(), c: cwd } })
+}
+
+priv fn look_for_files(mut c: Client, move with: act.Args) {
+    c.completion_timer = 0
+    session.search_files(mut c, with.c, with.b, act.Then { run: files_found, with: act.Args { a: with.a.clone(), b: with.b.clone() } })
+}
+
+priv fn files_found(mut c: Client, move with: act.Args, move reply: act.Reply) {
+    // The draft may have moved on while the server looked.
+    if reply.failed || c.completion_for != with.a || c.text() != with.a { return }
+    let before: view str = with.a[..with.a.len() - with.b.len() - 1]
+    let found: Vec<Completion> = []
+    for entry in js.list(reply.json, "entries") {
+        let path = js.str(entry, "path")
+        let label = if store.text(entry, "kind") == "directory" { "$path/" } else { path.clone() }
+        found.push(Completion { label, detail: "", text: "$before${links.mention(path)} ", run: act.none() })
+    }
+    c.completions = found
+    c.completion_at = 0
+    c.redraw()
+}
+
+pub fn Client.accept_completion(mut c: Client, at: i64) {
+    if at < 0 || at >= c.completions.len().to_i64() { return }
+    let text = c.completions[at.to_u64()].text.clone()
+    let what = c.completions[at.to_u64()].run.clone()
+    c.set_text(text)
+    if text != "" { return }
+    let run = what.run
+    run(mut c, what.with)
+}
+
+/// Sends what is written. With `queue` it waits for the turn that goes on.
+pub fn Client.submit(mut c: Client, queue: bool) {
+    let text = format.trimmed(c.text()).to_owned()
+    if !c.session.on { return }
+    if c.reading > 0 {
+        c.say("Still reading the clipboard.", false)
+        return
+    }
+    if text == "" && c.file_count() == 0 {
+        if !queue && c.plan_ready() >= 0 { c.implement_plan() }
+        return
+    }
+    for command in c.local_commands() {
+        if command.label == text {
+            let run = command.run.clone()
+            c.set_text("")
+            c.run(run)
+            return
+        }
+    }
+    if !c.online() {
+        c.say("Not connected. Your message is still here.", true)
+        return
+    }
+    if c.read_only() {
+        c.say("This agent is run by its provider, and takes no messages.", false)
+        return
+    }
+    if c.shelling() {
+        c.run_shell()
+        return
+    }
+    c.told.push(.Latest)
+    if c.draft.on {
+        c.launch(text)
+        return
+    }
+    let at = c.kept()
+    if at < 0 { return }
+    let thread = c.thread.clone()
+    c.unused.retain(|each| each != thread)
+    let waits = queue && c.session.kept[at.to_u64()].active_run().is_some()
+    let files = c.take_files()
+    let id = c.id()
+    c.sending.push(Sending { id, thread_id: thread.clone(), text: text.clone(), queued: waits })
+    c.clear_draft()
+    let then = act.Then { run: message_sent, with: act.Args { a: thread.clone(), b: text.clone(), n: id, files: files.clone() } }
+    session.send(mut c, thread, text, waits, files, then)
+}
+
+/// The files of the draft on screen, which has none after this.
+priv fn Client.take_files(mut c: Client) -> Vec<clip.Attached> {
+    let at = c.files_at()
+    if at < 0 { [] } else { std.mem.replace(mut c.attached[at.to_u64()].files, []) }
+}
+
+priv fn message_sent(mut c: Client, move with: act.Args, move reply: act.Reply) {
+    c.sending.retain(|each| each.id != with.n)
+    c.redraw()
+    if reply.failed {
+        c.restore(with.a, with.b, with.files)
+        c.say(reply.problem, true)
+    }
+}
+
+/// Puts a message that did not go out back in the composer, over nothing written since.
+pub fn Client.restore(mut c: Client, key: str, text: str, move files: Vec<clip.Attached>) {
+    let since = c.drafts.get_cloned(key) ?? ""
+    c.drafts.insert(key.clone(), if since == "" { text.clone() } else if text == "" { since } else { "$text\n$since" })
+    let at = files_of(c.attached, key)
+    if at >= 0 {
+        for file in std.mem.replace(mut c.attached[at.to_u64()].files, []) { files.push(file.clone()) }
+    }
+    c.set_files(key, files)
+}
+
+/// Starts the thread that is being written with its first message.
+priv fn Client.launch(mut c: Client, text: str) {
+    if c.sending.len() > 0 { return }
+    if c.draft.project_id == "" {
+        c.pick_project()
+        return
+    }
+    if store.text(c.draft.model, "instanceId") == "" {
+        c.say("No provider on this server is ready to use.", true)
+        return
+    }
+    let files = c.take_files()
+    let id = c.id()
+    c.sending.push(Sending { id, thread_id: "", text: text.clone(), queued: false })
+    c.clear_draft()
+    let draft = c.draft.clone()
+    let then = act.Then { run: thread_launched, with: act.Args { b: text.clone(), n: id, m: draft.id, files: files.clone() } }
+    session.launch(mut c, draft, text, files, then)
+}
+
+priv fn thread_launched(mut c: Client, move with: act.Args, move reply: act.Reply) {
+    // Another thread may have been opened or begun meanwhile.
+    let same = c.draft.on && c.draft.id == with.m
+    let id = reply.text.clone()
+    message_sent(mut c, with, reply)
+    if id != "" && same { c.open_thread(id) }
+}
+
+/// Goes through what was asked here before. False when there is nothing that way.
+pub fn Client.browse_history(mut c: Client, by: i64) -> bool {
+    let at = c.kept()
+    if at < 0 { return false }
+    let prompts = c.session.kept[at.to_u64()].prompts()
+    let count = prompts.len().to_i64()
+    if count == 0 { return false }
+    if c.recall < 0 {
+        if by > 0 { return false }
+        c.recalled = c.text()
+        c.recall = count
+    }
+    let next: i64 = c.recall + by
+    if next < 0 { return true }
+    if next >= count {
+        c.set_text(c.recalled.clone())
+        c.recall = -1
+        return true
+    }
+    c.set_text(prompts[next.to_u64()])
+    c.recall = next
+    true
+}
+
+// Plans
+
+/// The plan the thread ended on, while it waits for a decision: where it is in the thread's items,
+/// or -1.
+pub fn Client.plan_ready(c: Client) -> i64 {
+    let slot = c.kept()
+    if slot < 0 { return -1 }
+    let thread: view store.ThreadModel = c.session.kept[slot.to_u64()]
+    if !thread.loaded || !c.planning() || thread.active_run().is_some() { return -1 }
+    let at = thread.items.len()
+    while at > 0 {
+        at -= 1
+        if thread.items[at].kind == "proposed_plan" { return at.to_i64() }
+        if thread.items[at].kind == "user_message" { return -1 }
+    }
+    -1
+}
+
+pub fn Client.implement_plan(mut c: Client) {
+    let at = c.plan_ready()
+    if at < 0 { return }
+    let markdown = js.str(c.session.kept[c.kept().to_u64()].items[at.to_u64()].raw, "markdown")
+    let text = "$PLAN_PREFIX${format.trimmed(markdown)}"
+    c.told.push(.Latest)
+    let thread = c.thread.clone()
+    let fields = js.object([("interactionMode", js.s("default"))])
+    session.command(mut c, "thread.interaction-mode.set", thread, fields, act.Then { run: plan_left, with: act.Args { a: thread.clone(), b: text } })
+}
+
+priv fn plan_left(mut c: Client, move with: act.Args, move reply: act.Reply) {
+    if reply.failed {
+        c.say(reply.problem, true)
+        return
+    }
+    session.send(mut c, with.a, with.b, false, [], reported())
+}
+
+// Requests
+
+/// A list of the row that explains what the agent waits for.
+priv fn Client.asked_list(c: Client, key: str) -> Vec<std.json.Value> {
+    let slot = c.kept()
+    if slot < 0 { return [] }
+    let thread: view store.ThreadModel = c.session.kept[slot.to_u64()]
+    let .Some((_, item)) = thread.pending_request() else { return [] }
+    js.list(thread.items[item.to_u64()].raw, key)
+}
+
+/// True unless it says false.
+priv fn unless_off(v: std.json.Value, key: str) -> bool { !(js.get(v, key) is .Bool(false)) }
+
+pub fn Client.questions(c: Client) -> Vec<Question> {
+    let out: Vec<Question> = []
+    for item in c.asked_list("questions") {
+        let options: Vec<Answer> = []
+        for option in js.list(item, "options") {
+            let label = js.str(option, "label")
+            let value = js.str(option, "value")
+            options.push(Answer { detail: js.str(option, "description"), value: if value == "" { label.clone() } else { value }, label })
+        }
+        out.push(Question {
+            id: js.str(item, "id")
+            header: js.str(item, "header")
+            text: js.str(item, "question")
+            options
+            multi: js.bool(item, "multiSelect")
+            custom: unless_off(item, "allowCustomAnswer")
+            required: unless_off(item, "required")
+        })
+    }
+    out
+}
+
+pub fn Client.decisions(c: Client) -> Vec<Decision> {
+    let out: Vec<Decision> = []
+    for option in c.asked_list("options") {
+        out.push(Decision { id: js.str(option, "decision"), label: js.str(option, "label"), warning: js.str(option, "warning") })
+    }
+    if out.len() > 0 { return out }
+    [
+        Decision { id: "accept", label: "Allow once", warning: "" }
+        Decision { id: "acceptForSession", label: "Allow for this session", warning: "" }
+        Decision { id: "decline", label: "Decline", warning: "" }
+    ]
+}
+
+pub fn Client.decide(mut c: Client, at: i64) {
+    let all = c.decisions()
+    if !c.panel.on || at < 0 || at >= all.len().to_i64() || c.panel.sending { return }
+    c.respond("decision", js.s(all[at.to_u64()].id))
+}
+
+priv fn Client.respond(mut c: Client, key: str, move value: std.json.Value) {
+    if c.thread == "" || !c.session.on { return }
+    c.panel.sending = true
+    let id = c.panel.request_id.clone()
+    let fields = js.object([("requestId", js.s(id)), (key.clone(), value)])
+    session.command(mut c, "runtime-request.respond", c.thread.clone(), fields, act.Then { run: responded, with: act.Args { a: id } })
+}
+
+priv fn responded(mut c: Client, move with: act.Args, move reply: act.Reply) {
+    if !reply.failed { return }
+    if c.panel.request_id == with.a { c.panel.sending = false }
+    c.say(reply.problem, true)
+}
+
+/// The question on screen.
+priv fn Client.question(c: Client) -> Option<Question> { c.questions().get_cloned(c.panel.step.to_u64()) }
+
+/// Picks an option of the question on screen, and answers it unless it takes several.
+pub fn Client.pick_option(mut c: Client, at: i64) {
+    let .Some(question) = c.question() else { return }
+    if !c.panel.on || c.panel.sending || at < 0 || at >= question.options.len().to_i64() { return }
+    let value = question.options[at.to_u64()].value.clone()
+    c.panel.at = at
+    if !question.multi {
+        c.answer_with(js.s(value))
+        return
+    }
+    let had = c.panel.picked.contains(value)
+    if had { c.panel.picked.retain(|each| each != value) } else { c.panel.picked.push(value) }
+}
+
+/// Answers with what is typed, checked, or under the keys.
+pub fn Client.answer_current(mut c: Client) {
+    let .Some(question) = c.question() else { return }
+    if !c.panel.on || c.panel.sending { return }
+    let custom = format.trimmed(c.panel.custom).to_owned()
+    if custom != "" && question.custom {
+        c.answer_with(js.s(custom))
+        return
+    }
+    if question.multi {
+        let picked: Vec<std.json.Value> = []
+        for option in question.options {
+            if c.panel.picked.contains(option.value) { picked.push(js.s(option.value)) }
+        }
+        if picked.len() > 0 {
+            c.answer_with(js.items(picked))
+        } else if !question.required {
+            c.answer_with(.Null)
+        } else {
+            c.say("Pick at least one with Space, or type an answer.", false)
+        }
+        return
+    }
+    if question.options.get_view(c.panel.at.to_u64()) is .Some(option) {
+        c.answer_with(js.s(option.value))
+    } else if !question.required {
+        c.answer_with(.Null)
+    }
+}
+
+/// Keeps the answer to the question on screen, null for none, and goes to the next one. After the
+/// last the agent gets them all.
+priv fn Client.answer_with(mut c: Client, move value: std.json.Value) {
+    let questions = c.questions()
+    let step = c.panel.step.to_u64()
+    if !c.panel.on || step >= questions.len() { return }
+    if value.is_null() {
+        let rest = js.empty()
+        for key in js.keys(c.panel.answers) {
+            if key != questions[step].id { js.set(mut rest, key, js.get(c.panel.answers, key)) }
+        }
+        c.panel.answers = rest
+    } else {
+        js.set(mut c.panel.answers, questions[step].id, value)
+    }
+    c.panel.picked = []
+    c.panel.custom = ""
+    c.panel.at = 0
+    if step + 1 < questions.len() {
+        c.panel.step += 1
+        return
+    }
+    c.respond("answers", c.panel.answers.clone())
+}
+
+/// The question on screen, where the agent asks one.
+pub fn Client.asked_now(c: Client) -> Option<Question> {
+    if c.panel.kind is .Approval || c.panel.step < 0 { return .None }
+    let all = c.questions()
+    if c.panel.step < all.len().to_i64() { .Some(all[c.panel.step.to_u64()].clone()) } else { .None }
+}

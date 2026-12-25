@@ -1,0 +1,217 @@
+/// The servers and the settings that are kept between runs.
+namespace config
+
+/// A paired server.
+pub struct Server {
+    pub id: str = ""
+    pub name: str = ""
+    pub base: str = ""
+    pub token: str = ""
+    pub expires_at: i64 = 0
+    /// The host its port is forwarded through, when it is not reachable, or "".
+    pub ssh: str = ""
+    /// The SSH host an editor uses to open the server's folders, when a person had to say.
+    pub route: str = ""
+}
+
+/// The columns of the terminal app's sidebar until a person drags its divider.
+pub const SIDEBAR: i64 = 34
+/// The same for the panel at the right.
+pub const ASIDE: i64 = 38
+
+pub struct Config {
+    pub servers: Vec<Server> = []
+    /// The id of the server used last.
+    pub last: str = ""
+    /// The model picked last, for new threads: a T3 `ModelSelection`, or null.
+    pub model: std.json.Value = .Null
+    pub sidebar: bool = true
+    /// How wide it is, with its divider.
+    pub sidebar_columns: i64 = 34
+    /// Whether the panel at the right shows, where there is room for it.
+    pub aside: bool = true
+    pub aside_columns: i64 = 38
+    /// Whether the agent's steps between two messages are one row.
+    pub fold: bool = true
+    /// Whether chosen text has its buttons above it.
+    pub popup: bool = true
+    /// Whether a button says what it does, and its shortcut, where the mouse rests on it.
+    pub tips: bool = true
+    /// Whether the terminal app says so when the mouse does not reach it.
+    pub mouse_notice: bool = true
+    /// Whether the terminal app installs newer versions by itself.
+    pub auto_update: bool = true
+    /// The editor that opened a folder last.
+    pub editor: str = ""
+    /// The sidebar's folded sections that were left open.
+    pub open: Vec<str> = []
+    /// What the usage view showed last, as `cost:30:model`.
+    pub usage: str = ""
+}
+
+pub fn Server.from_json(v: std.json.Value) -> Server {
+    let base = js.str(v, "base")
+    let name = js.str(v, "name")
+    Server {
+        id: js.str(v, "id")
+        name: if name == "" { base.clone() } else { name }
+        base
+        token: js.str(v, "token")
+        expires_at: js.int(v, "expiresAt")
+        ssh: js.str(v, "ssh")
+        route: js.str(v, "route")
+    }
+}
+
+pub fn Server.to_json(s: Server) -> std.json.Value {
+    js.object([
+        ("id", js.s(s.id)),
+        ("name", js.s(s.name)),
+        ("base", js.s(s.base)),
+        ("token", js.s(s.token)),
+        ("expiresAt", js.n(s.expires_at)),
+        ("ssh", js.s(s.ssh)),
+        ("route", js.s(s.route)),
+    ])
+}
+
+/// On unless it was turned off.
+priv fn on(v: std.json.Value, key: str) -> bool { !(js.get(v, key) is .Bool(false)) }
+
+priv fn size(v: std.json.Value, key: str, usual: i64) -> i64 {
+    let found = js.int(v, key)
+    if found == 0 { usual } else { found }
+}
+
+/// The settings in a file's text. What is missing or odd is as it was at first.
+pub fn read(text: str) -> Config {
+    let raw = js.parse(text)
+    let c = Config {}
+    for each in js.list(raw, "servers") {
+        if js.str(each, "base") != "" && js.str(each, "token") != "" { c.servers.push(Server.from_json(each)) }
+    }
+    c.last = js.str(raw, "last")
+    let model = js.get(raw, "model")
+    if model.is_object() { c.model = model }
+    c.sidebar = on(raw, "sidebar")
+    c.sidebar_columns = size(raw, "sidebarColumns", SIDEBAR)
+    c.aside = on(raw, "aside")
+    c.aside_columns = size(raw, "asideColumns", ASIDE)
+    c.fold = on(raw, "fold")
+    c.popup = on(raw, "popup")
+    c.tips = on(raw, "tips")
+    c.mouse_notice = on(raw, "mouseNotice")
+    c.auto_update = on(raw, "autoUpdate")
+    c.editor = js.str(raw, "editor")
+    for each in js.list(raw, "open") {
+        if each.is_str() { c.open.push(js.text(each)) }
+    }
+    c.usage = js.str(raw, "usage")
+    c
+}
+
+/// The settings as their file has them.
+pub fn Config.to_json(c: Config) -> std.json.Value {
+    let servers: Vec<std.json.Value> = []
+    for each in c.servers { servers.push(each.to_json()) }
+    let open: Vec<std.json.Value> = []
+    for each in c.open { open.push(js.s(each)) }
+    js.object([
+        ("servers", js.items(servers)),
+        ("last", js.s(c.last)),
+        ("model", c.model.clone()),
+        ("sidebar", js.b(c.sidebar)),
+        ("sidebarColumns", js.n(c.sidebar_columns)),
+        ("aside", js.b(c.aside)),
+        ("asideColumns", js.n(c.aside_columns)),
+        ("fold", js.b(c.fold)),
+        ("popup", js.b(c.popup)),
+        ("tips", js.b(c.tips)),
+        ("mouseNotice", js.b(c.mouse_notice)),
+        ("autoUpdate", js.b(c.auto_update)),
+        ("editor", js.s(c.editor)),
+        ("open", js.items(open)),
+        ("usage", js.s(c.usage)),
+    ])
+}
+
+/// The text for the settings' file, which has `text` now. Another app can have changed that since this one
+/// last read or wrote the settings, as `known`: only what is not as it was then goes over it.
+pub fn write(c: Config, known: Config, text: str) -> str {
+    let there = js.parse(text)
+    let v = laid_over(there, c.to_json(), known.to_json())
+    if there.is_object() { js.set(mut v, "servers", joined(c, known, js.list(there, "servers"))) }
+    let out = std.json.format_pretty(v.encode()) catch { _ => v.encode() }
+    out.push("\n")
+    out
+}
+
+/// What is `there`, with each field of `ours` that it does not have, or that is not as in `before`.
+priv fn laid_over(there: std.json.Value, ours: std.json.Value, before: std.json.Value) -> std.json.Value {
+    if !there.is_object() { return ours.clone() }
+    let out = there.clone()
+    for key in js.keys(ours) {
+        let value = js.get(ours, key)
+        if !js.has(there, key) || value != js.get(before, key) { js.set(mut out, key, value) }
+    }
+    out
+}
+
+/// The servers for a file that has these: those that only another app knows, and then our own.
+priv fn joined(c: Config, known: Config, there: Vec<std.json.Value>) -> std.json.Value {
+    let out: Vec<std.json.Value> = []
+    for each in there {
+        let id = js.str(each, "id")
+        if c.server(id) is .None && known.server(id) is .None { out.push(each.clone()) }
+    }
+    for each in c.servers {
+        let ours = each.to_json()
+        let before = if known.server(each.id) is .Some(server) { server.to_json() } else { js.empty() }
+        let kept: std.json.Value = .Null
+        for other in there {
+            if js.str(other, "id") == each.id { kept = other.clone() }
+        }
+        // Another app forgot one that is not there any more.
+        if kept.is_object() || ours != before { out.push(laid_over(kept, ours, before)) }
+    }
+    js.items(out)
+}
+
+/// Adds a server, or replaces the one kept for the same environment.
+pub fn Config.remember(mut c: Config, move server: Server) {
+    let rest: Vec<Server> = []
+    for each in c.servers {
+        if each.id == server.id {
+            if server.route == "" { server.route = each.route.clone() }
+        } else {
+            rest.push(each.clone())
+        }
+    }
+    c.last = server.id.clone()
+    rest.push(server)
+    c.servers = rest
+}
+
+pub fn Config.server(c: Config, id: str) -> Option<Server> {
+    for each in c.servers {
+        if each.id == id { return .Some(each.clone()) }
+    }
+    .None
+}
+
+/// The server a person means by a name, an id or an address.
+pub fn Config.find(c: Config, name: str) -> Option<Server> {
+    let wanted = name.lower()
+    for each in c.servers {
+        if each.id == name || each.name.lower() == wanted || each.base == wanted || bare(each.base) == wanted {
+            return .Some(each.clone())
+        }
+    }
+    .None
+}
+
+priv fn bare(base: str) -> str {
+    if base.starts_with("https://") { return base[8..].clone() }
+    if base.starts_with("http://") { return base[7..].clone() }
+    base.clone()
+}

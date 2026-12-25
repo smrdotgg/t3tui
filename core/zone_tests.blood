@@ -1,0 +1,42 @@
+namespace zone_tests
+
+test "knows time zones by name" {
+    assert zone.zone_of("/var/db/timezone/zoneinfo/Europe/Berlin") == "Europe/Berlin"
+    assert zone.zone_of("../usr/share/zoneinfo/America/Argentina/Buenos_Aires") == "America/Argentina/Buenos_Aires"
+    assert zone.zone_of("<+03>-3") == ""
+    assert zone.zone_of("Europe/") == ""
+    assert zone.zone_of("/etc/localtime") == ""
+    assert zone.fixed_zone(-120) == "Etc/GMT-2"
+    assert zone.fixed_zone(300) == "Etc/GMT+5"
+    assert zone.fixed_zone(0) == "UTC"
+    assert zone.fixed_zone(-330) == "Etc/GMT-5"
+}
+
+test "the first that knows the zone names it" {
+    assert zone.choose(zone.Said { told: "Asia/Tokyo", tz: "Europe/Berlin" }) == "Asia/Tokyo"
+    assert zone.choose(zone.Said { tz: ":Europe/Berlin", link: "/usr/share/zoneinfo/UTC" }) == "Europe/Berlin"
+    assert zone.choose(zone.Said { tz: "CET-1", link: "/usr/share/zoneinfo/Europe/Paris" }) == "Europe/Paris"
+    assert zone.choose(zone.Said { file: "Europe/Rome\n" }) == "Europe/Rome"
+    assert zone.choose(zone.Said { behind: 300 }) == "Etc/GMT+5"
+}
+
+test "a clock that is set forward or back still says when it is what time" {
+    // Berlin, in March and in October of 2026.
+    let spring = zone.Local { minutes: 60, changes_at: when.parse("2026-03-29T01:00:00Z"), then: 120 }
+    assert spring.moment(when.parse("2026-03-29T01:30:00Z")) == when.parse("2026-03-29T00:30:00Z")
+    assert spring.moment(when.parse("2026-03-29T02:30:00Z")) == when.parse("2026-03-29T01:30:00Z")
+    assert spring.moment(when.parse("2026-03-30T09:00:00Z")) == when.parse("2026-03-30T07:00:00Z")
+    assert spring.clock(when.parse("2026-03-29T00:59:00Z")) == when.parse("2026-03-29T01:59:00Z")
+    assert spring.clock(when.parse("2026-03-29T01:00:00Z")) == when.parse("2026-03-29T03:00:00Z")
+    let autumn = zone.Local { minutes: 120, changes_at: when.parse("2026-10-25T01:00:00Z"), then: 60 }
+    assert autumn.moment(when.parse("2026-10-25T02:30:00Z")) == when.parse("2026-10-25T00:30:00Z")
+    assert autumn.moment(when.parse("2026-10-25T03:00:00Z")) == when.parse("2026-10-25T02:00:00Z")
+}
+
+test "reads this machine's zone" {
+    provide { std.sys.Host, zone.ZoneSys } {
+        assert zone.time_zone() != ""
+        let l = zone.Local.here(when.now())
+        assert l.minutes > -1000 && l.minutes < 1000
+    }
+}

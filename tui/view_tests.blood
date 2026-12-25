@@ -1,0 +1,55 @@
+namespace view
+
+priv fn row_of(f: frame.Frame, y: i64) -> str { f.cells.row_text(y).trim_end() }
+
+priv fn app_here() -> app.App { app.App.new(config.Config {}, 1000, 7) }
+
+test "a long text is cut after its most lines, and says how many are left out" {
+    let f = frame.Frame.new(40, 10)
+    let l = look.of(mut f)
+    let lines: Vec<PanelLine> = []
+    push_text(mut lines, l, "one two three\n\nfour\nfive", l.plain, 8, 3)
+    let texts: Vec<str> = []
+    for each in lines { texts.push(each.text.clone()) }
+    assert std.text.join(texts, "|") == "one two|three||… 2 more lines"
+    assert lines[0].style == l.plain
+    assert lines[3].style == l.dim
+}
+
+test "the box for a server says where it is, for the keys and the mouse" {
+    let a = app_here()
+    a.client.connect.on = true
+    let f = frame.Frame.new(100, 30)
+    f.begin()
+    draw(mut a, mut f)
+    assert row_of(f, 9) == "${" ".repeat(14)}Connect to a T3 Code server"
+    assert a.fields.len() == 1
+    assert a.fields[0].what == "connect"
+    assert a.fields[0].rect == cells.Rect { x: 16, y: 16, columns: 68, rows: 1 }
+    assert a.columns == 100
+    assert a.rows == 30
+    assert !a.spins
+    a.client.connect.busy = true
+    f.begin()
+    draw(mut a, mut f)
+    // Each frame starts over.
+    assert a.fields.len() == 1
+    assert a.spins
+}
+
+test "the list of keys stops at its last line" {
+    let a = app_here()
+    a.help = true
+    a.help_top = 1000
+    let f = frame.Frame.new(100, 30)
+    f.begin()
+    draw(mut a, mut f)
+    assert a.help_top > 0
+    assert a.help_top < 60
+    assert row_of(f, 29).ends_with("│  esc close")
+    assert f.cursor is .None
+    a.help_top = 0
+    f.begin()
+    draw(mut a, mut f)
+    assert row_of(f, 29).ends_with("│  esc close   ↓ more")
+}

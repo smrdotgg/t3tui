@@ -1,0 +1,100 @@
+/// A terminal of the server drawn in this one: see `pane`.
+namespace pane_view
+
+priv fn color_of(color: vt.Color) -> i64 {
+    match color {
+        .Default => ink.DEFAULT
+        .Indexed(at) => at.to_i64()
+        .Rgb { r, g, b } => ink.rgb(r.to_i64(), g.to_i64(), b.to_i64())
+    }
+}
+
+priv fn style_of(style: vt.Style) -> ink.Style {
+    let traits: i64 = 0
+    for (bit, trait_bit) in [
+        (vt.ATTR_BOLD, ink.BOLD)
+        (vt.ATTR_DIM, ink.DIM)
+        (vt.ATTR_ITALIC, ink.ITALIC)
+        (vt.ATTR_REVERSE, ink.INVERSE)
+        (vt.ATTR_STRIKE, ink.STRIKE)
+    ] {
+        if style.has_attr(bit) { traits |= trait_bit }
+    }
+    if style.underline() != .None { traits |= ink.UNDERLINE }
+    ink.Style { fg: color_of(style.fg()), bg: color_of(style.bg()), traits }
+}
+
+/// What tells the look of a cell from that of others in its page: its style, or its background
+/// where nothing was written.
+priv fn look_of(cell: vt.Cell) -> i64 {
+    if cell.tag_bits() >= vt.TAG_BG_PALETTE { return -2 - (cell.raw() & 0x3ffffff).to_i64() }
+    cell.style_id().to_i64()
+}
+
+/// Draws the view in `area`, with what is chosen in the style `chosen`. The cursor is the
+/// terminal's when it has the focus.
+pub fn draw(t: pane.Terminal, mut f: frame.Frame, area: cells.Rect, chosen: i64, focused: bool) {
+    let top = t.top()
+    let rows: i64 = std.num.max(0, area.rows)
+    let right: i64 = area.x + area.columns
+    // The style of the last cell, which is mostly that of the next one.
+    let (page, look, style): (i64, i64, i64) = (-1, -1, 0)
+    // The styles of the page by their number there, each asked for once: looking one up is slow.
+    let known: Vec<i64> = []
+    let several = ""
+    for row in 0..rows {
+        let at: i64 = top + row
+        let .Some(line) = t.line(at) else { break }
+        let (start, end): (i64, i64) = t.chosen_in(at, area.columns)
+        let on: i64 = line.page.to_i64() * 2 + (if line.alternate { 1 } else { 0 })
+        if on != page {
+            page = on
+            look = -1
+            known.clear()
+        }
+        let y: i64 = area.y + row
+        for column in 0..std.num.min(area.columns, line.size) {
+            let cell = t.cell(line, column)
+            if cell.width_bits() == vt.WIDE_TAIL { continue }
+            let next = look_of(cell)
+            if next != look {
+                look = next
+                let kept: i64 = if look < 0 { -1 } else { known.get(look.to_u64()) ?? -1 }
+                style = kept
+                if kept < 0 {
+                    style = f.styles.id(style_of(vt.resolve_cell_style(cell, t.page(line).styles.get(cell.style_id()))))
+                    if look >= 0 {
+                        while known.len() <= look.to_u64() { known.push(-1) }
+                        known[look.to_u64()] = style
+                    }
+                }
+            }
+            let ink_id = if column >= start && column < end { chosen } else { style }
+            let x: i64 = area.x + column
+            let point = cell.codepoint()
+            if cell.width_bits() == vt.WIDE_NARROW && cell.tag_bits() != vt.TAG_GRAPHEME && point < 0x7f {
+                f.cells.set(x, y, if point < ' ' { ' ' } else { point }, ink_id)
+                continue
+            }
+            several.clear()
+            t.push_cell(line, cell, mut several)
+            let columns: i64 = if cell.width_bits() == vt.WIDE_PRIMARY { 2 } else { 1 }
+            f.cells.fill(cells.Rect { x, y, columns: std.num.min(columns, right - x), rows: 1 }, ink_id)
+            f.clipped(x, y, fitting(several, columns), ink_id, area)
+        }
+    }
+    if !focused { return }
+    f.cursor = .None
+    if t.cursor() is .Some(at) && at.x < area.columns && at.y < area.rows {
+        f.cursor = .Some(frame.Point { x: area.x + at.x, y: area.y + at.y })
+    }
+}
+
+/// A character as it fits in its cells. The program counted the columns of each part by itself, and
+/// this screen may give all of them more, or join it to what follows.
+priv fn fitting(text: str, columns: i64) -> str {
+    let plain = (text.strip_suffix("\u{200d}") ?? text).clone()
+    if glyph.width(plain) <= columns { return plain }
+    let (point, end): (u32, u64) = glyph.point_at(plain, 0)
+    if glyph.point_width(point) <= columns { plain[0..end].clone() } else { "" }
+}

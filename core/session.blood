@@ -1,0 +1,793 @@
+/// One server: its connection, what it has said, and what can be asked of it. The functions take
+/// the app, whose `session` this is.
+namespace session
+
+/// `Blocked` waits for the user: a new pairing, or another version.
+@derive(Copy, Eq, Show)
+pub enum Phase {
+    Connecting
+    Online
+    Offline
+    Blocked
+}
+
+const KEPT_THREADS: u64 = 12
+
+pub struct Route {
+    pub host: str
+    pub user: str
+}
+
+/// Something the server keeps sending while a part of the screen shows it.
+pub struct Watch {
+    pub name: str
+    pub key: str
+    pub tag: str
+    pub payload: std.json.Value
+    pub take: act.Take
+    /// The stream it comes in, or 0 while there is none.
+    pub stream: i64 = 0
+    pub failed: str = ""
+}
+
+pub struct Session {
+    /// False before a server is chosen: then the rest means nothing.
+    pub on: bool = false
+    pub server: config.Server = config.Server {}
+    pub phase: Phase = .Connecting
+    pub problem: str = ""
+    pub retry_at: i64 = 0
+    pub shell: store.Shell = store.Shell {}
+    pub providers: Vec<store.Provider> = []
+    pub settings: std.json.Value = .Null
+    /// The folder of T3 Code's "No project", or "" from a server that does not say.
+    pub scratch: str = ""
+    /// Whether the server can move a thread to another project.
+    pub moves: bool = false
+    /// The colors of images that were sent, by their ids: none while they are read, or cannot be.
+    pub swatches: Map<str, Vec<i64>> = std.Map.new()
+    /// The id of the thread on screen, or "".
+    pub thread: str = ""
+    /// The threads that were opened, the one opened last at the end.
+    pub kept: Vec<store.ThreadModel> = []
+    /// The editors the server can start, and how other machines reach it.
+    pub editors: Vec<str> = []
+    pub routes: Vec<Route> = []
+    /// Where it is reached: its own address, or that of the tunnel to it.
+    pub base: str = ""
+    pub epoch: i64 = 0
+    pub attempt: i64 = 0
+    /// The timer of the next try, or 0.
+    pub retry: i64 = 0
+    pub thread_stream: i64 = 0
+    pub watches: Vec<Watch> = []
+    /// The revision that the items of the next thread start from.
+    pub revision: i64 = 0
+}
+
+/// Where a kept thread is, or -1.
+pub fn Session.kept_at(s: Session, id: str) -> i64 {
+    if id == "" { return -1 }
+    let at: i64 = 0
+    for each in s.kept {
+        if each.id == id { return at }
+        at += 1
+    }
+    -1
+}
+
+/// What to call a thread that starts with this message, until the server thinks of a name.
+pub fn title_of(text: str, files: Vec<clip.Attached>) -> str {
+    let whole = format.trimmed(text)
+    let end = whole.find("\n") ?? whole.len()
+    let first = format.trimmed(whole[0..end]).clone()
+    if store.units(first) > 60 {
+        let cut = ""
+        let left: i64 = 59
+        let at: u64 = 0
+        while at < first.len() {
+            let (c, after): (u32, u64) = glyph.point_at(first, at)
+            left -= if c > 0xffff { 2 } else { 1 }
+            if left < 0 { break }
+            cut.push(first[at..after])
+            at = after
+        }
+        return "${cut[0..glyph.end_trimmed(cut)]}…"
+    }
+    if first != "" { return "$first" }
+    if files.get_view(0) is .Some(file) { "${format.trimmed(file.name)}" } else { "" }
+}
+
+/// Starts with a server, in the place of the one before it.
+pub fn start(mut c: client.Client, move server: config.Server) {
+    let epoch = c.session.epoch
+    let revision = c.session.revision
+    c.session = Session { on: true, base: server.base.clone(), server, settings: js.empty(), epoch, revision }
+    connect(mut c)
+}
+
+pub fn stop(mut c: client.Client) {
+    if !c.session.on { return }
+    c.session.epoch += 1
+    c.cancel(c.session.retry)
+    c.session.retry = 0
+    c.session.thread_stream = 0
+    c.out.push(.Disconnect)
+    c.session.on = false
+}
+
+pub fn reconnect(mut c: client.Client) {
+    c.cancel(c.session.retry)
+    c.session.retry = 0
+    c.out.push(.Disconnect)
+    c.session.attempt = 0
+    connect(mut c)
+}
+
+priv fn connect(mut c: client.Client) {
+    c.session.epoch += 1
+    c.session.phase = .Connecting
+    c.changed()
+    c.out.push(.Connect { epoch: c.session.epoch, server: c.session.server.clone() })
+}
+
+/// The server cannot be used until the user does something.
+pub fn blocked(mut c: client.Client, epoch: i64, problem: str) {
+    if !c.session.on || epoch != c.session.epoch { return }
+    c.session.phase = .Blocked
+    c.session.problem = problem.clone()
+    c.changed()
+}
+
+/// The connection ended, or never was: it is tried again after a while.
+pub fn lost(mut c: client.Client, epoch: i64, reason: str) {
+    if !c.session.on || epoch != c.session.epoch { return }
+    c.session.thread_stream = 0
+    c.session.phase = .Offline
+    c.session.problem = reason.clone()
+    let steps: i64 = std.num.min(5, c.session.attempt)
+    let wait: i64 = std.num.min(30_000, 1_000 << steps)
+    let jittered: i64 = (wait.to_f64() * (0.8 + c.random() * 0.4)).to_i64()
+    c.session.attempt += 1
+    c.session.retry_at = c.now + jittered
+    c.session.retry = c.after(jittered, act.of(again))
+    c.changed()
+}
+
+priv fn again(mut c: client.Client, move _with: act.Args) {
+    c.session.retry = 0
+    connect(mut c)
+}
+
+/// The connection is there. `base` is where the server is reached now.
+pub fn opened(mut c: client.Client, epoch: i64, base: str) {
+    if !c.session.on || epoch != c.session.epoch { return }
+    c.session.base = base.clone()
+    c.session.phase = .Online
+    c.session.problem = ""
+    let _ = c.stream(
+        "orchestration.subscribeShell",
+        js.object([
+            ("requestCompletionMarker", js.b(true)),
+            ("omitIdleSubagents", js.b(true)),
+            ("omitOlderSettled", js.b(true)),
+            ("acceptShellDeltas", js.b(true)),
+        ]),
+        act.Take { run: shell_item, with: act.Args { n: epoch } },
+        act.Then { run: stream_ended, with: act.Args { n: epoch } },
+    )
+    let _ = c.stream(
+        "subscribeServerConfig",
+        js.empty(),
+        act.Take { run: config_item, with: act.Args { n: epoch } },
+        act.Then { run: stream_ended, with: act.Args { n: epoch } },
+    )
+    if c.session.thread != "" { subscribe(mut c, c.session.thread.clone()) }
+    for i in 0..c.session.watches.len() { follow(mut c, i) }
+    c.changed()
+}
+
+priv fn shell_item(mut c: client.Client, move with: act.Args, move item: std.json.Value) {
+    if with.n != c.session.epoch { return }
+    // Only a server that keeps answering clears the backoff.
+    c.session.attempt = 0
+    heard(mut c, item)
+}
+
+priv fn config_item(mut c: client.Client, move with: act.Args, move item: std.json.Value) {
+    if with.n != c.session.epoch { return }
+    configured(mut c, item)
+    c.changed()
+}
+
+priv fn stream_ended(mut c: client.Client, move with: act.Args, move reply: act.Reply) {
+    if with.n != c.session.epoch || !(c.session.phase is .Online) { return }
+    c.out.push(.Disconnect)
+    lost(mut c, with.n, reply.problem)
+}
+
+/// Takes one item of the list of projects and threads.
+pub fn heard(mut c: client.Client, move item: std.json.Value) {
+    let whole = js.str(item, "kind") == "snapshot"
+    let changed = c.session.shell.apply(item)
+    if whole {
+        for i in 0..c.session.shell.threads.len() { c.noticed(i) }
+    } else {
+        for id in changed {
+            let at = c.session.shell.row_at(id)
+            if at >= 0 { c.noticed(at.to_u64()) }
+        }
+    }
+    c.changed()
+}
+
+priv fn take_editors(mut s: Session, config: std.json.Value) {
+    if js.has(config, "availableEditors") {
+        s.editors = []
+        for id in js.list(config, "availableEditors") {
+            if id.is_str() { s.editors.push(js.text(id)) }
+        }
+    }
+    if js.has(config, "remoteOpenTargets") {
+        s.routes = []
+        for route in js.list(config, "remoteOpenTargets") {
+            s.routes.push(Route { host: js.str(route, "host"), user: js.str(route, "username") })
+        }
+    }
+}
+
+/// Takes what the server says of its providers and settings.
+pub fn configured(mut c: client.Client, item: std.json.Value) {
+    let kind = js.str(item, "type")
+    let config = js.get(item, "config")
+    let payload = js.get(item, "payload")
+    if kind == "snapshot" {
+        c.session.providers = store.read_providers(js.list(config, "providers"))
+        c.session.settings = js.obj(config, "settings")
+        c.session.scratch = js.str(config, "scratchWorkspaceRoot")
+        c.session.moves = js.bool(js.get(js.get(config, "environment"), "capabilities"), "threadWorkspaceMoves")
+        take_editors(mut c.session, config)
+    } else if kind == "providerStatuses" {
+        c.session.providers = store.read_providers(js.list(payload, "providers"))
+    } else if kind == "settingsUpdated" {
+        c.session.settings = js.obj(payload, "settings")
+    } else {
+        take_editors(mut c.session, payload)
+    }
+}
+
+/// Keeps one stream for `name`: the same again does nothing, another replaces it, and a new
+/// connection starts it over.
+pub fn watch(mut c: client.Client, name: str, tag: str, move payload: std.json.Value, move take: act.Take) {
+    let key = "$tag ${js.encode(payload)}"
+    let at = watch_at(c.session, name)
+    if at >= 0 && c.session.watches[at.to_u64()].key == key { return }
+    unwatch(mut c, name)
+    c.session.watches.push(Watch { name: name.clone(), key, tag: tag.clone(), payload, take })
+    if c.session.phase is .Online { follow(mut c, c.session.watches.len() - 1) }
+}
+
+/// Ends the stream for `name`, where there is one.
+pub fn unwatch(mut c: client.Client, name: str) {
+    let at = watch_at(c.session, name)
+    if at < 0 { return }
+    let stream = c.session.watches[at.to_u64()].stream
+    if stream != 0 { c.end_stream(stream) }
+    c.session.watches.retain(|each| each.name != name)
+}
+
+priv fn watch_at(s: Session, name: str) -> i64 {
+    let at: i64 = 0
+    for each in s.watches {
+        if each.name == name { return at }
+        at += 1
+    }
+    -1
+}
+
+/// What a stream that goes on asks with the next time a connection starts it over.
+pub fn amend(mut c: client.Client, name: str, move payload: std.json.Value) {
+    let at = watch_at(c.session, name)
+    if at < 0 { return }
+    c.session.watches[at.to_u64()].key = "${c.session.watches[at.to_u64()].tag} ${js.encode(payload)}"
+    c.session.watches[at.to_u64()].payload = payload
+}
+
+/// Why a watched stream has nothing to show, or "".
+pub fn Session.watch_problem(s: Session, name: str) -> str {
+    let at = watch_at(s, name)
+    if at < 0 { "" } else { s.watches[at.to_u64()].failed.clone() }
+}
+
+priv fn follow(mut c: client.Client, at: u64) {
+    let name = c.session.watches[at].name.clone()
+    let tag = c.session.watches[at].tag.clone()
+    let payload = c.session.watches[at].payload.clone()
+    let take = c.session.watches[at].take.clone()
+    c.session.watches[at].failed = ""
+    c.session.watches[at].stream = c.stream(tag, payload, take, act.Then { run: watch_ended, with: act.Args { a: name, n: c.session.epoch } })
+}
+
+priv fn watch_ended(mut c: client.Client, move with: act.Args, move reply: act.Reply) {
+    let at = watch_at(c.session, with.a)
+    if at < 0 || with.n != c.session.epoch { return }
+    c.session.watches[at.to_u64()].stream = 0
+    // An older server, or a token without the right to ask: the rest still works.
+    c.session.watches[at.to_u64()].failed = reply.problem.clone()
+}
+
+/// A call that says how it goes: every item as it comes, and then the end.
+pub fn run(mut c: client.Client, tag: str, move payload: std.json.Value, move take: act.Take, move then: act.Then) {
+    if !c.online() {
+        c.soon(then, act.failure("Not connected."))
+        return
+    }
+    let _ = c.stream(tag, payload, take, then)
+}
+
+priv fn subscribe(mut c: client.Client, id: str) {
+    if !c.online() { return }
+    if c.session.thread_stream != 0 { c.end_stream(c.session.thread_stream) }
+    c.session.thread_stream = c.stream(
+        "orchestration.subscribeThread",
+        js.object([
+            ("threadId", js.s(id)),
+            ("requestCompletionMarker", js.b(true)),
+            ("acceptBoundedSnapshot", js.b(true)),
+            ("acceptTextDeltas", js.b(true)),
+            ("acceptPrunedOffWindowMessages", js.b(true)),
+        ]),
+        act.Take { run: thread_item, with: act.Args { a: id.clone() } },
+        act.Then { run: thread_ended, with: act.Args { a: id.clone() } },
+    )
+}
+
+priv fn thread_item(mut c: client.Client, move with: act.Args, move item: std.json.Value) {
+    if c.session.thread != with.a { return }
+    let at = c.session.kept_at(with.a)
+    if at < 0 { return }
+    if !c.session.kept[at.to_u64()].apply(item) { subscribe(mut c, with.a) }
+    c.changed()
+}
+
+priv fn thread_ended(mut c: client.Client, move with: act.Args, move reply: act.Reply) {
+    if c.session.thread != with.a || reply.problem == "" { return }
+    let at = c.session.kept_at(with.a)
+    if at < 0 { return }
+    c.session.kept[at.to_u64()].error = reply.problem.clone()
+    c.changed()
+}
+
+/// Shows a thread: at once from what was kept, then as the server has it.
+pub fn open(mut c: client.Client, id: str) {
+    if c.session.thread == id { return }
+    let at = c.session.kept_at(id)
+    if at >= 0 {
+        if c.session.kept.try_remove(at.to_u64()) is .Some(model) { c.session.kept.push(model) }
+    } else {
+        let first = c.session.revision
+        c.session.revision += 1_000_000_000
+        c.session.kept.push(store.ThreadModel.new(id, first))
+    }
+    if c.session.kept.len() > KEPT_THREADS { let _ = c.session.kept.try_remove(0) }
+    c.session.thread = id.clone()
+    subscribe(mut c, id)
+    visit(mut c, id)
+}
+
+pub fn close(mut c: client.Client) {
+    if c.session.thread_stream != 0 {
+        c.end_stream(c.session.thread_stream)
+        c.session.thread_stream = 0
+    }
+    c.session.thread = ""
+}
+
+pub fn call(mut c: client.Client, tag: str, move payload: std.json.Value, move then: act.Then) { c.call(tag, payload, then) }
+
+/// A command for a thread. `fields` are the ones it has beside its type and ids.
+pub fn command(mut c: client.Client, kind: str, thread: str, move fields: std.json.Value, move then: act.Then) {
+    let id = c.park(then)
+    command_as(mut c, id, kind, thread, fields)
+}
+
+priv fn command_as(mut c: client.Client, id: i64, kind: str, thread: str, move fields: std.json.Value) {
+    let payload = js.object([("type", js.s(kind)), ("commandId", js.s(c.uuid())), ("threadId", js.s(thread))])
+    js.merge(mut payload, fields)
+    c.call_as(id, "orchestration.dispatchCommand", payload)
+}
+
+/// Marks a thread as read. Losing this is harmless, so a failure says nothing.
+pub fn visit(mut c: client.Client, id: str) {
+    if c.online() {
+        let at = when.iso(c.now)
+        command(mut c, "thread.visit", id, js.object([("visitedAt", js.s(at))]), act.ignore())
+    }
+}
+
+/// Gives the server the files of a message. `then` gets them in `json`, a list, as the message
+/// names them.
+priv fn upload(mut c: client.Client, move files: Vec<clip.Attached>, move then: act.Then) {
+    upload_next(mut c, act.Args { files, json: js.items([]), then: c.park(then) })
+}
+
+/// `with.files` are those to go, and `with.json` names those that went.
+priv fn upload_next(mut c: client.Client, move with: act.Args) {
+    let reply = act.Reply {}
+    if with.files.len() == 0 {
+        reply.json = std.mem.replace(mut with.json, .Null)
+        c.answer(with.then, reply)
+        return
+    }
+    c.call("attachments.createUploadUrl", about(with.files[0]), act.Then { run: upload_slot, with })
+}
+
+priv fn about(file: clip.Attached) -> std.json.Value {
+    js.object([
+        ("type", js.s(if file.image { "image" } else { "file" })),
+        ("name", js.s(file.name)),
+        ("mimeType", js.s(file.mime)),
+        ("sizeBytes", js.n(file.bytes.len().to_i64())),
+    ])
+}
+
+priv fn upload_slot(mut c: client.Client, move with: act.Args, move reply: act.Reply) {
+    if reply.failed {
+        c.answer(with.then, reply)
+        return
+    }
+    with.a = js.str(reply.json, "attachmentId")
+    let path = "${c.session.base}${js.str(reply.json, "relativeUrl")}"
+    let mime = with.files[0].mime.clone()
+    let bytes = with.files[0].bytes.clone()
+    c.work(.Upload { path, mime, bytes }, act.Then { run: upload_done, with })
+}
+
+priv fn upload_done(mut c: client.Client, move with: act.Args, move reply: act.Reply) {
+    if reply.failed {
+        c.answer(with.then, reply)
+        return
+    }
+    let file = with.files.try_remove(0) ?? clip.Attached {}
+    if file.swatches.len() > 0 { let _ = c.session.swatches.insert(with.a.clone(), file.swatches.clone()) }
+    let named = about(file)
+    js.set(mut named, "id", js.s(with.a))
+    js.push(mut with.json, named)
+    upload_next(mut c, with)
+}
+
+/// Reads the colors of an image that was sent, once.
+pub fn read_swatches(mut c: client.Client, id: str) {
+    let _ = c.session.swatches.insert(id.clone(), [])
+    attachment(mut c, id, act.Then { run: swatch_bytes, with: act.Args { a: id.clone() } })
+}
+
+priv fn swatch_bytes(mut c: client.Client, move with: act.Args, move reply: act.Reply) {
+    if reply.failed { return }
+    c.work(.Swatches { bytes: std.mem.replace(mut reply.bytes, []) }, act.Then { run: swatches_read, with })
+}
+
+priv fn swatches_read(mut c: client.Client, move with: act.Args, move reply: act.Reply) {
+    if reply.failed { return }
+    let _ = c.session.swatches.insert(with.a.clone(), std.mem.replace(mut reply.numbers, []))
+    c.redraw()
+}
+
+/// The bytes of an image or a file that was sent: `bytes`.
+pub fn attachment(mut c: client.Client, id: str, move then: act.Then) {
+    let resource = js.object([("_tag", js.s("attachment")), ("attachmentId", js.s(id))])
+    c.call("assets.createUrl", js.object([("resource", resource)]), act.Then { run: attachment_slot, with: act.Args { then: c.park(then) } })
+}
+
+priv fn attachment_slot(mut c: client.Client, move with: act.Args, move reply: act.Reply) {
+    if reply.failed {
+        c.answer(with.then, reply)
+        return
+    }
+    let path = js.str(reply.json, "relativeUrl")
+    if path == "" {
+        c.answer(with.then, act.failure("The server does not have it."))
+        return
+    }
+    c.work_as(with.then, .Download { path: "${c.session.base}$path" })
+}
+
+/// Sends a message. `queue` has it wait for the turn that goes on.
+pub fn send(mut c: client.Client, thread: str, text: str, queue: bool, move files: Vec<clip.Attached>, move then: act.Then) {
+    let seed = title_of(text, files)
+    upload(mut c, files, act.Then { run: send_uploaded, with: act.Args { a: thread.clone(), b: text.clone(), c: seed, on: queue, then: c.park(then) } })
+}
+
+priv fn send_uploaded(mut c: client.Client, move with: act.Args, move reply: act.Reply) {
+    if reply.failed {
+        c.answer(with.then, reply)
+        return
+    }
+    let fields = js.object([
+        ("createdBy", js.s("user")),
+        ("creationSource", js.s("web")),
+        ("messageId", js.s(c.uuid())),
+        ("text", js.s(with.b)),
+        ("attachments", std.mem.replace(mut reply.json, .Null)),
+    ])
+    // Names a side chat by its first message. The server ignores it where there is a name.
+    if with.c != "" { js.set(mut fields, "titleSeed", js.s(with.c)) }
+    js.set(mut fields, "dispatchMode", js.object([("type", js.s(if with.on { "queue_after_active" } else { "start_immediately" }))]))
+    if !with.on { js.set(mut fields, "deliveryIntent", js.s("auto")) }
+    command_as(mut c, with.then, "message.dispatch", with.a, fields)
+}
+
+/// Starts a thread with its first message. `then` gets its id in `text`.
+pub fn launch(mut c: client.Client, draft: client.Draft, text: str, move files: Vec<clip.Attached>, move then: act.Then) {
+    let title = title_of(text, files)
+    let input = js.object([
+        ("projectId", js.s(draft.project_id)),
+        ("title", js.s(if title == "" { "New thread" } else { title })),
+        ("generateTitle", js.b(true)),
+        ("modelSelection", draft.model.clone()),
+        ("runtimeMode", js.s(draft.runtime_mode)),
+        ("interactionMode", js.s(draft.interaction_mode)),
+        ("workspaceStrategy", js.object([("type", js.s(if draft.worktree { "worktree" } else { "root" }))])),
+    ])
+    upload(mut c, files, act.Then { run: launch_uploaded, with: act.Args { a: text.clone(), json: input, then: c.park(then) } })
+}
+
+priv fn launch_uploaded(mut c: client.Client, move with: act.Args, move reply: act.Reply) {
+    if reply.failed {
+        c.answer(with.then, reply)
+        return
+    }
+    let id = c.uuid()
+    let payload = js.object([("commandId", js.s(c.uuid())), ("threadId", js.s(id))])
+    js.merge(mut payload, with.json)
+    js.set(mut payload, "initialMessage", js.object([("text", js.s(with.a)), ("attachments", std.mem.replace(mut reply.json, .Null))]))
+    with.b = id
+    c.call("orchestration.launchThread", payload, act.Then { run: made, with })
+}
+
+/// Hands on the id that was made here, once the server took it.
+priv fn made(mut c: client.Client, move with: act.Args, move reply: act.Reply) {
+    if !reply.failed { reply.text = with.b.clone() }
+    c.answer(with.then, reply)
+}
+
+/// Starts a side chat: a copy of the thread so far, to ask in without the thread hearing of it.
+/// `then` gets its id in `text`.
+pub fn side_chat(mut c: client.Client, source: str, move then: act.Then) {
+    let target = c.uuid()
+    let payload = js.object([
+        ("type", js.s("thread.fork")),
+        ("commandId", js.s(c.uuid())),
+        ("createdBy", js.s("user")),
+        ("creationSource", js.s("web")),
+        ("sourceThreadId", js.s(source)),
+        ("targetThreadId", js.s(target)),
+        ("sourcePoint", js.object([("type", js.s("latest_stable"))])),
+        ("sideChat", js.b(true)),
+        ("title", js.s("Side chat")),
+    ])
+    c.call("orchestration.dispatchCommand", payload, act.Then { run: made, with: act.Args { b: target, then: c.park(then) } })
+}
+
+/// Starts a thread of its own with what another held up to the end of a turn. `then` gets its id in
+/// `text`.
+pub fn fork_thread(mut c: client.Client, from: fork.ForkPoint, title: str, move then: act.Then) {
+    let target = c.uuid()
+    let payload = js.object([
+        ("type", js.s("thread.fork")),
+        ("commandId", js.s(c.uuid())),
+        ("createdBy", js.s("user")),
+        ("creationSource", js.s("web")),
+        ("sourceThreadId", js.s(from.thread_id)),
+        ("targetThreadId", js.s(target)),
+        ("sourcePoint", js.object([("type", js.s("run")), ("runId", js.s(from.run_id))])),
+        ("title", js.s(title)),
+    ])
+    c.call("orchestration.dispatchCommand", payload, act.Then { run: made, with: act.Args { b: target, then: c.park(then) } })
+}
+
+/// Stops the agent. Queued messages wait instead of starting the next turn.
+pub fn interrupt(mut c: client.Client, id: str, move then: act.Then) {
+    let at = c.session.kept_at(id)
+    let run = ""
+    let working = false
+    if at >= 0 && c.session.kept[at.to_u64()].active_run() is .Some(found) {
+        run = js.str(found, "id")
+        working = true
+    }
+    if !working {
+        // Between turns, what it waits for is all there is to stop.
+        command(mut c, "thread.stop", id, js.empty(), then)
+        return
+    }
+    command(mut c, "run.interrupt", id, js.object([("runId", js.s(run)), ("holdQueue", js.b(true))]), then)
+}
+
+/// A thread's relatives, with the ended agents that the list of threads leaves out: `json` has them
+/// in `threads`.
+pub fn family(mut c: client.Client, id: str, move then: act.Then) {
+    c.call("orchestration.getThreadFamily", js.object([("threadId", js.s(id))]), then)
+}
+
+/// The folder's changes that are not committed: `text`.
+pub fn uncommitted(mut c: client.Client, cwd: str, move then: act.Then) {
+    let payload = js.object([("cwd", js.s(cwd)), ("sourceKind", js.s("working-tree"))])
+    c.call("review.getDiffPreview", payload, act.Then { run: uncommitted_read, with: act.Args { then: c.park(then) } })
+}
+
+priv fn uncommitted_read(mut c: client.Client, move with: act.Args, move reply: act.Reply) {
+    for source in js.list(reply.json, "sources") {
+        if js.str(source, "kind") == "working-tree" { reply.text.push(js.str(source, "diff")) }
+    }
+    c.answer(with.then, reply)
+}
+
+/// Moves a thread to another project, or to none for "". Its agent works in the folder in `text` from
+/// then on.
+pub fn move_thread(mut c: client.Client, id: str, project: str, move then: act.Then) {
+    let target = if project == "" {
+        js.object([("type", js.s("scratch"))])
+    } else {
+        js.object([("type", js.s("project")), ("projectId", js.s(project))])
+    }
+    c.call("threads.moveWorkspace", js.object([("threadId", js.s(id)), ("target", target)]), act.Then { run: moved, with: act.Args { then: c.park(then) } })
+}
+
+priv fn moved(mut c: client.Client, move with: act.Args, move reply: act.Reply) {
+    reply.text = js.str(reply.json, "cwd")
+    c.answer(with.then, reply)
+}
+
+/// Makes a project of a folder, and the folder too when it is to be a new one. `then` gets its id in
+/// `text`.
+pub fn add_project(mut c: client.Client, path: str, create: bool, move then: act.Then) {
+    let id = c.uuid()
+    let name = format.base_name(path)
+    let payload = js.object([
+        ("type", js.s("project.create")),
+        ("commandId", js.s(c.uuid())),
+        ("projectId", js.s(id)),
+        ("title", js.s(if name == "" { path.clone() } else { name })),
+        ("workspaceRoot", js.s(path)),
+    ])
+    if create { js.set(mut payload, "createWorkspaceRootIfMissing", js.b(true)) }
+    c.call("projects.mutate", payload, act.Then { run: project_made, with: act.Args { b: id, then: c.park(then) } })
+}
+
+priv fn project_made(mut c: client.Client, move with: act.Args, move reply: act.Reply) {
+    if !reply.failed {
+        let id = js.str(reply.json, "id")
+        reply.text = if id == "" { with.b.clone() } else { id }
+    }
+    c.answer(with.then, reply)
+}
+
+/// The files and folders with a name like this: `json` has them in `entries`, each with a `path` and
+/// a `kind` that is "directory" for a folder.
+pub fn search_files(mut c: client.Client, cwd: str, query: str, move then: act.Then) {
+    c.call("projects.searchEntries", js.object([("cwd", js.s(cwd)), ("query", js.s(query)), ("limit", js.n(30))]), then)
+}
+
+/// The changes of one turn, or of every turn so far: `text`.
+pub fn diff(mut c: client.Client, id: str, whole: bool, move then: act.Then) {
+    let at = c.session.kept_at(id)
+    let to: i64 = if at < 0 { 0 } else { c.session.kept[at.to_u64()].turns }
+    if to < 1 {
+        c.soon(then, act.Reply {})
+        return
+    }
+    let next = act.Then { run: diff_read, with: act.Args { then: c.park(then) } }
+    if whole {
+        c.call("orchestration.getFullThreadDiff", js.object([("threadId", js.s(id)), ("toTurnCount", js.n(to))]), next)
+    } else {
+        let payload = js.object([("threadId", js.s(id)), ("fromTurnCount", js.n(to - 1)), ("toTurnCount", js.n(to))])
+        c.call("orchestration.getTurnDiff", payload, next)
+    }
+}
+
+priv fn diff_read(mut c: client.Client, move with: act.Args, move reply: act.Reply) {
+    let out = js.str(reply.json, "diff")
+    for repository in js.list(reply.json, "repositories") {
+        let more = js.str(repository, "diff")
+        if more != "" {
+            if out != "" && !out.ends_with("\n") { out.push("\n") }
+            out.push(more)
+        }
+    }
+    reply.text = out
+    c.answer(with.then, reply)
+}
+
+/// Loads a row's full output, which the server leaves out of the stream when it is long.
+pub fn load_item(mut c: client.Client, thread: str, id: str, move then: act.Then) {
+    let payload = js.object([("threadId", js.s(thread)), ("itemId", js.s(id))])
+    c.call("orchestration.getTurnItem", payload, act.Then { run: item_loaded, with: act.Args { a: thread.clone(), then: c.park(then) } })
+}
+
+priv fn item_loaded(mut c: client.Client, move with: act.Args, move reply: act.Reply) {
+    let found = js.get(reply.json, "item")
+    let at = c.session.kept_at(with.a)
+    if found.is_object() && at >= 0 {
+        let event = js.object([("type", js.s("turn-item.updated")), ("payload", found)])
+        let _ = c.session.kept[at.to_u64()].apply(js.object([("kind", js.s("event")), ("event", event)]))
+        c.changed()
+    }
+    c.answer(with.then, reply)
+}
+
+/// Loads a page of older rows, where there is one and none is on its way.
+pub fn load_history(mut c: client.Client, id: str) { load_page(mut c, id, act.ignore()) }
+
+priv fn load_page(mut c: client.Client, id: str, move then: act.Then) {
+    let at = c.session.kept_at(id)
+    if at < 0 || !c.online() || !c.session.kept[at.to_u64()].has_more || c.session.kept[at.to_u64()].loading_history {
+        c.soon(then, act.Reply {})
+        return
+    }
+    let slot = at.to_u64()
+    c.session.kept[slot].loading_history = true
+    c.changed()
+    let cursor = c.session.kept[slot].cursor.clone()
+    c.work(.History { thread: id.clone(), cursor }, act.Then { run: history_read, with: act.Args { a: id.clone(), then: c.park(then) } })
+}
+
+priv fn history_read(mut c: client.Client, move with: act.Args, move reply: act.Reply) {
+    let at = c.session.kept_at(with.a)
+    if at >= 0 {
+        let slot = at.to_u64()
+        if reply.failed {
+            c.session.kept[slot].error = reply.problem.clone()
+            c.session.kept[slot].has_more = false
+        } else {
+            c.session.kept[slot].prepend(js.list(reply.json, "items"))
+            c.session.kept[slot].cursor = js.str(reply.json, "nextCursor")
+            c.session.kept[slot].has_more = js.bool(reply.json, "hasMoreHistory") && c.session.kept[slot].cursor != ""
+        }
+        c.session.kept[slot].loading_history = false
+        c.changed()
+    }
+    c.answer(with.then, act.Reply {})
+}
+
+const NOT_LOADED: str = "The earlier messages could not be loaded."
+
+/// Waits for one more page of history. It fails when that does not come.
+pub fn earlier(mut c: client.Client, id: str, move then: act.Then) {
+    let at = c.session.kept_at(id)
+    let cursor = if at < 0 { "" } else { c.session.kept[at.to_u64()].cursor.clone() }
+    earlier_wait(mut c, act.Args { a: id.clone(), b: cursor, then: c.park(then) })
+}
+
+priv fn earlier_wait(mut c: client.Client, move with: act.Args) {
+    let at = c.session.kept_at(with.a)
+    if at < 0 {
+        c.answer(with.then, act.failure(NOT_LOADED))
+        return
+    }
+    let slot = at.to_u64()
+    if c.session.kept[slot].loading_history {
+        let _ = c.after(50, act.Act { run: earlier_again, with })
+        return
+    }
+    if !(c.session.kept[slot].has_more && c.session.kept[slot].cursor == with.b) {
+        c.answer(with.then, act.Reply {})
+        return
+    }
+    let id = with.a.clone()
+    load_page(mut c, id, act.Then { run: earlier_loaded, with })
+}
+
+/// The same once more. The compiler does not build a function that hands on itself.
+priv fn earlier_again(mut c: client.Client, move with: act.Args) { earlier_wait(mut c, with) }
+
+priv fn earlier_loaded(mut c: client.Client, move with: act.Args, move _reply: act.Reply) {
+    let at = c.session.kept_at(with.a)
+    let same = at < 0 || (c.session.kept[at.to_u64()].has_more && c.session.kept[at.to_u64()].cursor == with.b)
+    c.answer(with.then, if same { act.failure(NOT_LOADED) } else { act.Reply {} })
+}
+
+/// How much of the agent's context is used, from 0 to 1, or -1 when the server does not say.
+pub fn context_used(model: store.ThreadModel) -> f64 {
+    let most = js.num(model.context, "maxTokens")
+    if most > 0.0 { std.num.min(1.0, js.num(model.context, "usedTokens") / most) } else { -1.0 }
+}

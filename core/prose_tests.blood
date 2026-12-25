@@ -1,0 +1,61 @@
+namespace prose_tests
+
+/// The blocks in short: what each is, with its text, and what is in it.
+priv fn shown(all: Vec<prose.Block>) -> str {
+    let out: Vec<str> = []
+    for block in all {
+        let inside: Vec<str> = []
+        for part in block.parts { inside.push(text_of(part)) }
+        for line in block.lines { inside.push(line.clone()) }
+        if block.blocks.len() > 0 { inside.push(shown(block.blocks)) }
+        for entry in block.entries {
+            let mark = if entry.task { if entry.done { "[x]" } else { "[ ]" } } else if entry.number != "" { entry.number.clone() } else { "-" }
+            inside.push("$mark ${shown(entry.blocks)}")
+        }
+        for row in block.rows {
+            let cells: Vec<str> = []
+            for cell in row { cells.push(text_of(cell)) }
+            inside.push(std.text.join(cells, ","))
+        }
+        let name = if block.name == "" { "" } else { " ${block.name}" }
+        out.push("${if block.apart { "" } else { "+" }}${std.text.show(block.kind).replace("Kind.", "")}$name(${std.text.join(inside, "|")})")
+    }
+    std.text.join(out, " ")
+}
+
+priv fn text_of(part: Vec<prose.Piece>) -> str {
+    let out = ""
+    for piece in part { out.push(piece.text) }
+    out
+}
+
+test "reads the blocks of a message" {
+    let source = "# Plan\n\nFirst  \nsecond\nline\n\n```ts title=\"x\"\nlet a\n\n  b\n```\n- [x] one\n- [ ] two\n\n  more\n1. three\n\n> said\n> so\n\n---\n<!-- no -->"
+    let want = "Heading(Plan) Text(First|second line) Code ts(let a||  b) List([x] +Text(one)|[ ] +Text(two) Text(more)) List(1. +Text(three)) Quote(Text(said so)) Rule() Html()"
+    assert shown(prose.read(source)) == want
+}
+
+test "reads a table, and where its cells go" {
+    let all = prose.read("| a | b | c |\n|---|:-:|--:|\n| 1 | `2` |\n")
+    assert shown(all) == "Table(a,b,c|1,2,)"
+    assert all[0].sides == [-1, 0, 1]
+    assert all[0].rows[0][0][0].flags == prose.STRONG && all[0].rows[1][1][0].flags == prose.CODE
+}
+
+test "a link has its address, and says it after its text" {
+    let part = prose.pieces("see [the **docs**](https://a.dev/x) now", 0)
+    assert text_of(part) == "see the docs (https://a.dev/x) now"
+    assert part[1].url == "https://a.dev/x" && part[2].url == part[1].url
+    assert part[2].flags == prose.LINK | prose.STRONG && part[3].flags == prose.MUTED && part[3].url == ""
+}
+
+test "deep nesting ends as text" {
+    let all = prose.read("> ".repeat(40))
+    let deep: i64 = 0
+    while all.len() == 1 && all[0].kind == .Quote {
+        let inner = all[0].blocks.clone()
+        all = inner
+        deep += 1
+    }
+    assert deep == 16 && all[0].kind == .Text
+}

@@ -1,0 +1,194 @@
+namespace client_pickers_tests
+
+const NOW: i64 = 1_798_000_000_000
+const SCRATCH: str = "/home/dev/.t3/scratch"
+
+/// JSON with single quotes.
+priv fn j(source: str) -> std.json.Value { js.parse(source.replace("'", "\"")) }
+
+priv fn thread(id: str, title: str, more: str) -> str {
+    "{'id':'$id','projectId':'p1','title':'$title','status':'completed','createdAt':'${when.iso(NOW - 9_000_000)}','updatedAt':'${when.iso(NOW - 9_000_000)}','lineage':{}$more}"
+}
+
+/// An app on a server that has two projects, T3 Code's own for none, and these threads.
+priv fn begin(threads: str) -> client.Client {
+    let c = client.Client.new(config.read("{\"servers\":[{\"id\":\"s\",\"base\":\"https://x.test\",\"token\":\"t\"}]}"), NOW, 7)
+    c.session = session.Session { on: true, phase: .Online, settings: js.empty(), scratch: SCRATCH, moves: true }
+    c.session.server.id = "s"
+    let projects = "{'id':'p1','title':'shop','workspaceRoot':'/home/dev/shop'},{'id':'p2','title':'Blog','workspaceRoot':'/home/dev/blog'},{'id':'p0','title':'No project','workspaceRoot':'$SCRATCH'}"
+    let _ = c.session.shell.apply(j("{'kind':'snapshot','snapshot':{'projects':[$projects],'threads':[$threads]}}"))
+    c
+}
+
+/// The last call to the server: its tag, and its payload without the ids that are new each time.
+priv fn asked(c: client.Client) -> str {
+    let out = ""
+    for each in c.out {
+        if each is .Call { tag, payload, .. } {
+            let fields: Vec<str> = []
+            for key in js.keys(payload) {
+                if key != "commandId" { fields.push("$key=${js.encode(js.get(payload, key))}") }
+            }
+            out = "$tag ${std.text.join(fields, " ")}"
+        }
+    }
+    out
+}
+
+/// Answers the last call.
+priv fn answer(mut c: client.Client, move reply: act.Reply) {
+    let last: i64 = 0
+    for each in c.out {
+        if each is .Call { id, .. } { last = id }
+    }
+    c.replied(last, reply)
+    while c.settle_one() {}
+}
+
+priv fn labels(mut c: client.Client) -> str {
+    let out: Vec<str> = []
+    for each in c.picked() { out.push(each.label.clone()) }
+    std.text.join(out, "|")
+}
+
+/// Takes what is listed under a name.
+priv fn take(mut c: client.Client, label: str) {
+    let found: i64 = -1
+    let at: i64 = 0
+    for each in c.picked() {
+        if each.label == label { found = at }
+        at += 1
+    }
+    assert found >= 0
+    c.choose(found)
+}
+
+priv fn note(mut c: client.Client, move with: act.Args) { c.toast.text = with.a.clone() }
+
+priv fn told(mut c: client.Client, move with: act.Args, move text: str) { c.toast.text = "${with.a} $text" }
+
+priv fn fruit(mut c: client.Client, move with: act.Args) {
+    c.picker.found = [
+        client.Choice { label: "Green apple", detail: "tree", run: act.text(note, "apple") },
+        client.Choice { label: "Pineapple", current: true, keeps: true, run: act.text(note, "pine") },
+        client.Choice { label: "Cherry", detail: "apple tree", run: act.text(note, "cherry") },
+        client.Choice { label: with.a.clone(), stays: true, run: act.text(note, "other") },
+    ]
+}
+
+/// A thread that is open, with a message that waits, and a run before it where `works`.
+priv fn queued(works: bool) -> client.Client {
+    let c = begin(thread("a", "One", ""))
+    c.thread = "a"
+    let model = store.ThreadModel.new("a", 0)
+    if works { let _ = model.runs.insert("r1", j("{'id':'r1','status':'running','ordinal':1}")) }
+    let _ = model.runs.insert("r2", j("{'id':'r2','status':'queued','ordinal':2}"))
+    c.session.kept.push(model)
+    c
+}
+
+test "a list starts at what is set, and what was typed ranks it" {
+    let c = begin("")
+    c.open_picker("Fruit", "Search", fruit, act.Args { a: "Other…" })
+    assert c.picker.at == 1
+    assert labels(mut c) == "Green apple|Pineapple|Cherry|Other…"
+    c.picker.typed = "apple"
+    assert labels(mut c) == "Green apple|Pineapple|Cherry|Other…"
+    c.picker.typed = "pine"
+    assert labels(mut c) == "Pineapple|Other…"
+    c.picker.typed = "zzz"
+    assert labels(mut c) == "Other…"
+}
+
+test "what is picked closes the list, unless it keeps it" {
+    let c = begin("")
+    c.open_picker("Fruit", "Search", fruit, act.Args {})
+    c.choose(1)
+    assert c.toast.text == "pine" && c.picker.on
+    c.picker.typed = "cherry"
+    c.choose(0)
+    assert c.toast.text == "cherry" && !c.picker.on
+}
+
+test "a text is given without the spaces around it, and an empty one is not" {
+    let c = begin("")
+    c.ask_text("Host", "you@server", "", act.Say { run: told, with: act.Args { a: "to" } })
+    assert !c.picker.edits
+    c.picker.typed = "  "
+    c.choose(0)
+    assert c.picker.on && c.toast.text == ""
+    c.picker.typed = " me@there "
+    c.choose(0)
+    assert !c.picker.on && c.toast.text == "to me@there"
+    c.ask_text("Host", "", "was", act.Say { run: told, with: act.Args { a: "from" } })
+    assert c.picker.edits && c.picker.typed == "was"
+    c.choose(0)
+    assert c.toast.text == "from was"
+}
+
+test "a thread moves to another project" {
+    let c = begin(thread("a", "Loose idea", ",'worktreePath':'$SCRATCH/loose-idea'"))
+    c.pick_move("a")
+    assert labels(mut c) == "Blog|No project"
+    c.picker.typed = "blo"
+    c.choose(0)
+    assert c.toast.text == "Moving to Blog."
+    assert asked(c) == "threads.moveWorkspace threadId=\"a\" target={\"type\":\"project\",\"projectId\":\"p2\"}"
+    answer(mut c, act.Reply { json: j("{'cwd':'/home/dev/blog'}") })
+    assert c.toast.text.starts_with("Moved to Blog. Its files are still in ") && c.toast.text.ends_with("/scratch/loose-idea.")
+}
+
+test "a thread leaves its project for none, and what is refused is said" {
+    let c = begin(thread("a", "Loose idea", ""))
+    c.pick_move("a")
+    take(mut c, "No project")
+    assert asked(c) == "threads.moveWorkspace threadId=\"a\" target={\"type\":\"scratch\"}"
+    answer(mut c, act.failure("Stop it first."))
+    assert c.toast.text == "Stop it first." && c.toast.bad
+    c.session.moves = false
+    c.pick_move("a")
+    assert !c.picker.on && c.toast.text.starts_with("Update T3 Code")
+    let side = begin(thread("a", "Aside", "").replace("'lineage':{}", "'lineage':{'sideChat':true}"))
+    side.pick_move("a")
+    assert !side.picker.on && side.toast.text == "This thread cannot go to another project."
+}
+
+test "a thread is put off, pinned, settled and archived" {
+    let c = begin(thread("a", "One", ""))
+    c.pick_snooze("a")
+    assert c.picked()[0].label == "In 1 hour"
+    c.choose(0)
+    assert asked(c).ends_with("snoozedUntil=\"${when.iso(NOW + 3_600_000)}\"")
+    answer(mut c, act.Reply {})
+    assert c.toast.text.starts_with("Snoozed until ") && !c.toast.text.contains("in 1 hour")
+    c.toggle_pinned("a")
+    assert asked(c).starts_with("orchestration.dispatchCommand type=\"thread.pin\" threadId=\"a\" orderKey=")
+    c.session.shell.threads[0].set("pinnedAt", js.s(when.iso(NOW)))
+    c.toggle_pinned("a")
+    assert asked(c) == "orchestration.dispatchCommand type=\"thread.unpin\" threadId=\"a\""
+    c.toggle_settled("a")
+    assert asked(c) == "orchestration.dispatchCommand type=\"thread.settle\" threadId=\"a\""
+    c.archive("a")
+    assert asked(c) == "orchestration.dispatchCommand type=\"thread.archive\" threadId=\"a\""
+    answer(mut c, act.Reply {})
+    assert c.toast.text == "Archived."
+    c.session.shell.threads[0].set("snoozedUntil", js.s(when.iso(NOW + 9_000_000)))
+    c.pick_snooze("a")
+    assert !c.picker.on
+}
+
+test "a queued message is sent now, or taken back" {
+    let c = queued(true)
+    c.pick_queued()
+    assert labels(mut c) == "Message"
+    c.choose(0)
+    assert c.picker.title == "Queued message" && labels(mut c) == "Send now|Edit|Remove"
+    c.choose(0)
+    assert asked(c) == "orchestration.dispatchCommand type=\"queued-message.promote-to-steer\" threadId=\"a\" queuedRunId=\"r2\" targetRunId=\"r1\""
+    let quiet = queued(false)
+    quiet.pick_queued()
+    quiet.choose(0)
+    assert labels(mut quiet) == "Send the queue|Edit|Remove"
+    quiet.choose(2)
+    assert asked(quiet) == "orchestration.dispatchCommand type=\"queued-run.cancel\" threadId=\"a\" runId=\"r2\""
+}

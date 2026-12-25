@@ -1,0 +1,112 @@
+/// What shows of a thread and beside it: its steps, the sidebar and the panel, images and changes.
+namespace app
+
+pub fn App.toggle_details(mut a: App) {
+    a.details = !a.details
+    a.toggled = []
+    a.folds = []
+}
+
+pub fn App.shown(a: App) -> transcript.Shown { transcript.Shown { fold: a.client.config.fold, details: a.details, bars: a.mouse } }
+
+pub fn App.toggle_folding(mut a: App) {
+    a.client.config.fold = !a.client.config.fold
+    a.folds = []
+    a.client.save()
+    a.client.say(if a.client.config.fold { "Tool calls between two messages are one line. Click it to see them." } else { "Every tool call has its own line." }, false)
+}
+
+/// Opens or closes a step, or a batch of them.
+pub fn App.toggle_item(mut a: App, id: str) {
+    for i in 0..a.transcript.count().to_u64() {
+        if a.transcript.at(i.to_i64()).id == id && a.transcript.at(i.to_i64()).steps.len() > 0 {
+            transcript.turn_fold(a.transcript.at(i.to_i64()).steps, a.details, mut a.toggled, mut a.folds)
+            a.turned = id.clone()
+            return
+        }
+    }
+    if a.toggled.contains(id) { a.toggled.retain(|each| each != id) } else { a.toggled.push(id.clone()) }
+}
+
+pub fn App.toggle_mouse(mut a: App) {
+    a.mouse = !a.mouse
+    a.client.say(if a.mouse { "The mouse clicks and scrolls." } else { "The mouse selects text. Page Up and Page Down scroll." }, false)
+}
+
+pub fn App.toggle_sidebar(mut a: App) {
+    if a.wide {
+        a.client.config.sidebar = !a.client.config.sidebar
+        a.sidebar_focus = false
+        a.client.save()
+    } else {
+        a.focus_sidebar(!a.sidebar_focus)
+    }
+}
+
+pub fn App.focus_sidebar(mut a: App, on: bool) {
+    a.sidebar_focus = on
+    if !on { return }
+    a.aside.focus = false
+    if a.wide { a.client.config.sidebar = true }
+    a.sidebar_at = a.client.listed_id()
+}
+
+/// Shows the panel and moves the keys to it, or hides it from there.
+pub fn App.toggle_aside(mut a: App) {
+    if a.aside.focus {
+        a.aside.focus = false
+        if a.aside.beside {
+            a.client.config.aside = false
+            a.client.save()
+        }
+        return
+    }
+    a.aside.focus = true
+    a.sidebar_focus = false
+    if a.aside.fits && !a.client.config.aside {
+        a.client.config.aside = true
+        a.client.save()
+    }
+}
+
+/// Shows or hides the panel with the mouse. Beside the thread it leaves the keys where they are.
+pub fn App.click_aside(mut a: App) {
+    if !a.aside.fits {
+        a.toggle_aside()
+        return
+    }
+    a.aside.focus = false
+    a.client.config.aside = !a.aside.beside
+    a.client.save()
+}
+
+/// Brings a row of the thread to the top, and opens it.
+pub fn App.reveal_item(mut a: App, id: str) {
+    a.anchor = Anchor { on: true, id: id.clone() }
+    if a.details == a.toggled.contains(id) { a.toggle_item(id) }
+    // With details shown, one that was put away still hides it.
+    let at: i64 = if a.details { a.transcript.block_at(id) } else { -1 }
+    if at >= 0 && a.transcript.at(at).steps.len() > 0 {
+        transcript.turn_fold(a.transcript.at(at).steps, a.details, mut a.toggled, mut a.folds)
+    }
+}
+
+/// Whether anything on screen is moving, so the app draws again without an event.
+pub fn App.animated(a: App) -> bool {
+    if a.spins || a.client.toast.on { return true }
+    if !a.sidebar_shown { return false }
+    // One that just stopped moves out of its section a little later.
+    for row in a.client.session.shell.threads {
+        if row.listed() && row.lingers(a.client.now) { return true }
+    }
+    false
+}
+
+pub fn App.update_title(mut a: App) {
+    let name = if a.client.thread == "" { "New thread" } else { a.client.thread_title() }
+    let next = if a.client.connect.on || (a.client.thread == "" && !a.client.draft.on) { "t3tui" } else { "$name · t3tui" }
+    if next != a.title {
+        a.out.push(.Terminal("\x1b]0;${format.clean(next)}\x07"))
+        a.title = next
+    }
+}

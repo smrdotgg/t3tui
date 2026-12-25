@@ -1,0 +1,67 @@
+/// The settings of the terminal app, and starting it again.
+namespace app
+
+/// What the text at the end of the last row is for: a restart, or the command that updates.
+pub fn App.press_update(mut a: App) {
+    if a.client.updates.left(a.client.config.auto_update) is .Restart {
+        a.restart()
+    } else {
+        a.client.copy_text("t3tui update", "Copied: t3tui update. Run it in another terminal.")
+    }
+}
+
+/// Starts t3tui again where it was: the same thread, with everything that was written and not sent.
+pub fn App.restart(mut a: App) {
+    if a.installed && a.client.may_end() { a.out.push(.Restart(a.client.left())) }
+}
+
+pub fn App.pick_settings(mut a: App) { a.client.open_picker("Settings", "Search settings", setting_choices, act.Args {}) }
+
+priv fn setting(label: str, on: bool, move run: act.Act) -> client.Choice {
+    client.Choice { label: label.clone(), end: if on { "On" } else { "Off" }, keeps: true, run }
+}
+
+priv fn setting_choices(mut c: client.Client, move _with: act.Args) {
+    c.picker.found = [
+        setting("Quote and copy buttons above selected text", c.config.popup, act.of(switch_popup)),
+        setting("Descriptions of buttons the mouse rests on", c.config.tips, act.of(switch_tips)),
+        setting("Install updates automatically", c.config.auto_update, act.of(switch_auto_update)),
+        setting("Notice when the mouse does not work", c.config.mouse_notice, act.of(switch_mouse_notice)),
+        setting("Fold tool calls into one line", c.config.fold, act.own("fold", "")),
+        setting("Sidebar", c.config.sidebar, act.own("switch sidebar", "")),
+        setting("Panel at the right", c.config.aside, act.own("switch panel", "")),
+    ]
+}
+
+priv fn switch_popup(mut c: client.Client, move _with: act.Args) {
+    c.config.popup = !c.config.popup
+    c.save()
+}
+
+priv fn switch_tips(mut c: client.Client, move _with: act.Args) {
+    c.config.tips = !c.config.tips
+    c.save()
+}
+
+priv fn switch_auto_update(mut c: client.Client, move _with: act.Args) {
+    c.config.auto_update = !c.config.auto_update
+    c.save()
+    if c.updating && c.config.auto_update { c.install_update() }
+}
+
+priv fn switch_mouse_notice(mut c: client.Client, move _with: act.Args) {
+    c.config.mouse_notice = !c.config.mouse_notice
+    c.save()
+}
+
+pub fn App.switch_sidebar(mut a: App) {
+    a.client.config.sidebar = !a.client.config.sidebar
+    a.sidebar_focus = false
+    a.client.save()
+}
+
+pub fn App.switch_aside(mut a: App) {
+    a.client.config.aside = !a.client.config.aside
+    a.aside.focus = false
+    a.client.save()
+}

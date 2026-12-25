@@ -1,0 +1,34 @@
+/// How links look in text: see `links` for where they are.
+namespace link_look
+
+/// How a link looks on this background, or on `ink.DEFAULT`. The address is still to be set.
+pub fn style(bg: i64) -> ink.Style { ink.Style { fg: 4, bg, traits: ink.UNDERLINE } }
+
+/// Gives the parts of a row that are links their style: `base` with the address.
+pub fn with_links(line: Vec<ink.Span>, parts: Vec<links.LinkPart>, mut styles: ink.Styles, base: ink.Style) -> Vec<ink.Span> {
+    let out: Vec<ink.Span> = []
+    let at: i64 = 0
+    for span in line {
+        let end: i64 = at + span.text.len().to_i64()
+        let from: i64 = at
+        // One that is a link already goes where its author sent it.
+        if styles.all[span.style.to_u64()].link.is_empty() {
+            for part in parts {
+                if part.from >= end || part.to <= at { continue }
+                let start: i64 = std.num.max(at, part.from)
+                let stop: i64 = std.num.min(end, part.to)
+                if start > from { out.push(piece(span, from - at, start - at, span.style)) }
+                let style = styles.id(ink.Style { link: links.safe(part.url), ..base.clone() })
+                out.push(piece(span, start - at, stop - at, style))
+                from = stop
+            }
+        }
+        if from < end || span.text.is_empty() { out.push(piece(span, from - at, end - at, span.style)) }
+        at = end
+    }
+    out
+}
+
+priv fn piece(span: ink.Span, from: i64, to: i64, style: i64) -> ink.Span {
+    ink.Span { text: span.text[from.to_u64()..to.to_u64()].clone(), style }
+}

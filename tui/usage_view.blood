@@ -1,0 +1,924 @@
+/// Draws the usage view, and the limits at the sidebar.
+namespace usage_view
+
+// Eight hues that stay apart, side by side, for people who see fewer colors too. Each agent keeps
+// its own, in the order of `usage.AGENTS`.
+const DARK: [i64; 9] = [0x1338ced, 0x1e76624, 0x100a888, 0x1d28e05, 0x1e24d8b, 0x10aac23, 0x19887ef, 0x1eb6263, 0x18b8d94]
+const LIGHT: [i64; 9] = [0x1257de0, 0x1f47230, 0x100b894, 0x1f2a600, 0x1ee7fac, 0x1008a17, 0x16a4ce2, 0x1ec4647, 0x185878d]
+/// The same in the terminal's own palette, while its background is not known.
+const PLAIN: [i64; 9] = [4, 3, 6, 11, 5, 2, 12, 1, 8]
+
+/// The end of a bar, by the eighths of a row it fills.
+const UP: [str; 8] = [" ", "▁", "▂", "▃", "▄", "▅", "▆", "▇"]
+
+/// Room for the figures beside the chart.
+const BESIDE: i64 = 96
+const LEFT: i64 = 32
+
+priv fn is_light(background: i64) -> bool {
+    let (r, g, b): (i64, i64, i64) = ink.parts(background)
+    r.to_f64() * 0.3 + g.to_f64() * 0.59 + b.to_f64() * 0.11 > 140.0
+}
+
+/// The color of an agent. Where there is none it is that of the others.
+priv fn color(f: frame.Frame, index: i64) -> i64 {
+    let at: u64 = if index < 0 { 8 } else { index.to_u64() }
+    if f.background < ink.RGB { PLAIN[at] } else if is_light(f.background) { LIGHT[at] } else { DARK[at] }
+}
+
+/// The style of an agent's color, over that of `under` where that is one and not -1.
+priv fn hue(mut f: frame.Frame, index: i64, under: i64) -> i64 {
+    let style = ink.Style { fg: color(f, index), bg: if under < 0 { ink.DEFAULT } else { color(f, under) } }
+    f.styles.id(style)
+}
+
+/// The rows between the header and the footer, which scroll when there are more than fit.
+struct Page {
+    rect: cells.Rect
+    top: i64
+    /// How far down anything was drawn.
+    end: i64 = 0
+}
+
+/// Where a row of the page is on the screen, or -1.
+priv fn Page.row(mut p: Page, y: i64) -> i64 {
+    p.end = std.num.max(p.end, y + 1)
+    let at: i64 = y - p.top
+    if at < 0 || at >= p.rect.rows { -1 } else { p.rect.y + at }
+}
+
+priv fn Page.put(mut p: Page, mut f: frame.Frame, x: i64, y: i64, value: str, style: i64) {
+    let row = p.row(y)
+    if row >= 0 { let _ = f.text(x, row, value, style) }
+}
+
+/// The same in the color of an agent, over that of `under` where that is one.
+priv fn Page.hued(mut p: Page, mut f: frame.Frame, x: i64, y: i64, value: str, index: i64, under: i64) {
+    let style = hue(mut f, index, under)
+    p.put(mut f, x, y, value, style)
+}
+
+/// Words after a spinner.
+priv fn Page.waits(mut p: Page, mut f: frame.Frame, x: i64, y: i64, words: str, style: i64) {
+    let mark = look.spinner(mut f)
+    p.put(mut f, x, y, "$mark $words", style)
+}
+
+/// Text that ends before the column `right`. Gives where it starts.
+priv fn Page.tail(mut p: Page, mut f: frame.Frame, right: i64, y: i64, value: str, style: i64) -> i64 {
+    let x: i64 = right - glyph.width(value)
+    p.put(mut f, x, y, value, style)
+    x
+}
+
+priv fn Page.press(mut p: Page, mut hits: Vec<draw.Hit>, x: i64, y: i64, columns: i64, move run: cue.Cue, group: str) {
+    let row = p.row(y)
+    if row >= 0 { draw.hit(mut hits, cells.Rect { x, y: row, columns, rows: 1 }, run, group, draw.On {}) }
+}
+
+/// A thin bar that grows to the right, to half a cell.
+priv fn Page.bar(mut p: Page, mut f: frame.Frame, x: i64, y: i64, width: i64, share: f64, style: i64) {
+    if width > 0 { p.put(mut f, x, y, draw.bar(width, share), style) }
+}
+
+/// Lines of text, no wider than `width`. Gives the row after them.
+priv fn Page.wrapped(mut p: Page, mut f: frame.Frame, y: i64, value: str, width: i64, style: i64) -> i64 {
+    let at: i64 = y
+    for line in glyph.wrap(value, width) {
+        p.put(mut f, p.rect.x, at, line, style)
+        at += 1
+    }
+    at
+}
+
+priv fn rounded(value: f64) -> i64 { std.f64.floor(value + 0.5).to_i64() }
+
+/// How many of `size` it takes to hold `count`.
+priv fn over(count: i64, size: i64) -> i64 { (count + size - 1) / size }
+
+pub fn draw_usage(mut a: app.App, mut f: frame.Frame, l: look.Look, rect: cells.Rect) {
+    f.cursor = .None
+    let x: i64 = rect.x + 2
+    let right: i64 = rect.x + rect.columns - 2
+    draw_tabs(mut a, mut f, l, x, right, rect.y)
+    // Once with nothing scrolled past its end, which only the drawing knows.
+    let view = cells.Rect { x, y: rect.y + 2, columns: std.num.max(1, right - x), rows: std.num.max(0, rect.rows - 4) }
+    let p = Page { rect: view, top: a.page.top }
+    if a.client.usage.metric is .Limits { draw_limits(a, mut f, l, mut p) } else { draw_summary(mut a, mut f, l, mut p) }
+    a.page.rows = view.rows
+    a.page.most = std.num.max(0, p.end - view.rows)
+    if a.page.top > a.page.most {
+        a.page.top = a.page.most
+        f.animating = true
+    }
+    draw_footer(mut a, mut f, l, x, right, rect.y + rect.rows - 1)
+}
+
+priv fn press_metric(mut a: app.App, move with: act.Args) { usage.set(mut a.client, usage.METRICS[with.n.to_u64()].0) }
+
+priv fn press_days(mut a: app.App, move with: act.Args) { usage.set_days(mut a.client, with.n) }
+
+priv fn draw_tabs(mut a: app.App, mut f: frame.Frame, l: look.Look, x: i64, right: i64, y: i64) {
+    let at: i64 = f.text(x, y, "Usage", l.bold) + 2
+    for i in 0..usage.METRICS.len() {
+        let on = a.client.usage.metric == usage.METRICS[i].0
+        let next = f.text(at, y, " ${usage.METRICS[i].1} ", if on { l.chosen } else { l.dim })
+        let area = cells.Rect { x: at, y, columns: next - at, rows: 1 }
+        draw.hit(mut a.hits, area, cue.number(press_metric, i.to_i64()), "", draw.On {})
+        at = next
+    }
+    if a.client.usage.metric is .Limits { return }
+    let short = right - at < 46
+    let end: i64 = right
+    let index: u64 = usage.PERIODS.len()
+    while index > 0 {
+        index -= 1
+        let days: i64 = usage.PERIODS[index].0
+        let label = if !short { "${usage.PERIODS[index].1}" } else if days == 1 { "24h" } else { "${days}d" }
+        let start: i64 = end - glyph.width(label) - 2
+        let _ = f.text(start, y, " $label ", if a.client.usage.days == days { l.chosen } else { l.dim })
+        draw.hit(mut a.hits, cells.Rect { x: start, y, columns: end - start, rows: 1 }, cue.number(press_days, days), "", draw.On {})
+        end = start
+    }
+}
+
+priv fn press_more(mut a: app.App, move _with: act.Args) {
+    a.page.top = std.num.min(a.page.most, a.page.top + std.num.max(1, a.page.rows - 2))
+}
+
+priv fn press_close(mut a: app.App, move _with: act.Args) { usage.close(mut a.client) }
+
+priv fn press_next(mut a: app.App, move _with: act.Args) { usage.next(mut a.client, 1) }
+
+priv fn press_back(mut a: app.App, move _with: act.Args) { a.page.move_by(-1) }
+
+priv fn press_period(mut a: app.App, move _with: act.Args) {
+    let days: i64 = if a.client.usage.days == 1 { 7 } else if a.client.usage.days == 7 { 30 } else if a.client.usage.days == 30 { 90 } else { 1 }
+    usage.set_days(mut a.client, days)
+}
+
+priv fn press_table(mut a: app.App, move _with: act.Args) {
+    let by_time = !a.client.usage.by_time
+    usage.set_by_time(mut a.client, by_time)
+}
+
+priv fn press_refresh(mut a: app.App, move _with: act.Args) { usage.refresh(mut a.client) }
+
+priv fn draw_footer(mut a: app.App, mut f: frame.Frame, l: look.Look, x: i64, right: i64, y: i64) {
+    let end: i64 = right
+    let limits = a.client.usage.metric is .Limits
+    if a.page.top < a.page.most {
+        let start = f.right(right, y, "↓ more", l.plain)
+        draw.hit(mut a.hits, cells.Rect { x: start, y, columns: right - start, rows: 1 }, cue.of(press_more), "", draw.On {})
+        end = start - 3
+    }
+    let read_at: i64 = if usage.summary(a.client) is .Some(found) { found.read_at } else { -1 }
+    if usage.loading(a.client) {
+        end = f.right(end, y, "${look.spinner(mut f)} Reading", l.dim) - 2
+    } else if !limits && read_at >= 0 {
+        let age = format.ago(read_at, a.client.now)
+        end = f.right(end, y, if age == "now" { "Read just now" } else { "Read $age ago" }, l.faint) - 2
+    }
+    let at: i64 = x
+    add(mut a.hits, mut f, l, mut at, end, y, "esc", "close", cue.of(press_close))
+    add(mut a.hits, mut f, l, mut at, end, y, "tab", "view", cue.of(press_next))
+    if !limits {
+        let other = if a.client.usage.by_time { "model" } else { a.client.usage.each() }
+        add(mut a.hits, mut f, l, mut at, end, y, "←→", a.page.unit, cue.of(press_back))
+        add(mut a.hits, mut f, l, mut at, end, y, "1-4", "period", cue.of(press_period))
+        add(mut a.hits, mut f, l, mut at, end, y, "b", "by $other", cue.of(press_table))
+    }
+    add(mut a.hits, mut f, l, mut at, end, y, "r", "refresh", cue.of(press_refresh))
+}
+
+/// A key and what it does, where there is room before `end`.
+priv fn add(mut hits: Vec<draw.Hit>, mut f: frame.Frame, l: look.Look, mut at: i64, end: i64, y: i64, key: str, label: str, move run: cue.Cue) {
+    let from: i64 = at
+    if from + glyph.width(key) + glyph.width(label) + 1 > end { return }
+    let next = f.text(f.text(from, y, key, l.plain) + 1, y, label, l.dim)
+    draw.hit(mut hits, cells.Rect { x: from, y, columns: next - from, rows: 1 }, run, "", draw.On {})
+    at = next + 3
+}
+
+/// Cost or tokens, whichever the view is of.
+priv fn value_of(metric: usage.Metric, cost: f64, tokens: f64) -> f64 { if metric is .Tokens { tokens } else { cost } }
+
+priv fn say(metric: usage.Metric, value: f64) -> str { if metric is .Tokens { usage.amount(value) } else { usage.usd(value) } }
+
+priv fn parts_of(metric: usage.Metric, slot: usage.Slot) -> view Vec<f64> { if metric is .Tokens { slot.tokens } else { slot.cost } }
+
+priv fn name_of(index: u64) -> str { usage.AGENTS[index].name.clone() }
+
+priv fn draw_summary(mut a: app.App, mut f: frame.Frame, l: look.Look, mut p: Page) {
+    let x = p.rect.x
+    a.page.columns = 0
+    let y: i64 = 0
+    if a.client.usage.error != "" { y = p.wrapped(mut f, 0, a.client.usage.error, p.rect.columns, l.bad) + 1 }
+    let at = usage.kept_at(a.client)
+    if at < 0 {
+        if usage.loading(a.client) {
+            p.waits(mut f, x, y, "Reading what your agents used", l.dim)
+            p.put(mut f, x, y + 1, "The first time can take a while.", l.faint)
+        }
+        return
+    }
+    let asked = usage.asked(a.client)
+    if asked.len() > 0 {
+        draw_asked(mut a, mut f, l, mut p, asked, y)
+        return
+    }
+    // Taken out while it is drawn, so that the rest of the app can be written to.
+    let slot: u64 = at.to_u64()
+    let s = std.mem.replace(mut a.client.usage.kept[slot].summary, usage.Summary { days: 0, read_at: 0 })
+    draw_read(mut a, mut f, l, mut p, s, y)
+    a.client.usage.kept[slot].summary = s
+}
+
+/// What was read, from the row `top` on.
+priv fn draw_read(mut a: app.App, mut f: frame.Frame, l: look.Look, mut p: Page, s: usage.Summary, top: i64) {
+    let x = p.rect.x
+    let width = p.rect.columns
+    let rows = p.rect.rows
+    let y: i64 = top
+    if s.tokens == 0.0 && s.cost == 0.0 {
+        let days: i64 = a.client.usage.days
+        p.put(mut f, x, y, if days == 1 { "Nothing was used in the last 24 hours." } else { "Nothing was used in the last $days days." }, l.plain)
+        draw_notes(mut f, l, mut p, s, y + 2)
+        return
+    }
+    let metric = a.client.usage.metric
+    let total = value_of(metric, s.cost, s.tokens)
+    let agents: Vec<usage.AgentUse> = []
+    for agent in s.agents {
+        if value_of(metric, agent.cost, agent.tokens) > 0.0 { agents.push(agent) }
+    }
+    agents.sort_by(|left, right| value_of(metric, right.cost, right.tokens).cmp(value_of(metric, left.cost, left.tokens)))
+    let height: i64 = std.num.max(6, std.num.min(16, rows - (if rows < 28 { 12 } else { 21 })))
+    let beside = width >= BESIDE
+    if beside {
+        let left = draw_figures(mut f, l, mut p, metric, s, agents, total, y, rows >= 26)
+        y = std.num.max(left, draw_chart(mut a, mut f, l, mut p, s, x + LEFT + 4, y, width - LEFT - 4, height))
+    } else {
+        let line = "${usage.counted(s.sessions)}${if metric is .Cost { " · estimated at API prices" } else { "" }}"
+        let sum = say(metric, total)
+        let next: i64 = x + glyph.width(sum) + 2
+        p.put(mut f, x, y, sum, l.bold)
+        p.put(mut f, next, y, transcript.cut(line, x + width - next), l.dim)
+        y += 2
+        for agent in agents {
+            draw_agent_row(mut f, l, mut p, metric, agent, total, y)
+            y += 1
+        }
+        y = draw_chart(mut a, mut f, l, mut p, s, x, y + 1, width, height)
+    }
+    y = draw_totals(mut f, l, mut p, metric, s, y + 1) + 1
+    let kinds: i64 = if beside { 36 } else { width }
+    let table: i64 = if beside { width - kinds - 4 } else { width }
+    let end = if a.client.usage.by_time {
+        draw_times(mut a, mut f, l, mut p, s, agents, y, table)
+    } else {
+        draw_models(mut a, mut f, l, mut p, s, total, y, table)
+    }
+    let bottom = if beside {
+        std.num.max(end, draw_kinds(mut f, l, mut p, metric, s, x + width - kinds, y, kinds))
+    } else {
+        draw_kinds(mut f, l, mut p, metric, s, x, end + 1, kinds)
+    }
+    draw_notes(mut f, l, mut p, s, bottom + 1)
+}
+
+/// Digits three cells by two and a half, to read from across the room, or [] for what has none.
+priv fn shape(letter: u32) -> Vec<str> {
+    match letter {
+        '0' => ["###", "# #", "# #", "# #", "###"]
+        '1' => ["## ", " # ", " # ", " # ", "###"]
+        '2' => ["###", "  #", "###", "#  ", "###"]
+        '3' => ["###", "  #", "###", "  #", "###"]
+        '4' => ["# #", "# #", "###", "  #", "  #"]
+        '5' => ["###", "#  ", "###", "  #", "###"]
+        '6' => ["###", "#  ", "###", "# #", "###"]
+        '7' => ["###", "  #", "  #", "  #", "  #"]
+        '8' => ["###", "# #", "###", "# #", "###"]
+        '9' => ["###", "# #", "###", "  #", "###"]
+        '.' => [" ", " ", " ", " ", "#"]
+        ',' => [" ", " ", " ", "#", "#"]
+        '$' => [" ####", "# #  ", " ### ", "  # #", "#### "]
+        'K' => ["# #", "# #", "## ", "# #", "# #"]
+        'M' => ["#   #", "## ##", "# # #", "#   #", "#   #"]
+        'B' => ["## ", "# #", "## ", "# #", "## "]
+        'T' => ["###", " # ", " # ", " # ", " # "]
+        _ => []
+    }
+}
+
+/// A figure in large digits, as three rows of half blocks, or [] when a letter has none.
+pub fn big_text(value: str) -> Vec<str> {
+    let rows: Vec<str> = ["", "", ""]
+    for letter in value.chars() {
+        let drawn = shape(letter)
+        if drawn.is_empty() { return [] }
+        for row in 0..3 {
+            if !rows[row].is_empty() { rows[row].push(" ") }
+            for at in 0..drawn[0].len() {
+                let top = drawn[row * 2].byte(at) == '#'
+                let bottom = row < 2 && drawn[row * 2 + 1].byte(at) == '#'
+                rows[row].push(if top && bottom { "█" } else if top { "▀" } else if bottom { "▄" } else { " " })
+            }
+        }
+    }
+    rows
+}
+
+/// The total and each agent's part of it, beside the chart. Returns the row after it.
+priv fn draw_figures(mut f: frame.Frame, l: look.Look, mut p: Page, metric: usage.Metric, s: usage.Summary, agents: Vec<usage.AgentUse>, total: f64, top: i64, large: bool) -> i64 {
+    let x = p.rect.x
+    let y: i64 = top
+    let cost = metric is .Cost
+    let exact = say(metric, total)
+    // Cents say nothing about a sum in the hundreds, and take the room of two digits.
+    let round = if cost && total >= 1000.0 { "$$${usage.grouped("${rounded(total)}")}" } else { exact.clone() }
+    let big = if large { big_text(round) } else { [] }
+    if big.len() > 0 && glyph.width(big[0]) <= LEFT {
+        for line in big {
+            p.put(mut f, x, y, line, l.plain)
+            y += 1
+        }
+        y += 1
+    } else {
+        p.put(mut f, x, y, exact, l.bold)
+        y += 1
+    }
+    p.put(mut f, x, y, "${usage.counted(s.sessions)}${if cost { " · at API prices" } else { "" }}", l.dim)
+    y += 2
+    for agent in agents {
+        let value = value_of(metric, agent.cost, agent.tokens)
+        p.hued(mut f, x, y, "●", agent.index.to_i64(), -1)
+        let end = p.tail(mut f, x + LEFT, y, say(metric, value), l.bold)
+        p.put(mut f, x + 2, y, transcript.cut(name_of(agent.index), end - x - 3), l.plain)
+        let line = "${usage.percent(value / total)} · ${if cost { "${usage.amount(agent.tokens)} tokens" } else { usage.usd(agent.cost) }}"
+        let whole = "$line · ${usage.counted(agent.sessions)}"
+        p.put(mut f, x + 2, y + 1, if glyph.width(whole) <= LEFT - 2 { whole } else { line }, l.dim)
+        y += 2
+    }
+    y
+}
+
+priv fn draw_agent_row(mut f: frame.Frame, l: look.Look, mut p: Page, metric: usage.Metric, agent: usage.AgentUse, total: f64, y: i64) {
+    let x = p.rect.x
+    let value = value_of(metric, agent.cost, agent.tokens)
+    p.hued(mut f, x, y, "●", agent.index.to_i64(), -1)
+    p.put(mut f, x + 2, y, name_of(agent.index), l.plain)
+    let _ = p.tail(mut f, x + 28, y, say(metric, value), l.plain)
+    let _ = p.tail(mut f, x + 37, y, usage.percent(value / total), l.dim)
+    if p.rect.columns >= 64 { p.put(mut f, x + 40, y, usage.counted(agent.sessions), l.dim) }
+}
+
+priv fn press_column(mut a: app.App, move with: act.Args) { a.page.at = if a.page.at == with.n { -1 } else { with.n } }
+
+/// Text from `next` on, cut before `right`. Gives where it ends.
+priv fn Page.more(mut p: Page, mut f: frame.Frame, next: i64, right: i64, y: i64, value: str, style: i64) -> i64 {
+    let shown = transcript.cut(value, right - next)
+    p.put(mut f, next, y, shown, style)
+    next + glyph.width(shown)
+}
+
+/// Stacked bars, one for each hour or day. Returns the row after them.
+priv fn draw_chart(mut a: app.App, mut f: frame.Frame, l: look.Look, mut p: Page, s: usage.Summary, x: i64, top: i64, width: i64, most: i64) -> i64 {
+    let metric = a.client.usage.metric
+    let tokens = metric is .Tokens
+    let gutter: i64 = 7
+    let plot: i64 = std.num.max(1, width - gutter)
+    let days = s.slots.len().to_i64()
+    // Every day where each gets a cell, or whole weeks.
+    let size: i64 = if days <= plot { 1 } else { std.num.max(if days > 24 { 7 } else { 1 }, over(days, plot)) }
+    let slots = usage.group_slots(s.slots, size)
+    let count = slots.len().to_i64()
+    let totals: Vec<f64> = []
+    for slot in slots { totals.push(usage.sum(parts_of(metric, slot))) }
+    a.page.columns = count
+    a.page.at = std.num.min(a.page.at, count - 1)
+    let each = if size == 1 { a.client.usage.each() } else if size == 7 { "week" } else { "$size ${a.client.usage.each()}s" }
+    a.page.unit = each.clone()
+
+    let peak: u64 = 0
+    for index in 0..totals.len() {
+        if totals[index] > totals[peak] { peak = index }
+    }
+    let highest: f64 = totals.get(peak) ?? 0.0
+    // The mouse only looks: a press, or the arrows, choose a column to stay on.
+    let pointed: i64 = if a.over.starts_with("column:") { std.num.parse_i64(a.over[7..]) ?? -1 } else { -1 }
+    let shown: i64 = if pointed >= 0 && pointed < count { pointed } else { a.page.at }
+    let edge: i64 = x + width
+    if shown >= 0 {
+        let slot: view usage.Slot = slots[shown.to_u64()]
+        let parts: view Vec<f64> = parts_of(metric, slot)
+        let next = p.more(mut f, x, edge, top, slot.label, l.accent_bold)
+        next = p.more(mut f, next, edge, top, "  ${say(metric, totals[shown.to_u64()])}", l.bold)
+        let present: i64 = 0
+        for index in 0..parts.len() {
+            if parts[index] > 0.0 { present += 1 }
+        }
+        for index in 0..parts.len() {
+            if present < 2 || parts[index] <= 0.0 { continue }
+            let own = hue(mut f, index.to_i64(), -1)
+            next = p.more(mut f, next, edge, top, "  ● ", own)
+            next = p.more(mut f, next, edge, top, "${name_of(index)} ${say(metric, parts[index])}", l.dim)
+        }
+    } else {
+        let next = p.more(mut f, x, edge, top, "${if tokens { "Tokens" } else { "Cost" }} by $each", l.bold)
+        let average = say(metric, usage.sum(totals) / std.num.max(1, count).to_f64())
+        let on = if size > 1 { "in" } else if a.client.usage.days == 1 { "at" } else { "on" }
+        let label = if count > 0 { slots[peak].label.clone() } else { "" }
+        let _ = p.more(mut f, next, edge, top, "  $average on average, ${say(metric, highest)} at most, $on $label", l.dim)
+    }
+
+    let y: i64 = top + 2
+    let axis = usage.scale(highest, if most >= 10 { 4 } else if most >= 7 { 3 } else { 2 }, if tokens { 1.0 } else { 0.01 })
+    let marks: i64 = std.num.max(1, axis.ticks.len().to_i64())
+    // As many rows between one mark and the next, and as many columns for each bar.
+    let height: i64 = marks * std.num.max(1, most / marks)
+    let slot_width: i64 = std.num.max(1, plot / std.num.max(1, count))
+    plot = std.num.min(plot, slot_width * count)
+    let edge_line = "▔".repeat(plot.to_u64())
+    for tick in axis.ticks {
+        let row: i64 = y + height - rounded(tick / axis.max * height.to_f64())
+        let label = if tokens {
+            usage.amount(tick)
+        } else if tick >= 1000.0 {
+            "$$${usage.amount(tick)}"
+        } else if axis.max < 10.0 {
+            "$$${std.text.fmt_f64_fixed(tick, 2)}"
+        } else {
+            "$$${rounded(tick)}"
+        }
+        let _ = p.tail(mut f, x + gutter - 1, row, label, l.dim)
+        // The top edge of the cell is where that much ends.
+        p.put(mut f, x + gutter, row, edge_line, l.faint)
+    }
+    let wide: i64 = std.num.min(6, if slot_width >= 6 { slot_width - 2 } else if slot_width >= 2 { slot_width - 1 } else { 1 })
+    for index in 0..count {
+        let left: i64 = x + gutter + index * slot_width
+        draw_column(mut f, mut p, parts_of(metric, slots[index.to_u64()]), axis.max, left, y, wide, height)
+        for row in 0..height + 2 {
+            p.press(mut a.hits, left, y + row, slot_width, cue.number(press_column, index), "column:$index")
+        }
+    }
+    let base: i64 = y + height
+    p.put(mut f, x + gutter, base, edge_line, l.faint)
+    let _ = p.tail(mut f, x + gutter - 1, base, "0", l.dim)
+    // Counted from the newest, so that one always says when it is.
+    let free: i64 = x + width + 1
+    let index: i64 = count
+    while index > 0 {
+        index -= 1
+        let label = slots[index.to_u64()].label.clone()
+        // Of a week, the day it starts on.
+        let ends: u64 = if size == 1 { label.len() } else { label.find(" – ") ?? label.len() }
+        let name = label[0..ends].clone()
+        let columns = glyph.width(name)
+        let middle: i64 = x + gutter + index * slot_width + wide / 2
+        let at: i64 = std.num.max(x + gutter, std.num.min(x + width - columns, middle - columns / 2))
+        if at + columns + 2 <= free {
+            p.put(mut f, at, base + 1, name, if index == a.page.at { l.accent_bold } else { l.dim })
+            free = at
+        }
+    }
+    if a.page.at >= 0 { p.put(mut f, x + gutter + a.page.at * slot_width, base, "▔".repeat(wide.to_u64()), l.accent_bold) }
+    base + 2
+}
+
+/// Where an agent's part of a bar ends, in eighths of a row.
+@derive(Copy)
+struct End {
+    index: i64
+    end: i64
+}
+
+/// The agent whose part an eighth is in, or -1.
+priv fn agent_at(ends: Vec<End>, eighth: i64) -> i64 {
+    for each in ends {
+        if eighth < each.end { return each.index }
+    }
+    -1
+}
+
+/// One bar, from the bottom up, each agent on top of the one before.
+priv fn draw_column(mut f: frame.Frame, mut p: Page, parts: Vec<f64>, max: f64, x: i64, top: i64, wide: i64, height: i64) {
+    let total = usage.sum(parts)
+    if total <= 0.0 || max <= 0.0 { return }
+    let tall: i64 = std.num.max(1, rounded(total / max * (height * 8).to_f64()))
+    let ends: Vec<End> = []
+    let passed: f64 = 0.0
+    for index in 0..parts.len() {
+        if parts[index] <= 0.0 { continue }
+        passed += parts[index]
+        ends.push(End { index: index.to_i64(), end: rounded(passed / total * tall.to_f64()) })
+    }
+    let across: u64 = wide.to_u64()
+    let row: i64 = 0
+    while row * 8 < tall {
+        let y: i64 = top + height - 1 - row
+        let from: i64 = row * 8
+        row += 1
+        let full: i64 = tall - from
+        if full < 8 {
+            // The end of the bar: one color, the one there is most of.
+            p.hued(mut f, x, y, UP[full.to_u64()].repeat(across), agent_at(ends, from + full / 2), -1)
+            continue
+        }
+        let lower = agent_at(ends, from)
+        let upper = agent_at(ends, from + 7)
+        if lower == upper {
+            p.hued(mut f, x, y, "█".repeat(across), lower, lower)
+            continue
+        }
+        let end: i64 = from
+        for each in ends {
+            if each.index == lower { end = each.end }
+        }
+        let part: i64 = std.num.max(1, std.num.min(7, end - from))
+        p.hued(mut f, x, y, UP[part.to_u64()].repeat(across), lower, upper)
+    }
+}
+
+priv fn draw_totals(mut f: frame.Frame, l: look.Look, mut p: Page, metric: usage.Metric, s: usage.Summary, top: i64) -> i64 {
+    let tokens = metric is .Tokens
+    let saved = match s.savings_known {
+        .Nothing => "unknown"
+        .Some => "${usage.usd(s.savings)}+"
+        .All => usage.usd(s.savings)
+    }
+    let items: Vec<(str, str)> = [
+        (if tokens { "Cost" } else { "Tokens" }, if tokens { usage.usd(s.cost) } else { usage.amount(s.tokens) }),
+        ("Cached input", usage.amount(s.cached)),
+        ("Uncached input", usage.amount(s.input)),
+        ("Output", usage.amount(s.output)),
+        ("Saved by caching", saved),
+    ]
+    if s.fast > 0.0 { items.push(("In a fast mode", usage.usd(s.fast))) }
+    let count = items.len().to_i64()
+    let across: i64 = std.num.max(1, std.num.min(count, p.rect.columns / 18))
+    let column: i64 = p.rect.columns / across
+    for i in 0..items.len() {
+        let index = i.to_i64()
+        let y: i64 = top + index / across * 3
+        let left: i64 = p.rect.x + index % across * column
+        p.put(mut f, left, y, items[i].0, l.dim)
+        p.put(mut f, left, y + 1, items[i].1, l.bold)
+    }
+    top + over(count, across) * 3 - 1
+}
+
+priv fn press_asked(mut a: app.App, move with: act.Args) {
+    a.page.choice = with.n
+    a.client.usage.toggle(with.a)
+}
+
+priv fn press_answer(mut a: app.App, move with: act.Args) { usage.answer(mut a.client, with.on) }
+
+/// Which agents' files T3 Code may read: its own question, asked before anything is read.
+priv fn draw_asked(mut a: app.App, mut f: frame.Frame, l: look.Look, mut p: Page, asked: Vec<usage.Asked>, top: i64) {
+    let x = p.rect.x
+    let width = p.rect.columns
+    p.put(mut f, x, top, "Show agent usage?", l.bold)
+    let why = "T3 Code reads these from each agent, everywhere on the server's machine. Pick which agents to allow."
+    let y: i64 = p.wrapped(mut f, top + 2, why, std.num.min(width, 90), l.dim) + 1
+    a.page.choice = std.num.max(0, std.num.min(asked.len().to_i64() - 1, a.page.choice))
+    for i in 0..asked.len() {
+        let index = i.to_i64()
+        let on = !a.client.usage.declined.contains(asked[i].id)
+        let here = index == a.page.choice
+        p.put(mut f, x, y, if here { "›" } else { " " }, l.accent)
+        p.put(mut f, x + 2, y, if on { "[x]" } else { "[ ]" }, if on { l.accent } else { l.dim })
+        p.put(mut f, x + 6, y, transcript.cut(asked[i].name, 18), if here { l.bold } else { l.plain })
+        p.put(mut f, x + 26, y, transcript.cut(asked[i].reads, width - 26), l.dim)
+        let run = cue.with(press_asked, act.Args { a: asked[i].id.clone(), n: index })
+        p.press(mut a.hits, x, y, std.num.min(width, 60), run, "")
+        y += 1
+    }
+    y += 1
+    if a.client.usage.answering {
+        p.waits(mut f, x, y, "Saving", l.dim)
+        return
+    }
+    p.put(mut f, x, y, "enter", l.plain)
+    p.put(mut f, x + 6, y, "allow", l.dim)
+    p.press(mut a.hits, x, y, 11, cue.with(press_answer, act.Args { on: true }), "")
+    p.put(mut f, x + 14, y, "n", l.plain)
+    p.put(mut f, x + 16, y, "don't allow any", l.dim)
+    p.press(mut a.hits, x + 14, y, 17, cue.of(press_answer), "")
+}
+
+/// What the money or the tokens went to.
+priv fn draw_kinds(mut f: frame.Frame, l: look.Look, mut p: Page, metric: usage.Metric, s: usage.Summary, x: i64, top: i64, width: i64) -> i64 {
+    let tokens = metric is .Tokens
+    let kinds: Vec<(str, f64)> = if tokens {
+        [
+            ("Cache read", s.cached),
+            ("Cache write", s.written),
+            ("Input", s.input),
+            ("Thinking", s.thinking),
+            (if s.thinking > 0.0 { "Other output" } else { "Output" }, s.output - s.thinking),
+        ]
+    } else {
+        [
+            ("Cache read", s.costs.cached),
+            ("Cache write", s.costs.written),
+            ("Input", s.costs.input),
+            ("Output", s.costs.output),
+            ("Not split", s.costs.rest),
+        ]
+    }
+    p.put(mut f, x, top, if tokens { "Tokens by kind" } else { "Cost by kind" }, l.bold)
+    let y: i64 = top + 2
+    let total: f64 = 0.0
+    let most: f64 = 1e-9
+    for kind in kinds {
+        total += kind.1
+        most = std.f64.max(most, kind.1)
+    }
+    let room: i64 = std.num.min(40, width - 13 - 7)
+    for kind in kinds {
+        if kind.1 <= 0.0 { continue }
+        p.put(mut f, x, y, kind.0, l.dim)
+        p.bar(mut f, x + 13, y, room, kind.1 / most, l.accent)
+        let _ = p.tail(mut f, x + 13 + room + 7, y, usage.percent(kind.1 / total), l.plain)
+        y += 1
+    }
+    y
+}
+
+priv fn press_by(mut a: app.App, move with: act.Args) { usage.set_by_time(mut a.client, with.on) }
+
+/// Which table it is, and the other one.
+priv fn draw_switch(mut a: app.App, mut f: frame.Frame, l: look.Look, mut p: Page, y: i64) {
+    let x = p.rect.x
+    let each = "By ${a.client.usage.each()}"
+    let by_time = a.client.usage.by_time
+    p.put(mut f, x, y, "By model", if by_time { l.dim } else { l.bold })
+    p.put(mut f, x + 10, y, each, if by_time { l.bold } else { l.dim })
+    p.press(mut a.hits, x, y, 9, cue.of(press_by), "")
+    p.press(mut a.hits, x + 10, y, glyph.width(each), cue.with(press_by, act.Args { on: true }), "")
+}
+
+/// A column of the table of models.
+@derive(Copy)
+enum Column {
+    Cost
+    Tokens
+    Share
+    Cached
+}
+
+priv fn Column.label(c: Column) -> str {
+    match c {
+        .Cost => "Cost"
+        .Tokens => "Tokens"
+        .Share => "Share"
+        .Cached => "Cached"
+    }
+}
+
+priv fn Column.width(c: Column) -> i64 { if c is .Cost { 11 } else { 8 } }
+
+priv fn Column.of(c: Column, metric: usage.Metric, model: usage.ModelUse, total: f64) -> str {
+    let unknown = model.records > 0 && model.unpriced >= model.records
+    match c {
+        .Cost => if unknown { "no price" } else { usage.usd(model.cost) }
+        .Tokens => usage.amount(model.tokens)
+        .Share => if (metric is .Cost) && unknown { "" } else { usage.percent(value_of(metric, model.cost, model.tokens) / total) }
+        .Cached => if model.input == 0.0 { "" } else { usage.percent(model.cached / model.input) }
+    }
+}
+
+priv fn draw_models(mut a: app.App, mut f: frame.Frame, l: look.Look, mut p: Page, s: usage.Summary, total: f64, top: i64, width: i64) -> i64 {
+    let x = p.rect.x
+    let metric = a.client.usage.metric
+    let order: Vec<u64> = []
+    // The bars take what the names leave.
+    let longest: i64 = 12
+    let most: f64 = 0.0
+    for i in 0..s.models.len() {
+        order.push(i)
+        longest = std.num.max(longest, glyph.width(s.models[i].model))
+        most = std.f64.max(most, value_of(metric, s.models[i].cost, s.models[i].tokens))
+    }
+    longest += 5
+    order.sort_by(|left, right| {
+        let (one, other): (f64, f64) = (value_of(metric, s.models[left].cost, s.models[left].tokens), value_of(metric, s.models[right].cost, s.models[right].tokens))
+        other.cmp(one).then(s.models[right].tokens.cmp(s.models[left].tokens))
+    })
+    // Columns from the right, as many as leave the names room.
+    let columns: Vec<Column> = if metric is .Cost { [.Cost, .Share, .Tokens] } else { [.Tokens, .Share, .Cost] }
+    if width >= 84 { columns.push(.Cached) }
+    let taken: i64 = 0
+    for column in columns { taken += column.width() }
+    let bars: i64 = if width - taken - std.num.min(30, longest) >= 14 { std.num.max(12, std.num.min(60, width - taken - longest - 2)) } else { 0 }
+    let names: i64 = width - taken - (if bars == 0 { 0 } else { bars + 2 })
+    let y: i64 = top
+    draw_switch(mut a, mut f, l, mut p, y)
+    let at: i64 = x + width - taken
+    for column in columns {
+        at += column.width()
+        let _ = p.tail(mut f, at, y, column.label(), l.dim)
+    }
+    y += 2
+    for slot in order {
+        let model: view usage.ModelUse = s.models[slot]
+        let own = hue(mut f, model.index.to_i64(), -1)
+        p.put(mut f, x, y, "●", own)
+        p.put(mut f, x + 2, y, transcript.cut(model.model, names - 3), l.plain)
+        if bars > 0 { p.bar(mut f, x + names, y, bars, if most == 0.0 { 0.0 } else { value_of(metric, model.cost, model.tokens) / most }, own) }
+        at = x + width - taken
+        for index in 0..columns.len() {
+            at += columns[index].width()
+            let _ = p.tail(mut f, at, y, columns[index].of(metric, model, total), if index == 0 { l.plain } else { l.dim })
+        }
+        y += 1
+    }
+    y
+}
+
+/// A column of the table of days: one agent, or all that have no column of their own.
+struct Shown {
+    name: str
+    of: Vec<u64>
+}
+
+priv fn draw_times(mut a: app.App, mut f: frame.Frame, l: look.Look, mut p: Page, s: usage.Summary, agents: Vec<usage.AgentUse>, top: i64, width: i64) -> i64 {
+    let x = p.rect.x
+    let right: i64 = x + width
+    let metric = a.client.usage.metric
+    let tokens = metric is .Tokens
+    // The total and the other measure always, and the agents that fit beside them.
+    let fit: i64 = std.num.max(0, std.i64.div_floor(width - 8 - 24, 13))
+    let count = agents.len().to_i64()
+    let shown: Vec<Shown> = []
+    if count > 1 && fit > 0 {
+        let alone: i64 = if count <= fit { count } else { fit - 1 }
+        let others: Vec<u64> = []
+        for i in 0..agents.len() {
+            let index: u64 = agents[i].index
+            if i.to_i64() < alone { shown.push(Shown { name: name_of(index), of: [index] }) } else { others.push(index) }
+        }
+        if others.len() > 0 { shown.push(Shown { name: "The others", of: others }) }
+    }
+    let y: i64 = top
+    draw_switch(mut a, mut f, l, mut p, y)
+    let first: i64 = right - 24 - shown.len().to_i64() * 13
+    let at: i64 = first
+    for agent in shown {
+        at += 13
+        let _ = p.tail(mut f, at, y, transcript.cut(agent.name, 12), l.dim)
+    }
+    let _ = p.tail(mut f, right - 12, y, if tokens { "Tokens" } else { "Cost" }, l.dim)
+    let _ = p.tail(mut f, right, y, if tokens { "Cost" } else { "Tokens" }, l.dim)
+    y += 2
+    let left: u64 = s.slots.len()
+    while left > 0 {
+        left -= 1
+        let slot: view usage.Slot = s.slots[left]
+        let used = usage.sum(slot.tokens)
+        let cost = usage.sum(slot.cost)
+        if used + cost == 0.0 { continue }
+        p.put(mut f, x, y, slot.label, l.plain)
+        let numbers: view Vec<f64> = parts_of(metric, slot)
+        at = first
+        for agent in shown {
+            at += 13
+            let value: f64 = 0.0
+            for part in agent.of { value += numbers[part] }
+            let _ = p.tail(mut f, at, y, if value == 0.0 { "–" } else { say(metric, value) }, l.dim)
+        }
+        let _ = p.tail(mut f, right - 12, y, say(metric, if tokens { used } else { cost }), l.plain)
+        let _ = p.tail(mut f, right, y, if tokens { usage.usd(cost) } else { usage.amount(used) }, l.dim)
+        y += 1
+    }
+    y
+}
+
+priv fn draw_notes(mut f: frame.Frame, l: look.Look, mut p: Page, s: usage.Summary, top: i64) {
+    let width: i64 = std.num.min(100, p.rect.columns)
+    let y: i64 = top
+    if s.unpriced > 0 {
+        let share = usage.percent(s.unpriced.to_f64() / std.num.max(1, s.records).to_f64())
+        y = p.wrapped(mut f, y, "$share of the records have no known price, so the cost leaves them out.", width, l.dim)
+    }
+    for note in s.notes { y = p.wrapped(mut f, y, note, width, l.dim) }
+}
+
+// Limits
+
+priv fn draw_limits(a: app.App, mut f: frame.Frame, l: look.Look, mut p: Page) {
+    let x = p.rect.x
+    let width = p.rect.columns
+    let y: i64 = 0
+    if a.client.usage.error != "" { y = p.wrapped(mut f, 0, a.client.usage.error, width, l.bad) + 1 }
+    let accounts = usage_limits.limit_accounts(a.client.session.providers)
+    if !a.client.session.on || accounts.is_empty() {
+        if usage.loading(a.client) {
+            p.waits(mut f, x, y, "Reading the limits", l.dim)
+        } else {
+            p.put(mut f, x, y, "None of the server's agents report a limit.", l.dim)
+        }
+        return
+    }
+    let wide: i64 = std.num.min(width, 110)
+    for account in accounts {
+        let provider: view store.Provider = a.client.session.providers[account.at]
+        let names = format.clean(account.names)
+        p.put(mut f, x, y, names, l.bold)
+        let plan = format.clean(provider.plan)
+        let taken = glyph.width(names)
+        if plan != "" && plan != account.names { p.put(mut f, x + taken + 2, y, transcript.cut(plan, width - taken - 18), l.dim) }
+        if provider.limits_at > 0 && width >= 60 {
+            let age = format.ago(provider.limits_at, a.client.now)
+            let _ = p.tail(mut f, x + wide, y, if age == "now" { "just now" } else { "$age ago" }, l.faint)
+        }
+        y += 2
+        for limit in provider.limits { y = draw_limit(mut f, l, mut p, limit, y, wide, a.client.now) + 1 }
+        if provider.resets > 0 {
+            p.put(mut f, x, y, "${format.plural(provider.resets, "reset")} set aside, to use in T3 Code", l.dim)
+            y += 2
+        }
+        if provider.limits_note != "" { y = p.wrapped(mut f, y, format.clean(provider.limits_note), std.num.min(width, 100), l.dim) + 1 }
+    }
+}
+
+/// How long until then: `41m`, `2h 53m`, `3d 5h`.
+pub fn until(at: i64, now: i64) -> str {
+    let minutes: i64 = std.num.max(1, 0 - std.i64.div_floor(now - at, when.MINUTE))
+    if minutes < 48 * 60 { return format.took(minutes * when.MINUTE) }
+    let hours: i64 = (minutes + 30) / 60
+    if hours % 24 == 0 { "${hours / 24}d" } else { "${hours / 24}d ${hours % 24}h" }
+}
+
+priv fn heat(l: look.Look, used: f64) -> i64 { if used >= 90.0 { l.bad } else if used >= 75.0 { l.warn } else { l.good } }
+
+/// A limit as a bar, with a mark where even use would be by now. Returns the row after it.
+priv fn draw_limit(mut f: frame.Frame, l: look.Look, mut p: Page, limit: store.Limit, top: i64, width: i64, now: i64) -> i64 {
+    let x = p.rect.x
+    let rate = usage.pace_of(limit.used, limit.resets_at, limit.minutes, now)
+    let end = p.tail(mut f, x + width, top, "${rounded(limit.used)}% used", if limit.used >= 90.0 { l.bad } else { l.plain })
+    p.put(mut f, x, top, transcript.cut(format.clean(limit.label), end - x - 2), l.plain)
+    let y: i64 = top + 1
+    p.put(mut f, x, y, "━".repeat(width.to_u64()), l.faint)
+    p.bar(mut f, x, y, width, limit.used / 100.0, heat(l, limit.used))
+    if rate.passed >= 0.0 {
+        let mark: i64 = std.num.max(0, std.num.min(width - 1, rounded(rate.passed * width.to_f64())))
+        p.put(mut f, x + mark, y, "┃", l.bold)
+    }
+    let start: i64 = x + width
+    if limit.resets_at != 0 {
+        let left = if limit.resets_at <= now { "resets now" } else { "resets in ${until(limit.resets_at, now)}" }
+        start = p.tail(mut f, x + width, y + 1, left, l.dim)
+    }
+    let words = if limit.used >= 100.0 {
+        "Used up"
+    } else if rate.full_at > 0 {
+        "Full in about ${until(rate.full_at, now)} at this rate"
+    } else {
+        match rate.pace {
+            .Ahead => "Ahead of an even pace"
+            .On => "On an even pace"
+            .Under => "Under an even pace"
+            .Unknown => ""
+        }
+    }
+    let style: i64 = if limit.used >= 100.0 { l.bad } else if rate.full_at > 0 { l.warn } else { l.dim }
+    p.put(mut f, x, y + 1, transcript.cut(words, start - x - 2), style)
+    y + 2
+}
+
+priv fn press_show(mut a: app.App, move _with: act.Args) {
+    let metric = a.client.usage.metric
+    usage.show(mut a.client, metric)
+}
+
+/// The way in from the sidebar, with what is used of the limits of the thread's provider.
+pub fn draw_usage_button(mut a: app.App, mut f: frame.Frame, l: look.Look, rect: cells.Rect) {
+    let right: i64 = f.right(rect.x + rect.columns - 1, rect.y, "alt+s", l.dim) - 2
+    if usage_page.glance(mut a) is .Some(glance) {
+        let value = "${rounded(glance.used)}%"
+        while value.len() < 4 { value = " $value" }
+        let taken = value.len().to_i64()
+        // The name gives way to the bar, and the bar to the numbers.
+        let spare: i64 = right - rect.x - 1 - taken - 1 - glance.widest - 1
+        let columns: i64 = std.num.max(0, std.num.min(10, spare - 1 - std.num.min(8, glyph.width(glance.name)) - 1))
+        let bar: i64 = if columns >= 4 { columns } else { 0 }
+        let name = transcript.cut(glance.name, spare - 1 - (if bar > 0 { bar + 1 } else { 0 }))
+        let next = f.text(rect.x + 1, rect.y, name, l.plain)
+        let _ = f.text(next + 1, rect.y, glance.label, l.dim)
+        let _ = f.text(right - taken, rect.y, value, l.dim)
+        if bar > 0 {
+            let at: i64 = right - taken - 1 - bar
+            let part: i64 = std.num.max(0, rounded(glance.used / 100.0 * bar.to_f64()))
+            let _ = f.text(at, rect.y, "━".repeat(bar.to_u64()), l.faint)
+            let _ = f.text(at, rect.y, "━".repeat(part.to_u64()), heat(l, glance.used))
+        }
+    } else {
+        let _ = f.text(rect.x + 1, rect.y, "Usage", l.plain)
+    }
+    let row = cells.Rect { rows: 1, ..rect }
+    draw.hit(mut a.hits, row, cue.of(press_show), "", draw.On { tip: "What it cost, and how much of each limit is left", keys: "alt+s" })
+}

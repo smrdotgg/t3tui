@@ -1,0 +1,431 @@
+/// How text reads in a terminal: where each character as a person sees it ends, how many columns
+/// it takes, and where a line of it breaks. Every index is in bytes, and on a character's edge.
+namespace glyph
+
+const ZWJ: u32 = 0x200d
+const VS15: u32 = 0xfe0e
+const VS16: u32 = 0xfe0f
+const KEYCAP: u32 = 0x20e3
+
+/// One character as a person sees it: where it ends, and its columns (0 to 2).
+@derive(Copy)
+pub struct Step {
+    pub end: u64
+    pub width: i64
+}
+
+pub fn is_control(c: u32) -> bool { c < 0x20 || (c >= 0x7f && c <= 0x9f) }
+
+priv fn is_tone(c: u32) -> bool { c >= 0x1f3fb && c <= 0x1f3ff }
+
+priv fn is_keycap_base(c: u32) -> bool { (c >= '0' && c <= '9') || c == '#' || c == '*' }
+
+priv fn is_flag(c: u32) -> bool { c >= 0x1f1e6 && c <= 0x1f1ff }
+
+/// Columns in the low two bits, and 4 for a pictograph.
+priv fn kind_of(c: u32) -> u32 {
+    if c < 0xa9 { return 1 }
+    let low: i64 = 0
+    let high: i64 = SPANS.len().to_i64() / 3 - 1
+    while low <= high {
+        let middle: i64 = (low + high) / 2
+        let at = (middle * 3).to_u64()
+        if c < SPANS[at] {
+            high = middle - 1
+        } else if c > SPANS[at + 1] {
+            low = middle + 1
+        } else {
+            return SPANS[at + 2]
+        }
+    }
+    1
+}
+
+/// The columns of one code point by itself: 0, 1 or 2.
+pub fn point_width(c: u32) -> i64 { (kind_of(c) & 3).to_i64() }
+
+priv fn is_pictograph(c: u32) -> bool { kind_of(c) & 4 != 0 }
+
+/// The code point at `at`, and where it ends. Past the end it is 0.
+pub fn point_at(s: str, at: u64) -> (u32, u64) {
+    if at >= s.len() { return (0, at) }
+    let first = s.byte(at)
+    if first < 0x80 { return (first.to_u32(), at + 1) }
+    let d = std.text.decode_char(s, at)
+    let c: u32 = d.c
+    (c, at + d.len)
+}
+
+/// The code point that ends at `at`, or 0 at the start.
+pub fn point_before(s: str, at: u64) -> u32 {
+    if at == 0 { return 0 }
+    let from: u64 = at - 1
+    while from > 0 && s.byte(from) & 0xc0 == 0x80 { from -= 1 }
+    let (c, _): (u32, u64) = point_at(s, from)
+    c
+}
+
+/// The code point at `at`.
+pub fn point_of(s: str, at: u64) -> u32 {
+    let (c, _): (u32, u64) = point_at(s, at)
+    c
+}
+
+/// The character that starts at `at`.
+pub fn step(s: str, at: u64) -> Step {
+    let first = s.byte(at)
+    if first >= 0x20 && first < 0x7f {
+        // Only a mark above ASCII could join it.
+        if at + 1 >= s.len() || s.byte(at + 1) < 0xcc { return Step { end: at + 1, width: 1 } }
+    }
+    let (base, after): (u32, u64) = point_at(s, at)
+    let end: u64 = after
+    if is_control(base) { return Step { end, width: 1 } }
+    let base_kind = kind_of(base)
+    let width: i64 = (base_kind & 3).to_i64()
+    let emoji = base_kind & 4 != 0
+    if is_flag(base) {
+        let (next, past): (u32, u64) = point_at(s, end)
+        return if is_flag(next) { Step { end: past, width: 2 } } else { Step { end, width } }
+    }
+    while end < s.len() {
+        let (next, past): (u32, u64) = point_at(s, end)
+        if next == VS16 {
+            if emoji { width = 2 }
+        } else if next == VS15 {
+            if emoji { width = 1 }
+        } else if next == KEYCAP {
+            if is_keycap_base(base) { width = 2 }
+        } else if next == ZWJ {
+            let (joined, over): (u32, u64) = point_at(s, past)
+            if emoji && is_pictograph(joined) {
+                // A joined emoji is one picture of two columns, even when neither part was.
+                width = 2
+                end = over
+                continue
+            }
+        } else if is_tone(next) {
+            if !emoji { break }
+            width = 2
+        } else if is_control(next) || point_width(next) != 0 {
+            break
+        }
+        end = past
+    }
+    Step { end, width }
+}
+
+/// The columns one line of text takes. A control character counts as one, as it is drawn.
+pub fn width(s: str) -> i64 {
+    let total: i64 = 0
+    let at: u64 = 0
+    while at < s.len() {
+        let next = step(s, at)
+        total += next.width
+        at = next.end
+    }
+    total
+}
+
+/// `at` moved to the end of the character it falls in.
+pub fn boundary(s: str, at: u64) -> u64 {
+    if at >= s.len() { return s.len() }
+    let from: u64 = 0
+    // A plain character before starts a new one, so there is no need to walk from the start.
+    let back: u64 = at
+    while back > 0 {
+        back -= 1
+        let b = s.byte(back)
+        if b >= 0x20 && b < 0x7f {
+            from = back
+            break
+        }
+        if b == '\n' {
+            from = back + 1
+            break
+        }
+    }
+    while from < at { from = step(s, from).end }
+    from
+}
+
+/// The end of the character at `at`.
+pub fn after(s: str, at: u64) -> u64 {
+    if at >= s.len() { s.len() } else { step(s, at).end }
+}
+
+/// The start of the character before `at`.
+pub fn before(s: str, at: u64) -> u64 {
+    let from: u64 = 0
+    let last: u64 = 0
+    while from < at && from < s.len() {
+        last = from
+        from = step(s, from).end
+    }
+    last
+}
+
+pub fn is_break(b: u8) -> bool { b == ' ' || b == '\t' || b == '\n' || b == '\r' }
+
+priv fn is_cjk(c: u32) -> bool {
+    (c >= 0x3041 && c <= 0x309f) || (c >= 0x30a1 && c <= 0x30ff) || (c >= 0x31f0 && c <= 0x31ff)
+        || (c >= 0x3400 && c <= 0x4dbf) || (c >= 0x4e00 && c <= 0x9fff) || (c >= 0xf900 && c <= 0xfaff)
+        || (c >= 0xff66 && c <= 0xff9d) || (c >= 0x1b000 && c <= 0x1b0ff) || (c >= 0x20000 && c <= 0x3ffff)
+}
+
+/// What cannot start a line: closing marks and small kana.
+const CLOSING: [u32; 97] = [
+    0x21, 0x29, 0x2c, 0x2e, 0x2f, 0x3a, 0x3b, 0x3f, 0x5d, 0x7d, 0x3001, 0x3002, 0x3005, 0x3009, 0x300b, 0x300d,
+    0x300f, 0x3011, 0x3015, 0x3017, 0x3019, 0x301b, 0x301c, 0x301e, 0x301f, 0x3030, 0x3031, 0x3032, 0x3033, 0x3034, 0x3035, 0x303b,
+    0x303d, 0x3041, 0x3043, 0x3045, 0x3047, 0x3049, 0x3063, 0x3083, 0x3085, 0x3087, 0x308e, 0x3095, 0x3096, 0x309b, 0x309c, 0x309d,
+    0x309e, 0x30a0, 0x30a1, 0x30a3, 0x30a5, 0x30a7, 0x30a9, 0x30c3, 0x30e3, 0x30e5, 0x30e7, 0x30ee, 0x30f5, 0x30f6, 0x30fb, 0x30fc,
+    0x30fd, 0x30fe, 0x2019, 0x201d, 0x2025, 0x2026, 0x203c, 0x2047, 0x2048, 0x2049, 0xff01, 0xff09, 0xff0c, 0xff0e, 0xff1a, 0xff1b,
+    0xff1f, 0xff3d, 0xff5d, 0xff60, 0xff61, 0xff63, 0xff64, 0xff65, 0xff67, 0xff68, 0xff69, 0xff6a, 0xff6b, 0xff6c, 0xff6d, 0xff6e,
+    0xff6f,
+]
+
+/// What cannot end a line.
+const OPENING: [u32; 21] = [
+    0x28, 0x5b, 0x7b, 0x2018, 0x201c, 0x201e, 0x3008, 0x300a, 0x300c, 0x300e, 0x3010, 0x3014, 0x3016, 0x3018, 0x301a, 0x301d, 0xff08, 0xff3b, 0xff5b, 0xff5f, 0xff62,
+]
+
+priv fn is_closing(c: u32) -> bool {
+    if c == 0xff70 || c == 0xff9e || c == 0xff9f { return true }
+    for each in CLOSING {
+        if each == c { return true }
+    }
+    false
+}
+
+priv fn is_opening(c: u32) -> bool {
+    for each in OPENING {
+        if each == c { return true }
+    }
+    false
+}
+
+priv fn is_glue(c: u32) -> bool { c == 0xa0 || c == 0x202f || c == 0x2060 || c == 0xfeff }
+
+/// Whether a line may break between two characters that are not spaces: beside a Chinese or
+/// Japanese one, unless that leaves a mark on the wrong line. `last` is the last code point of the
+/// one before, and `first` its first.
+pub fn breaks_between(first: u32, last: u32, next: u32) -> bool {
+    if first < 0x80 && last < 0x80 && next < 0x80 { return false }
+    if is_glue(first) || is_glue(last) || is_glue(next) || last == ZWJ || next == ZWJ { return false }
+    if !is_cjk(first) && !is_cjk(next) { return false }
+    !is_closing(next) && !is_opening(first)
+}
+
+/// The last code point of `s[from..to]`.
+priv fn last_point(s: str, from: u64, to: u64) -> u32 {
+    let at: u64 = to
+    while at > from {
+        at -= 1
+        if s.byte(at) & 0xc0 != 0x80 { break }
+    }
+    let (c, _): (u32, u64) = point_at(s, at)
+    c
+}
+
+priv fn trim_end(s: str) -> str { s[0..end_trimmed(s)].clone() }
+
+/// Where `s` ends without the white space after it.
+pub fn end_trimmed(s: str) -> u64 {
+    let end: u64 = s.len()
+    while end > 0 {
+        let at: u64 = end - 1
+        while at > 0 && s.byte(at) & 0xc0 == 0x80 { at -= 1 }
+        let (c, _): (u32, u64) = point_at(s, at)
+        if !is_space(c) { break }
+        end = at
+    }
+    end
+}
+
+/// What JavaScript's `\s` and `trim` count as white space.
+pub fn is_space(c: u32) -> bool {
+    c == ' ' || (c >= 9 && c <= 13) || c == 0xa0 || c == 0x1680 || (c >= 0x2000 && c <= 0x200a) || c == 0x2028 || c == 0x2029 || c == 0x202f || c == 0x205f || c == 0x3000 || c == 0xfeff
+}
+
+/// Text in lines of at most `columns`: broken at spaces and beside Chinese and Japanese characters
+/// where it can, and inside a word only when the word is longer than a line. Its own line breaks
+/// start new lines, and a tab is a space. Empty text has no lines.
+pub fn wrap(s: str, columns: i64) -> Vec<str> {
+    let lines: Vec<str> = []
+    if s.len() == 0 { return lines }
+    let room: i64 = std.num.max(1, columns)
+    let from: u64 = 0
+    while true {
+        let stop: u64 = s.find_from("\n", from) ?? s.len()
+        wrap_one(s, from, stop, room, mut lines)
+        if stop >= s.len() { break }
+        from = stop + 1
+    }
+    lines
+}
+
+priv fn wrap_one(s: str, from: u64, stop: u64, room: i64, mut lines: Vec<str>) {
+    let line = ""
+    let used: i64 = 0
+    let break_at: u64 = 0
+    let break_used: i64 = 0
+    // The character before, or 0 for none and for a space.
+    let first: u32 = 0
+    let last: u32 = 0
+    let at: u64 = from
+    while at < stop {
+        let start: u64 = at
+        let next = step(s, at)
+        at = next.end
+        let b = s.byte(start)
+        if at == start + 1 && is_break(b) {
+            if used + 1 > room {
+                lines.push(line)
+                line = ""
+                used = 0
+                break_at = 0
+                first = 0
+                last = 0
+                continue
+            }
+            line.push(" ")
+            used += 1
+            break_at = line.len()
+            break_used = used
+            first = 0
+            last = 0
+            continue
+        }
+        let (c, _): (u32, u64) = point_at(s, start)
+        if used > 0 && breaks_between(first, last, c) {
+            break_at = line.len()
+            break_used = used
+        }
+        first = c
+        last = last_point(s, start, at)
+        if used + next.width > room && break_at > 0 {
+            lines.push(trim_end(line[0..break_at]))
+            line = line[break_at..].clone()
+            used -= break_used
+            break_at = 0
+        }
+        if used + next.width > room && used > 0 {
+            lines.push(line)
+            line = ""
+            used = 0
+        }
+        line.push(s[start..at])
+        used += next.width
+    }
+    lines.push(trim_end(line))
+}
+
+/// Text cut to at most `columns`, ending in `…` when anything was cut.
+pub fn truncate(s: str, columns: i64) -> str {
+    if columns <= 0 { return "" }
+    if width(s) <= columns { return s.clone() }
+    let room: i64 = columns - 1
+    let used: i64 = 0
+    let at: u64 = 0
+    while at < s.len() {
+        let next = step(s, at)
+        if used + next.width > room { break }
+        used += next.width
+        at = next.end
+    }
+    let out = s[0..at].clone()
+    out.push("…")
+    out
+}
+
+/// One drawn row of text that is edited: `start` to `end`, without its line break.
+@derive(Copy, Eq, Show)
+pub struct Row {
+    pub start: u64
+    pub end: u64
+}
+
+/// The rows that text takes, `columns` wide. A space where a row ends stays on it, past the edge,
+/// so every index of the text is on a row.
+pub fn rows_of(s: str, columns: i64) -> Vec<Row> {
+    let out: Vec<Row> = []
+    let room: i64 = std.num.max(1, columns)
+    let start: u64 = 0
+    while true {
+        let stop: u64 = s.find_from("\n", start) ?? s.len()
+        let row_start: u64 = start
+        let used: i64 = 0
+        let break_at: u64 = 0
+        let breaks = false
+        let first: u32 = 0
+        let last: u32 = 0
+        let was_wide = false
+        let at: u64 = start
+        while at < stop {
+            let next = step(s, at)
+            let b = s.byte(at)
+            let space = next.end == at + 1 && is_break(b)
+            let wide = next.end > at + 1 || b >= 0x80
+            let (c, _): (u32, u64) = point_at(s, at)
+            if !space && at > row_start && used > 0 && (wide || was_wide) && breaks_between(first, last, c) {
+                break_at = at
+                breaks = true
+            }
+            if used + next.width > room && at > row_start && (!space || used > room) {
+                let cut: u64 = if breaks && break_at > row_start { break_at } else { at }
+                out.push(Row { start: row_start, end: cut })
+                used = width(s[cut..at])
+                row_start = cut
+                breaks = false
+            }
+            used += next.width
+            let begin = at
+            at = next.end
+            if space {
+                break_at = at
+                breaks = true
+                was_wide = false
+            } else {
+                was_wide = wide
+                first = c
+                last = last_point(s, begin, at)
+            }
+        }
+        out.push(Row { start: row_start, end: stop })
+        if stop >= s.len() { return out }
+        start = stop + 1
+    }
+    out
+}
+
+/// The row a cursor is on: at a wrap, the start of the next.
+pub fn row_of(rows: Vec<Row>, cursor: u64) -> i64 {
+    let found: i64 = 0
+    for i in 0..rows.len() {
+        if rows[i].start <= cursor { found = i.to_i64() }
+    }
+    found
+}
+
+/// The index in `row` nearest to `column`, without passing it.
+pub fn index_at(s: str, row: Row, column: i64) -> u64 {
+    let used: i64 = 0
+    let at: u64 = row.start
+    let last: u64 = at
+    while at < row.end {
+        let next = step(s, at)
+        if used + next.width > column { break }
+        used += next.width
+        last = at
+        at = next.end
+    }
+    // A wrapped row's end is where the next one starts, so stop before it.
+    if at == row.end && row.end < s.len() && s.byte(row.end) != '\n' { last } else { at }
+}
+
+/// Where a view of `rows` out of `total` begins so that `index` is in it.
+pub fn into_view(offset: i64, index: i64, rows: i64, total: i64) -> i64 {
+    let most: i64 = std.num.max(0, total - rows)
+    let next: i64 = if index < offset { index } else if index >= offset + rows { index - rows + 1 } else { offset }
+    std.num.max(0, std.num.min(most, next))
+}

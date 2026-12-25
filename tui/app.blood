@@ -1,0 +1,447 @@
+/// What the terminal shows of the client and how, as plain state, and what each key and click does to
+/// it. The client in it knows the rest: see `client`. The app does nothing to the world: it leaves
+/// what it wants done in `out`, as the client does in its own. The other files of this namespace have
+/// the rest of what an app does.
+namespace app
+
+/// The least columns of the sidebar, and how near its edge a divider hides what it is of.
+pub const NARROWEST: i64 = 24
+pub const HIDES: i64 = 12
+/// The least columns of the panel.
+pub const LEAST_ASIDE: i64 = 26
+/// How long the mouse rests on a button before it says what it does.
+pub const TIP_MS: i64 = 600
+
+/// What the app wants done with its terminal, and with itself.
+pub enum Effect {
+    /// Ends the app.
+    Quit
+    /// Hands the terminal back to the shell for a while.
+    Suspend
+    /// Sends the terminal a sequence that is no part of a frame: a title, a pointer shape, or the bell.
+    Terminal(str)
+    /// Starts t3tui again where it is: this says where that is.
+    Restart(std.json.Value)
+}
+
+/// Something to do with what is under the mouse: a word for a button, and a line for the menu.
+pub struct Action {
+    pub short: str = ""
+    pub label: str
+    pub key: str = ""
+    pub run: cue.Cue
+}
+
+/// What a press of the right button opens, where it was pressed.
+pub struct Menu {
+    pub on: bool = false
+    pub x: i64 = 0
+    pub y: i64 = 0
+    pub at: i64 = 0
+    pub actions: Vec<Action> = []
+}
+
+/// Where the transcript was last drawn. What is in it is `App.transcript`.
+pub struct Layout {
+    pub x: i64 = 0
+    pub y: i64 = 0
+    pub columns: i64 = 0
+    /// Empty rows above a thread too short to fill the view.
+    pub shift: i64 = 0
+    /// The row each block starts on, from the top of the transcript.
+    pub starts: Vec<i64> = []
+    pub total: i64 = 0
+    pub rows: i64 = 0
+    pub top: i64 = 0
+}
+
+/// The thread that is dragged in the sidebar, and the one it would come before: "" at the end of its
+/// section.
+pub struct Carried {
+    pub on: bool = false
+    pub id: str = ""
+    pub section: store.Section = .Active
+    pub before: str = ""
+}
+
+/// A line of a thread in the sidebar, as last drawn.
+pub struct Tile {
+    pub id: str
+    pub section: store.Section
+    pub y: i64
+}
+
+/// The thread whose name is being changed in the sidebar.
+pub struct Renaming {
+    pub on: bool = false
+    pub id: str = ""
+    pub editor: editor.Editor = editor.Editor.one_line()
+    pub x: i64 = 0
+}
+
+pub struct Tip {
+    pub on: bool = false
+    pub x: i64 = 0
+    pub y: i64 = 0
+    pub over: str = ""
+}
+
+/// The last click that could be the first of two.
+pub struct Clicked {
+    pub at: i64 = 0
+    pub group: str = ""
+}
+
+/// The text chosen in the transcript, and the thread and width it was chosen at.
+pub struct Chosen {
+    pub on: bool = false
+    pub pick: pick.Pick = pick.Pick {}
+    pub thread_id: str = ""
+    pub columns: i64 = 0
+}
+
+/// The block and the row in it at the top of the view.
+pub struct Anchor {
+    pub on: bool = false
+    pub id: str = ""
+    pub row: i64 = 0
+}
+
+/// Where the button went down, when, and how many clicks that makes.
+@derive(Copy)
+pub struct Pressed {
+    pub x: i64 = -1
+    pub y: i64 = -1
+    pub at: i64 = 0
+    pub clicks: i64 = 0
+}
+
+/// The last files that were dropped, and what the terminal pasted for them.
+pub struct Dropped {
+    pub on: bool = false
+    pub key: str = ""
+    pub ids: Vec<i64> = []
+    pub text: str = ""
+}
+
+/// What came too fast to be typed by hand, and where in the message it begins.
+pub struct Burst {
+    pub on: bool = false
+    pub from: i64 = 0
+    pub text: str = ""
+    pub at: i64 = 0
+}
+
+/// Where a text field was last drawn: "composer", "query", "connect", "custom", "rename" or "browser".
+pub struct FieldArea {
+    pub what: str
+    pub rect: cells.Rect
+}
+
+pub struct App {
+    pub client: client.Client
+    /// What the app wants done, in order.
+    pub out: Vec<Effect> = []
+    /// Whether this is an installed t3tui, which can start itself again, and whether it can open in a
+    /// window of its own.
+    pub installed: bool = false
+    pub has_window: bool = false
+    /// What the text pasted next stands for, when the loop found that it names files that are here.
+    pub dropping: Option<clip.Clip> = .None
+
+    // The fields. The client has the text of each too: see `App.heed`.
+
+    /// The message.
+    pub editor: editor.Editor = editor.Editor.new()
+    /// What a list is filtered by, and the text to change that a picker asks for.
+    pub query: field.Field = field.Field.new()
+    pub wording: editor.Editor = editor.Editor.one_line()
+    /// The server to connect to.
+    pub address: field.Field = field.Field.new()
+    /// An answer in the person's own words.
+    pub custom: field.Field = field.Field.new()
+    /// The path in the folder browser.
+    pub path: editor.Editor = editor.Editor.one_line()
+
+    // What is on screen.
+
+    /// The size of the screen, as last drawn.
+    pub columns: i64 = 80
+    pub rows: i64 = 24
+    /// Whether the last frame had a spinner in it.
+    pub spins: bool = false
+    pub help: bool = false
+    pub help_top: i64 = 0
+    /// The row of the changes at the top of the view.
+    pub viewer_top: i64 = 0
+    /// Where the usage view is.
+    pub page: usage_page.Page = usage_page.Page {}
+    pub menu: Menu
+    pub hits: Vec<draw.Hit> = []
+    pub fields: Vec<FieldArea> = []
+    /// What the mouse was over when the screen was last drawn, as `over_at` names it.
+    pub over: str = ""
+    /// Where the mouse rests on a button that has something to say, and which one that is.
+    pub tip: Tip = Tip {}
+    pub tip_timer: i64 = 0
+    /// What the mouse rested on last, which says what it does only once.
+    pub rested: str = ""
+    pub title: str = ""
+    /// The shape the pointer has.
+    pub shape: str = "default"
+
+    // The thread.
+
+    pub transcript: transcript.Transcript = transcript.Transcript.new()
+    pub layout: Layout = Layout {}
+    /// Whether the transcript is on screen, and not something in its place.
+    pub transcript_shown: bool = false
+    pub chosen: Chosen = Chosen {}
+    /// Holds the view still under a choice made while the agent writes.
+    pub held: Anchor = Anchor {}
+    pub anchor: Anchor = Anchor {}
+    /// Whether steps are open, unless they are in `toggled`.
+    pub details: bool = false
+    pub toggled: Vec<str> = []
+    /// Steps whose batch is the other way around than `details` has it.
+    pub folds: Vec<str> = []
+    /// The batch of steps that was just opened or closed, or "".
+    pub turned: str = ""
+
+    // The sidebar, and the panel.
+
+    pub sidebar_focus: bool = false
+    pub sidebar_at: str = ""
+    pub sidebar_top: i64 = 0
+    pub sidebar_rows: i64 = 0
+    /// The ids of its rows, in the order they are in.
+    pub sidebar_ids: Vec<str> = []
+    pub sidebar_columns: i64 = 0
+    /// The most columns there is room for.
+    pub sidebar_most: i64 = 80
+    /// Set while the wheel, not the selection, decides what the sidebar shows.
+    pub sidebar_held: bool = false
+    /// The divider that is dragged, "divider" or "aside-divider", or "".
+    pub resizing: str = ""
+    pub resized: Clicked = Clicked {}
+    pub carried: Carried = Carried {}
+    pub tiles: Vec<Tile> = []
+    /// The rows of the sidebar the threads are in: the first, and how many.
+    pub side_y: i64 = 0
+    pub side_rows: i64 = 0
+    pub renaming: Renaming = Renaming {}
+    pub open_sections: Vec<str> = []
+    pub wide: bool = true
+    pub sidebar_shown: bool = false
+    pub aside: aside.Aside = aside.Aside {}
+
+    // The mouse, and keys that come too fast.
+
+    pub mouse: bool = true
+    /// Whether the terminal has said anything of the mouse.
+    pub heard: bool = false
+    /// Why it will not.
+    pub no_mouse: mouse.NoMouse = .Nothing
+    /// What has the mouse while its button is held: one, or none.
+    pub capture: Vec<cue.Hold> = []
+    pub pressed: Pressed = Pressed {}
+    /// What goes on while the button is down, and what it went down on: one cue, or none.
+    pub drag: Drag = Drag {}
+    pub under: Vec<cue.Cue> = []
+    /// The timer that goes while the button is down over the transcript, or 0.
+    pub picking: i64 = 0
+    pub dropped: Dropped = Dropped {}
+    pub burst: Burst = Burst {}
+    pub burst_timer: i64 = 0
+    /// When escape and ctrl+c were last pressed, which ask for it twice.
+    pub escape_at: i64 = 0
+    pub quit_at: i64 = 0
+}
+
+/// An app at a moment. `seed` is any number that is another one each time.
+pub fn App.new(move c: config.Config, now: i64, seed: u64) -> App {
+    let open = c.open.clone()
+    App { client: client.Client.new(c, now, seed), open_sections: open, menu: Menu {} }
+}
+
+// The app and its client.
+
+pub fn App.redraw(mut a: App) { a.client.redraw() }
+
+/// Does what was kept for later.
+pub fn App.run(mut a: App, move what: cue.Cue) {
+    let own = !what.is_core
+    let run = what.run
+    let core = what.core
+    if own { run(mut a, what.with) } else { core(mut a.client, what.with) }
+    a.heed()
+}
+
+/// Hears what the client told, and takes its texts into the fields that have another. It comes after
+/// everything that the client is asked to do.
+pub fn App.heed(mut a: App) {
+    while a.client.told.len() > 0 {
+        for each in move std.mem.replace(mut a.client.told, []) { a.hear(each) }
+    }
+    if a.editor.value != a.client.text() { a.editor.load(a.client.text()) }
+    if a.address.value != a.client.connect.typed { a.address.load(a.client.connect.typed) }
+    if a.custom.value != a.client.panel.custom { a.custom.load(a.client.panel.custom) }
+    if a.path.value != a.client.browser.typed { a.path.load(a.client.browser.typed) }
+    if !a.client.picker.edits {
+        if a.query.value != a.client.picker.typed { a.query.load(a.client.picker.typed) }
+        if a.wording.value != "" { a.wording.load("") }
+    } else if a.wording.value != a.client.picker.typed {
+        a.renew(.Query)
+    }
+}
+
+/// A field starts anew with what the client has for it.
+priv fn App.renew(mut a: App, place: client.Place) {
+    match place {
+        .Message => a.editor.load(a.client.text())
+        .Path => a.path.load(a.client.browser.typed)
+        .Query => {
+            a.wording.load(a.client.picker.typed)
+            a.wording.select_all()
+        }
+    }
+}
+
+priv fn App.hear(mut a: App, move told: client.Told) {
+    match move told {
+        .Served => {
+            a.anchor = Anchor {}
+            a.sidebar_at = ""
+            a.toggled = []
+            a.folds = []
+        }
+        .Opened => a.opened()
+        .Latest => a.anchor = Anchor {}
+        .Row(id) => a.reveal_item(id)
+        .Write(text) => a.write_text(text)
+        .Text(place) => a.renew(place)
+        .Compose => {
+            a.sidebar_focus = false
+            a.aside.focus = false
+        }
+        .Changes => a.viewer_top = 0
+        .Terminal => {
+            a.help = false
+            a.sidebar_focus = false
+            a.aside.focus = false
+        }
+        .Usage => {
+            a.page.top = 0
+            a.page.at = -1
+        }
+        .Settings => a.pick_settings()
+        .Rename(id) => a.rename(id)
+        .Snooze(id) => a.menu_snooze(id)
+        .Ring(_) => a.out.push(.Terminal("\x07"))
+        .Do { name, with } => a.own(name, with)
+    }
+}
+
+/// Another thread is on screen, or a new one.
+priv fn App.opened(mut a: App) {
+    a.anchor = Anchor {}
+    if a.client.thread == "" {
+        a.sidebar_focus = false
+    } else {
+        a.menu = Menu {}
+        let _ = a.unpick()
+        a.anchor = Anchor {}
+        a.sidebar_at = a.client.listed_id()
+        a.toggled = []
+        a.folds = []
+    }
+    a.editor.load(a.client.text())
+}
+
+/// What the app does under a name: when a timer of its own is due, when an answer came, or from a list.
+priv fn App.own(mut a: App, name: str, move with: act.Args) {
+    match name {
+        "tip" => a.tip_due(with)
+        "reach" => a.reach_on()
+        "carry" => a.carry_on()
+        "burst" => a.burst_ended(with)
+        "limits" => if usage_page.due(a) { a.redraw() }
+        "tmux" => if with.b == "keeps" {
+            a.no_mouse = .Tmux
+            a.redraw()
+        }
+        "window" => a.window_opened(with)
+        "path" => a.path_pasted(with)
+        "fold" => a.toggle_folding()
+        "details" => a.toggle_details()
+        "sidebar" => a.toggle_sidebar()
+        "panel" => a.toggle_aside()
+        "switch sidebar" => a.switch_sidebar()
+        "switch panel" => a.switch_aside()
+        "mouse" => a.toggle_mouse()
+        "settings" => a.pick_settings()
+        "help" => a.show_help()
+        "restart" => a.restart()
+        "quit" => a.out.push(.Quit)
+        _ => {}
+    }
+}
+
+/// Runs the timers that are due by `now`, each at its own time.
+pub fn App.tick(mut a: App, now: i64) {
+    while a.client.tick(now) {
+        a.heed()
+        a.settle_ready()
+    }
+}
+
+/// Hands on the answers that are there already. Whoever gives the app an event calls this after it.
+pub fn App.settle_ready(mut a: App) {
+    while a.client.settle_one() { a.heed() }
+}
+
+/// Takes the answer to a call or a job, or the end of a stream.
+pub fn App.replied(mut a: App, id: i64, move reply: act.Reply) {
+    a.client.replied(id, reply)
+    a.heed()
+}
+
+/// Takes one item of a stream.
+pub fn App.streamed(mut a: App, id: i64, move item: std.json.Value) {
+    a.client.streamed(id, item)
+    a.heed()
+}
+
+/// Takes what the connection said.
+pub fn App.told_by(mut a: App, move event: net.Event) {
+    a.client.hear(event)
+    a.heed()
+    a.settle_ready()
+}
+
+/// The terminal got the focus of its computer, or lost it.
+pub fn App.set_focused(mut a: App, focused: bool) {
+    if !focused { a.let_go() }
+    a.client.set_focused(focused)
+    a.heed()
+}
+
+/// The message changed by a key or a paste: `editor` has the text.
+pub fn App.typed(mut a: App) {
+    let _ = a.unpick()
+    a.client.typed(a.editor.value.clone())
+}
+
+/// Puts text where the cursor is, as typing it does.
+pub fn App.write_text(mut a: App, text: str) {
+    a.editor.insert(text)
+    a.typed()
+}
+
+/// The threads of a section, with the one that is dragged where it would go.
+pub fn App.in_section(a: App, section: store.Section, now: i64) -> Vec<i64> {
+    let rows = a.client.session.shell.section(section, now)
+    if !a.carried.on || a.carried.section != section { return rows }
+    let id = a.client.session.shell.row_at(a.carried.id)
+    client.moved_to(rows, id, a.client.session.shell.row_at(a.carried.before))
+}

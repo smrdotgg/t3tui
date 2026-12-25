@@ -1,0 +1,422 @@
+/// The words after `t3tui`, and what is done for them without the app.
+namespace command
+
+/// Given to a t3tui that takes over from another one, with the file that says where that left off.
+pub const RESUME: str = "--resume"
+
+priv struct Refused { why: str }
+
+priv fn refused(why: str) -> Refused { Refused { why: why.clone() } }
+
+priv fn help() -> str needs { std.sys.Env } {
+    """
+    t3tui ${version.VERSION}, a terminal client for T3 Code
+
+    Usage
+      t3tui                     Open the server used last
+      t3tui <server>            Open a saved server by name or address
+      t3tui ssh <host>          Pair with the T3 Code server on an SSH host, and open it
+      t3tui <link>              Pair with a link from `t3 pair`, and open it
+      t3tui <link> --ssh <host> Reach the link's server through SSH
+      t3tui threads             Print the threads on the server used last
+      t3tui servers             List saved servers
+      t3tui forget <server>     Remove a saved server
+      t3tui update              Install the newest version
+      t3tui uninstall           Remove t3tui, and keep its servers and settings
+      t3tui uninstall --all     Remove those too
+      t3tui app                 Add an app that opens t3tui in a window of its own
+      t3tui app desktop         The same, with an icon on the desktop
+      t3tui app remove          Remove that app
+
+    Options
+      --no-mouse                Leave the mouse to the terminal
+      --version, --help
+
+    Servers and their access tokens are saved in ${disk.config_dir()}
+
+    """
+}
+
+priv fn out(text: str) needs { std.sys.Stdio } { std.sys.Stdio.write_out(std.bytes.of_str(text)) catch { _ => {} } }
+
+/// Says why t3tui ends, and gives the status it ends with.
+pub fn sorry(why: str) -> i64 needs { std.sys.Stdio, std.sys.Env } {
+    std.sys.Stdio.eprintln("t3tui: $why")
+    if disk.env("T3TUI_WINDOW") == "1" && std.sys.Stdio.is_tty(0) {
+        // The app's window closes with t3tui.
+        std.sys.Stdio.write_err_bytes(std.bytes.of_str("\nPress enter to close.")) catch { _ => {} }
+        let line = std.bytes.Bytes.new()
+        let _ = std.sys.Stdio.read_in(mut line) catch { _ => 0 }
+    }
+    1
+}
+
+/// What was asked for.
+@derive(Eq, Show)
+pub struct Asked {
+    pub words: Vec<str> = []
+    pub ssh: str = ""
+    pub mouse: bool = true
+    pub all: bool = false
+    pub resumed: str = ""
+    pub help: bool = false
+    pub version: bool = false
+    /// Why it cannot be done, or "".
+    pub problem: str = ""
+}
+
+pub fn read(args: Vec<str>) -> Asked {
+    let a = Asked {}
+    let i: u64 = 0
+    while i < args.len() {
+        let arg = args[i].clone()
+        i += 1
+        match arg {
+            "--help" | "-h" | "help" => {
+                a.help = true
+                return a
+            }
+            "--version" | "-v" => {
+                a.version = true
+                return a
+            }
+            "--no-mouse" => a.mouse = false
+            "--resume" => {
+                a.resumed = if i < args.len() { args[i].clone() } else { "" }
+                i += 1
+            }
+            "--ssh" => {
+                a.ssh = if i < args.len() { args[i].clone() } else { "" }
+                i += 1
+                if a.ssh == "" {
+                    a.problem = "--ssh needs a host."
+                    return a
+                }
+            }
+            _ => {
+                if arg == "--all" && a.words.len() > 0 && a.words[0] == "uninstall" {
+                    a.all = true
+                } else if arg.starts_with("-") {
+                    a.problem = "Unknown option $arg. See t3tui --help."
+                    return a
+                } else {
+                    a.words.push(arg)
+                }
+            }
+        }
+    }
+    a
+}
+
+/// Does what the words say, and gives the status to end with.
+pub fn run(args: Vec<str>) -> i64
+    needs {
+        std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, std.sys.Process,
+        std.os.Libc, std.os.ExitCleanup, std.tasks.Tasks, terminal.HostSys, terminal.TermWakeSys, terminal.TermWakeCtlSys, console.ConsoleSys, zone.ZoneSys, http.Client
+    } {
+    let asked = read(args)
+    if asked.help {
+        out(help())
+        return 0
+    }
+    if asked.version {
+        out("${version.VERSION}\n")
+        return 0
+    }
+    if asked.problem != "" { return sorry(asked.problem) }
+    obey(asked) catch { Refused { why } => sorry(why) }
+}
+
+priv fn obey(asked: Asked) -> i64
+    needs {
+        std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, std.sys.Process,
+        std.os.Libc, std.os.ExitCleanup, std.tasks.Tasks, terminal.HostSys, terminal.TermWakeSys, terminal.TermWakeCtlSys, console.ConsoleSys, zone.ZoneSys, http.Client
+    } fails { Refused } {
+    let c = disk.load() catch { disk.Failed { why } => fail refused(why) }
+    let first = if asked.words.len() > 0 { asked.words[0].clone() } else { "" }
+    let second = if asked.words.len() > 1 { asked.words[1].clone() } else { "" }
+    let more: Vec<str> = []
+    for i in 1..asked.words.len() { more.push(asked.words[i].clone()) }
+    let rest = std.text.join(more, " ")
+    match first {
+        "update" => return update_now()?
+        "uninstall" => {
+            uninstall_now(second, asked.all)?
+            return 0
+        }
+        "app" => {
+            desktop_app(second)?
+            return 0
+        }
+        "servers" => {
+            out(listed(c))
+            return 0
+        }
+        "threads" => {
+            let .Some(server) = last_server(c) else { fail refused("No servers yet. Run t3tui to add one.") }
+            return print_threads(c, server)?
+        }
+        "forget" => {
+            let .Some(server) = c.find(rest) else { fail refused("There is no saved server by that name. See t3tui servers.") }
+            let before = c.clone()
+            c.servers.retain(|each| each.id != server.id)
+            save(c, before)?
+            out("Forgot ${server.name}. Its access can also be revoked in T3 Code's connection settings.\n")
+            return 0
+        }
+        _ => {}
+    }
+    let wanted = if first == "pair" { rest } else { std.text.join(asked.words, " ") }
+    let server: Option<config.Server> = .None
+    if first == "ssh" {
+        if second == "" { fail refused("Which host? Run t3tui ssh you@server.") }
+        server = known(c, second, when.now())
+        if server is .None {
+            std.sys.Stdio.eprintln("Pairing with T3 Code on $second")
+            server = .Some(paired(mut c, second, "", "")?)
+        }
+    } else if wanted != "" {
+        server = c.find(wanted)
+        if server is .None {
+            let pairing = link.parse_pairing(wanted) ?? link.Pairing { base: "", code: "" }
+            if pairing.code == "" { fail refused("\"$wanted\" is not a saved server or a pairing link. See t3tui --help.") }
+            server = .Some(paired(mut c, asked.ssh, pairing.base, pairing.code)?)
+        }
+    } else {
+        server = last_server(c)
+    }
+    if !std.sys.Stdio.is_tty(0) || !std.sys.Stdio.is_tty(1) { fail refused("t3tui needs a terminal.") }
+    let left: std.json.Value = if asked.resumed == "" { .Null } else { left_off(asked.resumed)? }
+    if c.find(js.str(left, "server")) is .Some(found) { server = .Some(found.clone()) }
+    stage.open(stage.Start { config: c, server, mouse: asked.mouse, resumed: asked.resumed.clone(), left })
+}
+
+priv fn save(c: config.Config, known: config.Config) needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { Refused } {
+    disk.save(c, known) catch { disk.Failed { why } => fail refused(why) }
+}
+
+// Servers.
+
+pub fn last_server(c: config.Config) -> Option<config.Server> {
+    if c.server(c.last) is .Some(found) { return .Some(found.clone()) }
+    if c.servers.len() > 0 { .Some(c.servers[0].clone()) } else { .None }
+}
+
+/// The server paired with through this host, while its access lasts.
+pub fn known(c: config.Config, host: str, now: i64) -> Option<config.Server> {
+    for each in c.servers {
+        if each.ssh == host && each.expires_at > now { return .Some(each.clone()) }
+    }
+    .None
+}
+
+/// The saved servers, a line each.
+pub fn listed(c: config.Config) -> str {
+    if c.servers.len() == 0 { return "No servers yet. Run t3tui to add one.\n" }
+    let lines = ""
+    for each in c.servers {
+        let through = if each.ssh == "" { "" } else { "  through ${each.ssh}" }
+        lines.push("${if each.id == c.last { "* " } else { "  " }}${each.name}  ${each.base}$through\n")
+    }
+    lines
+}
+
+/// Pairs with the server at `base`, or with the one on the SSH host itself where that is "", and keeps it.
+priv fn paired(mut c: config.Config, ssh: str, base: str, code: str) -> config.Server
+    needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, std.sys.Process } fails { Refused } {
+    let opened = try socket.Watch.open()
+    match move opened {
+        .Err(e) => fail refused(e.kind.message())
+        .Ok(w) => {
+            let got = if base == "" {
+                try remote.pair_over_ssh(mut w, ssh, "t3tui")
+            } else if ssh != "" {
+                try remote.pair_through_tunnel(mut w, base, code, ssh, "t3tui")
+            } else {
+                try api.pair(mut w, base, code, "", "t3tui")
+            }
+            w.close()
+            match got {
+                .Ok(server) => {
+                    let before = c.clone()
+                    c.remember(server.clone())
+                    save(c, before)?
+                    server.clone()
+                }
+                .Err(e) => {
+                    if ssh == "" && remote.is_loopback(base) {
+                        fail refused("${e.text}\nThat link only works on the server itself. From another machine, add --ssh you@server.")
+                    }
+                    fail refused(e.text)
+                }
+            }
+        }
+    }
+}
+
+/// What the t3tui before this one had open, or null.
+priv fn left_off(file: str) -> std.json.Value needs { std.sys.Fs } fails { Refused } {
+    if !disk.exists(file) { return .Null }
+    let left = js.parse(disk.text_of(file) catch { disk.Failed { why } => fail refused(why) })
+    disk.remove_file(file) catch { disk.Failed { why } => fail refused(why) }
+    if left.is_object() { left } else { .Null }
+}
+
+// Threads.
+
+priv fn state_of(row: store.ThreadRow) -> str {
+    match row.attention() {
+        .Approval => "needs approval"
+        .Input => "has a question"
+        .Working => "working"
+        .Waiting => "waiting"
+        .Failed => "failed"
+        .Done => "done"
+        .Idle => ""
+    }
+}
+
+/// The threads in the sidebar's order, a line each, with tabs between the fields.
+pub fn thread_lines(shell: store.Shell, now: i64) -> str {
+    let lines = ""
+    for section in [store.Section.Pinned, store.Section.Active] {
+        for at in shell.section(section, now) {
+            let row: view store.ThreadRow = shell.threads[at.to_u64()]
+            let project = if shell.projects.get_view(row.project_id()) is .Some(found) { found.title.clone() } else { "" }
+            lines.push("${format.one_line(row.title())}\t${format.one_line(project)}\t${state_of(row)}\n")
+        }
+    }
+    lines
+}
+
+priv fn connect(desk: net.Desk, ended: std.sync.WaitFlag)
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.Dns, std.sys.TlsRoots, std.sys.Process, bell.Bell } {
+    net.run(desk)
+    ended.notify_all()
+}
+
+/// Prints the threads, with a client that no app shows.
+priv fn print_threads(c: config.Config, server: config.Server) -> i64
+    needs {
+        std.sys.Stdio, std.sys.Env, std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, std.sys.Process,
+        std.os.Libc, std.tasks.Tasks, terminal.TermWakeSys, terminal.TermWakeCtlSys
+    } fails { Refused } {
+    let opened = try net.open("cli")
+    match move opened {
+        .Err(e) => fail refused(e.kind.message())
+        .Ok(desk) => {
+            let wake = terminal.WakeChannel.open()
+            let ended = std.sync.WaitFlag.new()
+            let code: i64 = 0
+            provide { stage.Bell.Loop(wake.waker()) } {
+                scope {
+                    let task = fork { connect(desk, ended) }
+                    code = follow(c, server, desk, wake)
+                    desk.ask(.Quit)
+                    if !ended.wait_timeout(1_000_000_000) { std.sys.Process.exit(code.to_u8()) }
+                    task.join_ok()
+                }
+            }
+            std.sync.WaitFlag.close(move ended)
+            terminal.WakeChannel.close(move wake)
+            desk.close()
+            code
+        }
+    }
+}
+
+/// Waits until the server has said what it has, and prints that. Gives the status to end with.
+priv fn follow(settings: config.Config, server: config.Server, desk: net.Desk, wake: terminal.WakeChannel) -> i64
+    needs { std.sys.Stdio, std.sys.Env, std.sys.Clock, std.os.Libc, std.tasks.Tasks, terminal.TermWakeCtlSys } {
+    let c = client.Client.new(settings.clone(), when.now(), 1)
+    session.start(mut c, server.clone())
+    loop {
+        while c.out.len() > 0 {
+            for each in move std.mem.replace(mut c.out, []) { let _ = desk.serve(each) }
+        }
+        if c.session.phase is .Blocked | .Offline { return sorry(c.session.problem) }
+        if c.session.shell.ready {
+            out(thread_lines(c.session.shell, when.now()))
+            return 0
+        }
+        if desk.next() is .Some(event) {
+            c.hear(event)
+            while c.settle_one() {}
+        } else if wake.is_open() {
+            let _ = wake.wait(-1, -1, 1_000_000_000)
+        } else {
+            std.tasks.sleep(std.time.millis(10)) catch { _ => return 1 }
+        }
+        while c.tick(when.now()) {}
+        while c.settle_one() {}
+    }
+}
+
+// This copy of t3tui.
+
+priv fn turn(ended: std.sync.WaitFlag) needs { std.sys.Env, std.sys.Stdio } { update.turn("Looking for a newer version", ended) }
+
+/// What asking for an update came to: whether there is one, and its installer or why there is none.
+priv struct Offer {
+    has: bool
+    script: str
+}
+
+priv fn has_update() -> bool needs { http.Client, std.sys.Env } { update.tried() != "" || update.has_update() }
+
+/// Both are asked for at once: there mostly is a newer version when somebody asks.
+priv fn offered() -> Offer needs { http.Client, std.sys.Env, std.tasks.Tasks } {
+    scope {
+        let has = fork { has_update() }
+        let script = update.installer(update.installer_name(), update.files()) catch { disk.Failed { why } => why }
+        Offer { has: has.join_ok(), script }
+    }
+}
+
+priv fn update_now() -> i64 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Random, std.tasks.Tasks, http.Client } fails { Refused } {
+    let program = disk.program()
+    let found = Offer { has: true, script: "" }
+    if std.sys.Stdio.is_tty(1) {
+        let ended = std.sync.WaitFlag.new()
+        scope {
+            let turning = fork { turn(ended) }
+            found = offered()
+            ended.notify_all()
+            turning.join_ok()
+        }
+        std.sync.WaitFlag.close(move ended)
+    } else {
+        found = offered()
+    }
+    if !found.has {
+        out("t3tui ${version.VERSION} is the newest version.\n")
+        return 0
+    }
+    if !found.script.starts_with("#") { fail refused("Could not get the installer: ${found.script}") }
+    update.install_now(program, found.script) catch { disk.Failed { why } => fail refused(why) }
+}
+
+priv fn uninstall_now(more: str, all: bool) needs { std.sys.Stdio, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process } fails { Refused } {
+    let program = disk.program()
+    if !disk.is_installed(program) { fail refused("Only an installed t3tui can be uninstalled.") }
+    if more != "" { fail refused("\"$more\" is not something t3tui uninstall takes. See t3tui --help.") }
+    let said = uninstall.uninstall(program, all) catch { disk.Failed { why } => fail refused(why) }
+    out("$said\n")
+}
+
+priv fn desktop_app(what: str) needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Process } fails { Refused } {
+    let program = disk.program()
+    if !disk.is_installed(program) { fail refused("Only an installed t3tui can be added as an app.") }
+    let done = match what {
+        "remove" => try shortcut.remove_app(program)
+        // For the installers, which run it after every update.
+        "refresh" => try shortcut.refresh_app(program)
+        "" | "desktop" => try shortcut.add_app(program, what == "desktop")
+        _ => fail refused("\"$what\" is not something t3tui app does. See t3tui --help.")
+    }
+    let said = match done {
+        .Ok(said) => said.clone()
+        .Err(disk.Failed { why }) => fail refused(why)
+    }
+    if said != "" || what != "refresh" { out("$said\n") }
+}

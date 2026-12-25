@@ -25,5 +25,7 @@ jobs:
           echo "$RUNNER_TEMP/blood" >> "$GITHUB_PATH"
       - run: blood pkg fetch
       - run: blood check --all-errors
+      # The client knows nothing of the apps that show it.
+      - run: sh scripts/core-alone.sh
       - run: blood test
       - run: node --test test/*.test.mjs

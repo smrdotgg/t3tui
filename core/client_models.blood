@@ -1,0 +1,166 @@
+/// The model of the thread on screen, its options, and what its agent may do.
+namespace client
+
+pub fn Client.provider(c: Client, id: str) -> Option<view store.Provider> {
+    for i in 0..c.session.providers.len() {
+        if c.session.providers[i].id == id { return .Some(c.session.providers[i]) }
+    }
+    .None
+}
+
+/// Where the model with this name is among those of a provider, or -1.
+priv fn model_at(provider: store.Provider, slug: str) -> i64 {
+    for i in 0..provider.models.len() {
+        if provider.models[i].slug == slug { return i.to_i64() }
+    }
+    -1
+}
+
+/// Whether what was picked once can be used now.
+priv fn Client.usable(c: Client, selection: std.json.Value) -> bool {
+    if !selection.is_object() { return false }
+    let .Some(provider) = c.provider(store.text(selection, "instanceId")) else { return false }
+    provider.usable && model_at(provider, store.text(selection, "model")) >= 0
+}
+
+/// The model for a new thread: the one picked last, or what the project or the server is set to, or
+/// the first that can be used.
+pub fn Client.default_model(c: Client, project_id: str) -> std.json.Value {
+    if c.usable(c.config.model) { return c.config.model.clone() }
+    if c.session.shell.projects.get_view(project_id) is .Some(project) {
+        let own = js.get(project.raw, "defaultModelSelection")
+        if c.usable(own) { return own }
+    }
+    let usual = js.get(c.session.settings, "defaultModelSelection")
+    if c.usable(usual) { return usual }
+    for provider in c.session.providers {
+        if !provider.usable || provider.models.len() == 0 { continue }
+        let at: u64 = 0
+        for i in 0..provider.models.len() {
+            if provider.models[i].is_default {
+                at = i
+                break
+            }
+        }
+        return js.object([("instanceId", js.s(provider.id)), ("model", js.s(provider.models[at].slug))])
+    }
+    js.empty()
+}
+
+/// The model that is set, with its options, where it lies.
+priv fn Client.selected_model(c: Client) -> view std.json.Value {
+    if c.draft.on { return c.draft.model }
+    if js.at(c.thread_raw(), "modelSelection") is .Some(found) && found.is_object() { found } else { c.nothing }
+}
+
+pub fn Client.selection(c: Client) -> std.json.Value {
+    let found: view std.json.Value = c.selected_model()
+    if found.is_object() { found.to_owned() } else { js.empty() }
+}
+
+pub fn Client.model(c: Client) -> Option<view store.Model> {
+    let selection: view std.json.Value = c.selected_model()
+    let .Some(provider) = c.provider(store.text(selection, "instanceId")) else { return .None }
+    let at = model_at(provider, store.text(selection, "model"))
+    if at < 0 { .None } else { .Some(provider.models[at.to_u64()]) }
+}
+
+pub fn Client.model_label(c: Client) -> str {
+    let selection: view std.json.Value = c.selected_model()
+    let .Some(model) = c.model() else {
+        let slug = js.str(selection, "model")
+        return if slug == "" { "No model" } else { slug }
+    }
+    if model.from != "" && c.provider(store.text(selection, "instanceId")) is .Some(provider) {
+        // Two services of one provider can have the same model.
+        let same: i64 = 0
+        for each in provider.models {
+            if each.name == model.name { same += 1 }
+        }
+        if same > 1 { return "${model.name} (${model.from})" }
+    }
+    model.name.clone()
+}
+
+/// What one of the model's options is set to: a choice's id, a boolean, or null.
+pub fn Client.option_value(c: Client, descriptor: std.json.Value) -> std.json.Value {
+    let id: view str = store.text(descriptor, "id")
+    for option in js.list(c.selected_model(), "options") {
+        if store.text(option, "id") == id { return js.get(option, "value") }
+    }
+    if js.has(descriptor, "currentValue") { return js.get(descriptor, "currentValue") }
+    for option in js.list(descriptor, "options") {
+        if js.bool(option, "isDefault") { return js.s(js.str(option, "id")) }
+    }
+    .Null
+}
+
+/// The option that says how hard the model thinks, or the first with choices, or null.
+pub fn Client.effort(c: Client) -> std.json.Value {
+    let .Some(model) = c.model() else { return .Null }
+    let first: i64 = -1
+    let named: i64 = -1
+    for i in 0..model.options.len() {
+        let option: view std.json.Value = model.options[i]
+        let role: view str = store.text(option, "role")
+        if store.text(option, "type") != "select" || role == "mode" { continue }
+        if role == "reasoning" { return option.to_owned() }
+        let id = store.text(option, "id").lower()
+        if named < 0 && (id.contains("effort") || id.contains("reason") || id.contains("think")) { named = i.to_i64() }
+        if first < 0 { first = i.to_i64() }
+    }
+    let at: i64 = if named >= 0 { named } else { first }
+    if at < 0 { .Null } else { model.options[at.to_u64()].clone() }
+}
+
+pub fn Client.option_label(c: Client, descriptor: std.json.Value) -> str {
+    let value = c.option_value(descriptor)
+    if value is .Bool(on) { return if on { "On" } else { "Off" } }
+    if !value.is_str() { return "" }
+    let id = js.text(value)
+    for option in js.list(descriptor, "options") {
+        if store.text(option, "id") == id { return js.str(option, "label") }
+    }
+    ""
+}
+
+pub fn Client.set_model(mut c: Client, move selection: std.json.Value) {
+    c.config.model = selection.clone()
+    c.save()
+    if c.draft.on {
+        c.draft.model = selection
+    } else {
+        c.set_for_thread("thread.model-selection.set", "modelSelection", selection)
+    }
+}
+
+/// Has the server change one thing of the thread on screen.
+priv fn Client.set_for_thread(mut c: Client, kind: str, key: str, move value: std.json.Value) {
+    if c.session.on && c.thread != "" { session.command(mut c, kind, c.thread.clone(), js.object([(key.clone(), value)]), reported()) }
+}
+
+pub fn Client.set_option(mut c: Client, id: str, move value: std.json.Value) {
+    let selection = c.selection()
+    let options: Vec<std.json.Value> = []
+    for option in js.list(selection, "options") {
+        if store.text(option, "id") != id { options.push(option.clone()) }
+    }
+    options.push(js.object([("id", js.s(id)), ("value", value)]))
+    js.set(mut selection, "options", js.items(options))
+    c.set_model(selection)
+}
+
+pub fn Client.runtime_mode(c: Client) -> str { if c.draft.on { c.draft.runtime_mode.clone() } else { js.str(c.thread_raw(), "runtimeMode") } }
+
+pub fn Client.planning(c: Client) -> bool {
+    if c.draft.on { c.draft.interaction_mode == "plan" } else { store.text(c.thread_raw(), "interactionMode") == "plan" }
+}
+
+pub fn Client.set_mode(mut c: Client, mode: str) {
+    if c.draft.on { c.draft.runtime_mode = mode.clone() } else { c.set_for_thread("thread.runtime-mode.set", "runtimeMode", js.s(mode)) }
+}
+
+pub fn Client.set_planning(mut c: Client, on: bool) {
+    let mode = if on { "plan" } else { "default" }
+    if c.draft.on { c.draft.interaction_mode = mode } else { c.set_for_thread("thread.interaction-mode.set", "interactionMode", js.s(mode)) }
+}

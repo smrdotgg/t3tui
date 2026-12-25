@@ -1,0 +1,145 @@
+namespace app_composer_tests
+
+const NOW: i64 = 1_798_000_000_000
+
+/// JSON with single quotes.
+priv fn j(source: str) -> std.json.Value { js.parse(source.replace("'", "\"")) }
+
+priv fn at(minutes: i64) -> str { when.iso(NOW - minutes * 60_000) }
+
+priv fn row(id: str, more: str) -> std.json.Value {
+    let out = j("{'id':'$id','projectId':'p1','title':'$id','status':'completed','worktreePath':null,'modelSelection':{'instanceId':'claude','model':'opus'},'runtimeMode':'full-access','interactionMode':'default','lineage':{'relationshipToParent':null},'createdAt':'${at(300)}','latestUserMessageAt':'${at(200)}','latestRunCompletedAt':'${at(190)}','lastVisitedAt':'${at(1)}'}")
+    js.merge(mut out, j("{$more}"))
+    out
+}
+
+const PROVIDERS: str = "[{'instanceId':'claude','displayName':'Claude','enabled':true,'installed':true,'slashCommands':[{'name':'review','description':'Review the changes'},{'name':'copy','description':'Not this one'}],'skills':[{'name':'tidy','description':'Tidy up','enabled':true}],'models':[{'slug':'opus','name':'Claude Opus 5.6','isDefault':true,'capabilities':{'optionDescriptors':[{'id':'effort','label':'Reasoning','type':'select','options':[{'id':'low','label':'Low'},{'id':'high','label':'High','isDefault':true}]}]}},{'slug':'haiku','name':'Claude Haiku 5.5','capabilities':{}}]}]"
+
+/// An app on a server with these threads.
+priv fn start(move threads: Vec<std.json.Value>) -> app.App {
+    let a = app.App.new(config.Config {}, NOW, 7)
+    a.client.use_server(config.Server { id: "env-1", name: "devbox", base: "http://127.0.0.1:1" })
+    session.opened(mut a.client, a.client.session.epoch, "http://127.0.0.1:1")
+    session.configured(mut a.client, js.object([("type", js.s("snapshot")), ("config", js.object([("providers", j(PROVIDERS)), ("settings", j("{'defaultRuntimeMode':'full-access'}"))]))]))
+    let project = j("{'id':'p1','title':'shop','workspaceRoot':'/home/dev/shop','archivedAt':null}")
+    session.heard(mut a.client, js.object([("kind", js.s("snapshot")), ("snapshot", js.object([("projects", js.items([project])), ("threads", js.items(threads))]))]))
+    a.settle_ready()
+    a.heed()
+    a.out = []
+    a.client.out = []
+    a
+}
+
+priv fn one() -> app.App { start([row("t1", "")]) }
+
+/// The id of the last job, or 0.
+priv fn job(a: app.App) -> i64 {
+    let out: i64 = 0
+    for each in a.client.out {
+        if each is .Work { id, .. } { out = id }
+    }
+    out
+}
+
+/// What the composer does with a key.
+priv fn press(mut a: app.App, key: keys.Key) {
+    if key.types() { a.follow_typed(key) }
+    if a.editor.key(key).changed { a.typed() }
+}
+
+priv fn type_in(mut a: app.App, text: str) {
+    for i in 0..text.len() {
+        let letter = text[i..i + 1].clone()
+        press(mut a, keys.char(letter))
+    }
+}
+
+priv fn file(name: str, image: bool) -> clip.Attached { clip.Attached { name: name.clone(), mime: "x", image, bytes: [1, 2] } }
+
+priv fn ids(a: app.App, rows: Vec<i64>) -> str {
+    let out: Vec<str> = []
+    for each in rows { out.push(a.client.session.shell.threads[each.to_u64()].id().to_owned()) }
+    std.text.join(out, " ")
+}
+
+priv fn names(a: app.App) -> str {
+    let out: Vec<str> = []
+    let slot = a.client.files_at()
+    if slot >= 0 {
+        for each in a.client.attached[slot.to_u64()].files { out.push(each.name.clone()) }
+    }
+    std.text.join(out, " ")
+}
+
+test "a thread that is carried shows where it would be" {
+    let a = start([row("a", "'latestUserMessageAt':'${at(30)}'"), row("b", "'latestUserMessageAt':'${at(20)}'"), row("c", "'latestUserMessageAt':'${at(10)}'")])
+    assert ids(a, a.in_section(.Active, NOW)) == "c b a"
+    a.carried = app.Carried { on: true, id: "a", section: .Active, before: "b" }
+    assert ids(a, a.in_section(.Active, NOW)) == "c a b"
+}
+
+test "each thread keeps its own draft" {
+    let a = start([row("a", ""), row("b", "")])
+    a.client.open_thread("a")
+    type_in(mut a, "first")
+    a.client.open_thread("b")
+    a.heed()
+    assert a.editor.value == ""
+    type_in(mut a, "second")
+    a.client.open_thread("a")
+    a.heed()
+    assert a.client.text() == "first" && a.editor.value == "first"
+}
+
+test "the clipboard's text lands where the cursor is" {
+    let a = one()
+    a.write_text("two\nlines")
+    press(mut a, keys.Key { name: .Home })
+    a.client.paste_clipboard()
+    a.replied(job(a), act.Reply { clip: clip.Clip { text: "and " } })
+    assert a.client.text() == "two\nand lines"
+}
+
+test "a drop goes on the message, and ctrl+z writes the path instead" {
+    let a = one()
+    type_in(mut a, "Read ")
+    assert !a.drop("/tmp/plain.csv ")
+    a.dropping = .Some(clip.Clip { files: [file("plain.csv", false)] })
+    assert a.drop("/tmp/plain.csv ")
+    assert names(a) == "plain.csv" && a.client.text() == "Read "
+    assert a.client.toast.text == "Press ctrl+z for its path instead."
+    assert a.undrop()
+    assert names(a) == "" && a.client.text() == "Read /tmp/plain.csv" && !a.client.toast.on
+    assert !a.undrop()
+    a.dropping = .Some(clip.Clip { files: [file("a shot.png", true)] })
+    assert a.drop("x") && !a.client.toast.on
+}
+
+test "a path that the terminal types is a drop too, and one typed by hand is not" {
+    let a = one()
+    type_in(mut a, "Read this: ")
+    a.tick(NOW + 90)
+    type_in(mut a, "/tmp/pl")
+    a.tick(NOW + 100)
+    type_in(mut a, "ain.csv")
+    assert a.burst.text == "/tmp/plain.csv"
+    a.dropping = .Some(clip.Clip { files: [file("plain.csv", false)] })
+    a.tick(NOW + 200)
+    assert a.client.text() == "Read this: " && a.editor.value == "Read this: "
+    assert names(a) == "plain.csv"
+    type_in(mut a, "/tmp/plain.cs")
+    a.tick(NOW + 300)
+    type_in(mut a, "v")
+    a.tick(NOW + 400)
+    assert a.client.text() == "Read this: /tmp/plain.csv"
+}
+
+test "a message takes a hundred files" {
+    let a = one()
+    let files: Vec<clip.Attached> = []
+    for _ in 0i64..101 { files.push(file("a.csv", false)) }
+    a.dropping = .Some(clip.Clip { files })
+    assert a.drop("x")
+    assert a.client.file_count() == 100
+    assert a.client.toast.text == "T3 Code takes 100 files with one message."
+}

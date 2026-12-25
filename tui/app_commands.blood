@@ -1,0 +1,130 @@
+/// The commands of the terminal app: the list of all of them, the names and menus of the threads in its
+/// sidebar, and opening it in a window of its own.
+namespace app
+
+/// The key of each of the client's commands.
+pub fn key_of(command: str) -> str {
+    match command {
+        "back" => "alt+u"
+        "new" => "ctrl+n"
+        "model" => "ctrl+l"
+        "options" => "alt+e"
+        "mode" => "alt+p"
+        "plan" => "shift+tab"
+        "stop" => "esc esc"
+        "queued" => "alt+q"
+        "changes" => "ctrl+g"
+        "terminal" => "ctrl+t"
+        "settle" => "ctrl+s"
+        "editor" => "alt+o"
+        _ => ""
+    }
+}
+
+pub fn App.open_palette(mut a: App) {
+    // What the list has to know of the app: only the client is there when it is made.
+    let with = act.Args { on: a.details, n: if a.mouse { 1 } else { 0 }, m: if a.installed { 1 } else { 0 } }
+    a.client.open_picker("", "Search threads and commands", palette_choices, with)
+}
+
+priv fn palette_choices(mut c: client.Client, move with: act.Args) {
+    // With nothing typed, the few newest threads leave the commands in reach.
+    let out = c.thread_choices(format.trimmed(c.picker.typed) == "")
+    for each in move c.new_commands(key_of) { out.push(each) }
+    for each in move c.model_commands(key_of) { out.push(each) }
+    for each in move c.thread_commands(key_of) { out.push(each) }
+    out.push(client.command_of(if c.config.fold { "Always show every tool call" } else { "Fold tool calls into one line" }, "", act.own("fold", "")))
+    out.push(client.command_of(if with.on { "Hide details of work" } else { "Show details of work" }, "ctrl+o", act.own("details", "")))
+    for each in move c.folder_commands(key_of) { out.push(each) }
+    out.push(client.command_of("Usage", "alt+s", act.of(client.chose_usage)))
+    out.push(client.command_of("Toggle sidebar", "ctrl+b", act.own("sidebar", "")))
+    out.push(client.command_of("Toggle panel", "ctrl+r", act.own("panel", "")))
+    out.push(client.command_of(if with.n > 0 { "Select text with the mouse" } else { "Click and scroll with the mouse" }, "", act.own("mouse", "")))
+    out.push(client.command_of("Settings…", "", act.own("settings", "")))
+    for each in move c.server_commands(key_of) { out.push(each) }
+    out.push(client.command_of("Keyboard shortcuts", "f1", act.own("help", "")))
+    if with.m > 0 { out.push(client.command_of("Restart t3tui", "", act.own("restart", ""))) }
+    out.push(client.command_of("Quit", "ctrl+c ctrl+c", act.own("quit", "")))
+    c.picker.found = out
+}
+
+pub fn App.show_help(mut a: App) {
+    a.help = true
+    a.help_top = 0
+}
+
+// The threads in the sidebar.
+
+/// Changes a thread's name: in the sidebar where it is there, and else in a field of its own.
+pub fn App.rename(mut a: App, id: str) {
+    if !a.sidebar_shown || a.client.usage.open || !a.sidebar_ids.contains(id) {
+        a.client.ask_name(id)
+        return
+    }
+    a.sidebar_held = false
+    a.renaming = Renaming { on: true, id: id.clone() }
+    a.renaming.editor.load(a.client.name_of(id))
+    a.renaming.editor.select_all()
+    a.redraw()
+}
+
+/// Keeps the name that is being typed in the sidebar, as enter or a press anywhere else does.
+pub fn App.save_name(mut a: App) {
+    if !a.renaming.on { return }
+    let renaming = std.mem.replace(mut a.renaming, Renaming {})
+    a.client.retitle(renaming.id, renaming.editor.value)
+}
+
+/// The keys while a name is changed in the sidebar: they all go there.
+pub fn App.rename_key(mut a: App, key: keys.Key) -> bool {
+    if key.name is .Escape {
+        a.renaming = Renaming {}
+    } else if key.is("ctrl+c") {
+        if a.renaming.editor.value == "" { a.renaming = Renaming {} } else { a.renaming.editor.load("") }
+    } else if (key.name is .Enter && key.alone) || key.name is .Tab {
+        a.save_name()
+    } else if key.name is .Paste {
+        a.renaming.editor.insert(format.one_line(key.text))
+    } else if key.is("alt+a") {
+        a.renaming.editor.select_all()
+    } else if !(key.name is .Enter | .Newline | .Up | .Down) {
+        let _ = a.renaming.editor.edit(key)
+    }
+    true
+}
+
+/// Opens a menu of what the client can do.
+priv fn App.offer(mut a: App, move all: Vec<client.Action>, x: i64, y: i64) {
+    let actions: Vec<Action> = []
+    for each in move all { actions.push(offered(each)) }
+    a.menu = Menu { on: true, x, y, at: -1, actions }
+}
+
+/// The menu of a thread in the sidebar.
+pub fn App.thread_menu(mut a: App, id: str, x: i64, y: i64) {
+    let all = a.client.thread_actions(id)
+    if all.len() > 0 { a.offer(all, x, y) }
+}
+
+/// The menu of how long to snooze a thread, where the last menu was.
+pub fn App.menu_snooze(mut a: App, id: str) { a.snooze_at(id, a.menu.x, a.menu.y) }
+
+pub fn App.snooze_at(mut a: App, id: str, x: i64, y: i64) {
+    let all = a.client.snooze_actions(id)
+    a.offer(all, x, y)
+}
+
+// A window of its own.
+
+/// Opens t3tui in a window that has the mouse, on a computer where the terminal does not give it.
+pub fn App.open_window(mut a: App) {
+    if a.has_window { a.client.work(.Own("window"), act.back("window")) } else { a.window_opened(act.Args {}) }
+}
+
+pub fn App.window_opened(mut a: App, move with: act.Args) {
+    if with.on {
+        a.client.say("T3TUI is opening in its own window. You can close this one.", false)
+    } else {
+        a.client.say("T3TUI's own window does not work on this computer. Try Windows Terminal.", true)
+    }
+}

@@ -1,4 +1,4 @@
-// Draws docs/icon.svg at each size an app's icon needs, into src/icon.blood: node scripts/icon.mjs <chrome>
+// Draws docs/icon.svg at each size an app's icon needs, into tui/icon.blood: node scripts/icon.mjs <chrome>
 import { execFileSync } from "node:child_process"
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -17,7 +17,7 @@ for (const size of sizes) {
 `)
 }
 writeFileSync(
-  "src/icon.blood",
+  "tui/icon.blood",
   `/// docs/icon.svg as PNGs, by width. Made by scripts/icon.mjs.
 namespace icon
 

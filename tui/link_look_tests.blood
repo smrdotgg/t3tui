@@ -1,0 +1,15 @@
+namespace link_look_tests
+
+test "gives links their style, and keeps the ones that are links" {
+    let styles = ink.Styles.new()
+    let bold = styles.plain(-1, ink.BOLD)
+    let own = styles.id(ink.Style { link: "https://own.dev" })
+    let line: Vec<ink.Span> = [ink.Span { text: "go http", style: 0 }, ink.Span { text: "://a.b on", style: bold }, ink.Span { text: "", style: 0 }, ink.Span { text: "http://a.b", style: own }]
+    let parts: Vec<links.LinkPart> = [links.LinkPart { row: 0, from: 3, to: 13, url: "http://a.b" }, links.LinkPart { row: 0, from: 16, to: 26, url: "http://a.b" }]
+    let out = link_look.with_links(line, parts, mut styles, link_look.style(ink.DEFAULT))
+    let texts: Vec<str> = []
+    for span in out { texts.push("${span.text}<${styles.all[span.style.to_u64()].link}>") }
+    assert std.text.join(texts, "|") == "go <>|http<http://a.b>|://a.b<http://a.b>| on<>|<>|http://a.b<https://own.dev>"
+    assert styles.all[out[1].style.to_u64()] == ink.Style { fg: 4, traits: ink.UNDERLINE, link: "http://a.b" }
+    assert out[3].style == bold
+}

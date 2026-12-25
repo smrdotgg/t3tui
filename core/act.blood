@@ -1,0 +1,94 @@
+/// What the client does later, kept as a function and what it needs: when something is chosen, when an
+/// answer comes, or when some time has passed.
+namespace act
+
+/// What an `Act` was made with. Each function says which of these it reads.
+pub struct Args {
+    pub a: str = ""
+    pub b: str = ""
+    pub c: str = ""
+    pub n: i64 = 0
+    pub m: i64 = 0
+    pub on: bool = false
+    pub json: std.json.Value = .Null
+    pub files: Vec<clip.Attached> = []
+    /// Who waits for the answer to what goes on now, as `Client.park` numbers it, or 0. (What an act
+    /// is made with holds no functions itself: the compiler cannot follow that.)
+    pub then: i64 = 0
+}
+
+pub struct Act {
+    pub run: fn(mut client.Client, move Args) -> ()
+    pub with: Args
+}
+
+/// An act of a function that needs nothing else.
+pub fn of(run: fn(mut client.Client, move Args) -> ()) -> Act { Act { run, with: Args {} } }
+
+pub fn text(run: fn(mut client.Client, move Args) -> (), a: str) -> Act { Act { run, with: Args { a: a.clone() } } }
+
+pub fn number(run: fn(mut client.Client, move Args) -> (), n: i64) -> Act { Act { run, with: Args { n } } }
+
+priv fn nothing(mut _a: client.Client, move _with: Args) {}
+
+priv fn ignored(mut _a: client.Client, move _with: Args, move _reply: Reply) {}
+
+priv fn untaken(mut _a: client.Client, move _with: Args, move _item: std.json.Value) {}
+
+pub fn none() -> Act { of(nothing) }
+
+priv fn asked(mut c: client.Client, move with: Args) { c.told.push(.Do { name: with.c.clone(), with }) }
+
+/// Has the app do something of its own that it knows by this name. `a` is what it is about, or "".
+pub fn own(name: str, a: str) -> Act { Act { run: asked, with: Args { a: a.clone(), c: name.clone() } } }
+
+priv fn asked_back(mut c: client.Client, move with: Args, move reply: Reply) {
+    with.on = !reply.failed
+    with.b = if reply.failed { reply.problem } else if reply.text != "" { reply.text } else { reply.clip.text.clone() }
+    asked(mut c, with)
+}
+
+/// Has the app go on by this name once the answer is there: `on` is whether it worked, and `b` the text
+/// it gave, or why it did not.
+pub fn back(name: str) -> Then { Then { run: asked_back, with: Args { c: name.clone() } } }
+
+/// What an answer to a call or a job says.
+pub struct Reply {
+    pub failed: bool = false
+    /// Why it failed, in words for a person.
+    pub problem: str = ""
+    /// The error the server sent, or null.
+    pub sent: std.json.Value = .Null
+    pub json: std.json.Value = .Null
+    pub bytes: Vec<u8> = []
+    pub clip: clip.Clip = clip.Clip {}
+    pub text: str = ""
+    pub on: bool = false
+    pub numbers: Vec<i64> = []
+}
+
+/// What goes on when an answer comes, or when it fails: it looks at `Reply.failed`.
+pub struct Then {
+    pub run: fn(mut client.Client, move Args, move Reply) -> ()
+    pub with: Args
+}
+
+/// What takes each item of a stream.
+pub struct Take {
+    pub run: fn(mut client.Client, move Args, move std.json.Value) -> ()
+    pub with: Args
+}
+
+/// Goes on with nothing, for what may fail without a word.
+pub fn ignore() -> Then { Then { run: ignored, with: Args {} } }
+
+pub fn leave() -> Take { Take { run: untaken, with: Args {} } }
+
+/// What takes a text a person gave.
+pub struct Say {
+    pub run: fn(mut client.Client, move Args, move str) -> ()
+    pub with: Args
+}
+
+/// A reply that says something failed.
+pub fn failure(problem: str) -> Reply { Reply { failed: true, problem: problem.clone() } }

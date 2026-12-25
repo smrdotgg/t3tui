@@ -1,0 +1,266 @@
+/// The terminals of the thread on screen: opening them, what they say, and what is typed in them.
+namespace client
+
+/// Something typed in a terminal, or what it answered its program, on its way to the server.
+pub struct Write {
+    pub thread_id: str
+    pub id: str
+    pub data: str
+    /// Whether the terminal says it, and no person.
+    pub reply: bool
+}
+
+/// Shows a terminal of this thread: the server's own, by its id, or a new one that starts with a
+/// command. With `again` one that ended starts over.
+pub fn Client.open_terminal(mut c: Client, id: str, first: str, again: bool) {
+    if !c.session.on || c.thread == "" {
+        c.say("Start the thread first. Its terminals open in its folder.", false)
+        return
+    }
+    if c.shows_terminal(id, c.thread) && first == "" {
+        c.told.push(.Terminal)
+        return
+    }
+    c.hide_terminal()
+    let over = false
+    for row in around.own_terminals(c) {
+        if row.id == id && row.ended { over = true }
+    }
+    c.terminal = pane.Terminal.open(c.thread, id, c.room_columns, c.room_rows, first)
+    c.terminals.insert(c.thread.clone(), id.clone())
+    c.viewer = Viewer {}
+    c.told.push(.Terminal)
+    let worktree = js.str(c.thread_raw(), "worktreePath")
+    let env = js.object([("T3CODE_PROJECT_ROOT", js.s(c.project_root()))])
+    if worktree != "" { js.set(mut env, "T3CODE_WORKTREE_PATH", js.s(worktree)) }
+    let payload = js.object([
+        ("threadId", js.s(c.thread)),
+        ("terminalId", js.s(id)),
+        // Where its shell starts, when it has none yet.
+        ("cwd", js.s(c.folder())),
+        ("worktreePath", if worktree == "" { .Null } else { js.s(worktree) }),
+        ("cols", js.n(c.terminal.asked.cols.to_i64())),
+        ("rows", js.n(c.terminal.asked.rows.to_i64())),
+        ("env", env),
+        ("restartIfNotRunning", js.b(true)),
+        ("maxHistoryBytes", js.n(pane.PAST)),
+        ("resume", js.b(over && !again)),
+    ])
+    session.watch(mut c, "terminal", "terminal.attach", payload, act.Take { run: terminal_said, with: act.Args {} })
+    c.redraw()
+}
+
+/// Whether this terminal is the one on screen.
+pub fn Client.shows_terminal(c: Client, id: str, thread: str) -> bool { c.terminal.on && c.terminal.id == id && c.terminal.thread_id == thread }
+
+/// Takes what the server says of the terminal on screen.
+priv fn terminal_said(mut c: Client, move _with: act.Args, move item: std.json.Value) {
+    if !c.terminal.on { return }
+    let heard = c.terminal.take(item)
+    if heard.ready { c.amend_terminal() }
+    if heard.settle { c.settling = c.after(pane.SETTLE, act.of(terminal_sized)) }
+    c.send_terminal(heard.reply, true)
+    c.send_terminal(heard.send, false)
+    // Left with `exit` or ctrl+d. One that failed stays, with what it said.
+    if heard.ended && c.terminal.exit_code == 0 { c.end_terminal(c.terminal.id.clone(), c.terminal.thread_id.clone()) }
+}
+
+/// After a lost connection it goes on as it was: an ended shell stays ended, with what it said.
+priv fn Client.amend_terminal(mut c: Client) {
+    let payload: std.json.Value = .Null
+    for each in c.session.watches {
+        if each.name == "terminal" { payload = each.payload.clone() }
+    }
+    if !payload.is_object() { return }
+    js.set(mut payload, "resume", js.b(true))
+    js.set(mut payload, "cols", js.n(c.terminal.asked.cols.to_i64()))
+    js.set(mut payload, "rows", js.n(c.terminal.asked.rows.to_i64()))
+    session.amend(mut c, "terminal", payload)
+}
+
+/// Takes the size the terminal is drawn at. The server hears of it when it has stayed so for a moment.
+pub fn Client.fit_terminal(mut c: Client, columns: i64, rows: i64) {
+    c.room_columns = columns
+    c.room_rows = rows
+    if !c.terminal.fit(columns, rows) { return }
+    c.cancel(c.settling)
+    c.settling = c.after(pane.SETTLE, act.of(terminal_sized))
+}
+
+priv fn terminal_sized(mut c: Client, move _with: act.Args) {
+    c.settling = 0
+    if !c.terminal.on { return }
+    let size = c.terminal.settle()
+    c.amend_terminal()
+    let payload = js.object([
+        ("threadId", js.s(c.terminal.thread_id)),
+        ("terminalId", js.s(c.terminal.id)),
+        ("cols", js.n(size.cols.to_i64())),
+        ("rows", js.n(size.rows.to_i64())),
+    ])
+    session.call(mut c, "terminal.resize", payload, act.ignore())
+}
+
+/// Gives the program in the terminal on screen what was typed, or what the terminal answers it.
+pub fn Client.send_terminal(mut c: Client, data: str, reply: bool) {
+    let (thread, id): (str, str) = (c.terminal.thread_id.clone(), c.terminal.id.clone())
+    let waits = false
+    for each in c.writes {
+        if each.id == id && each.thread_id == thread { waits = true }
+    }
+    for part in pane.parts(data) {
+        c.writes.push(Write { thread_id: thread.clone(), id: id.clone(), data: part.clone(), reply })
+    }
+    if !waits { c.write_next(thread, id) }
+}
+
+/// Sends what is first for a terminal. One after another, so what is typed fast arrives in order.
+priv fn Client.write_next(mut c: Client, thread: str, id: str) {
+    let payload: std.json.Value = .Null
+    for each in c.writes {
+        if each.id == id && each.thread_id == thread {
+            payload = js.object([("threadId", js.s(thread)), ("terminalId", js.s(id)), ("data", js.s(each.data))])
+            if each.reply { js.set(mut payload, "reply", js.b(true)) }
+            break
+        }
+    }
+    if payload.is_object() {
+        session.call(mut c, "terminal.write", payload, act.Then { run: terminal_wrote, with: act.Args { a: thread.clone(), b: id.clone() } })
+    }
+}
+
+priv fn terminal_wrote(mut c: Client, move with: act.Args, move reply: act.Reply) {
+    for i in 0..c.writes.len() {
+        if c.writes[i].id == with.b && c.writes[i].thread_id == with.a {
+            let _ = c.writes.try_remove(i)
+            break
+        }
+    }
+    if reply.failed && c.shows_terminal(with.b, with.a) {
+        c.terminal.problem = if reply.problem == "" { "The terminal took no input." } else { reply.problem.clone() }
+        c.redraw()
+    }
+    c.write_next(with.a, with.b)
+}
+
+pub fn Client.new_terminal(mut c: Client, first: str) {
+    let own = around.own_terminals(c)
+    let number: i64 = 1
+    let id = "term-1"
+    while (c.terminal.on && c.terminal.id == id) || terminal_at(own, id) >= 0 {
+        number += 1
+        id = "term-$number"
+    }
+    c.open_terminal(id, first, false)
+}
+
+/// Where a terminal is among these, or -1.
+priv fn terminal_at(own: Vec<pane.TerminalRow>, id: str) -> i64 {
+    for i in 0..own.len() {
+        if own[i].id == id { return i.to_i64() }
+    }
+    -1
+}
+
+/// Runs one of the project's scripts, in a terminal where nothing else runs.
+pub fn Client.run_script(mut c: Client, command: str) {
+    // The space keeps it out of the shell's history, as T3 Code does.
+    c.run_in_terminal(" $command")
+}
+
+priv fn Client.run_in_terminal(mut c: Client, command: str) {
+    let typed = "${command.replace("\n", "\r")}\r"
+    for row in around.own_terminals(c) {
+        if row.busy || row.ended { continue }
+        if c.terminal.on && c.terminal.id == row.id { c.send_terminal(typed, false) } else { c.open_terminal(row.id, typed, false) }
+        return
+    }
+    c.new_terminal(typed)
+}
+
+/// Whether what is written is a command for the shell, and not a message. An image in Markdown
+/// starts alike.
+pub fn Client.shelling(c: Client) -> bool {
+    let text = c.text()
+    text.starts_with("!") && !text.starts_with("![")
+}
+
+/// Runs the command that is written after a "!", in the thread's folder on the server.
+pub fn Client.run_shell(mut c: Client) {
+    let text = c.text()
+    if c.thread == "" {
+        c.say("Start the thread first. Its commands run in its folder.", false)
+        return
+    }
+    let command = if text == "" { "" } else { format.trimmed(text[1..]).to_owned() }
+    if command == "" { return }
+    c.set_text("")
+    c.run_in_terminal(command)
+}
+
+pub fn Client.hide_terminal(mut c: Client) {
+    if !c.terminal.on { return }
+    c.cancel(c.settling)
+    c.settling = 0
+    session.unwatch(mut c, "terminal")
+    c.terminal = pane.Terminal.none()
+}
+
+pub fn Client.toggle_terminal(mut c: Client) {
+    if c.terminal.on {
+        c.hide_terminal()
+        return
+    }
+    let own = around.own_terminals(c)
+    if own.len() == 0 {
+        c.new_terminal("")
+        return
+    }
+    let last = terminal_at(own, c.terminals.get_cloned(c.thread) ?? "")
+    c.open_terminal(own[(if last < 0 { 0 } else { last }).to_u64()].id, "", false)
+}
+
+pub fn Client.step_terminal(mut c: Client, by: i64) {
+    let own = around.own_terminals(c)
+    let count = own.len().to_i64()
+    if count == 0 { return }
+    let at: i64 = if c.terminal.on { terminal_at(own, c.terminal.id) } else { -1 }
+    let next: i64 = (at + by + count) % count
+    if next >= 0 { c.open_terminal(own[next.to_u64()].id, "", false) }
+}
+
+pub fn Client.close_terminal(mut c: Client, id: str) {
+    let own = around.own_terminals(c)
+    let at = terminal_at(own, id)
+    if at < 0 || !own[at.to_u64()].busy {
+        c.end_terminal(id, c.thread.clone())
+        return
+    }
+    c.open_picker("${own[at.to_u64()].label} is still running", "Search", ending_choices, act.Args { a: id.clone(), b: c.thread.clone() })
+}
+
+priv fn ending_choices(mut c: Client, move with: act.Args) { c.picker.found = ending_choices_of(c, with) }
+
+priv fn ending_choices_of(_a: Client, with: act.Args) -> Vec<Choice> {
+    [
+        Choice { label: "Stop it and close the terminal", run: act.Act { run: end_picked, with: act.Args { a: with.a.clone(), b: with.b.clone() } } }
+        Choice { label: "Leave it running", run: act.none() }
+    ]
+}
+
+priv fn end_picked(mut c: Client, move with: act.Args) { c.end_terminal(with.a, with.b) }
+
+/// Closes a terminal for good. The next one of the thread takes its place on screen.
+pub fn Client.end_terminal(mut c: Client, id: str, thread: str) {
+    if !c.session.on || thread == "" { return }
+    if c.shows_terminal(id, thread) {
+        c.hide_terminal()
+        for row in around.own_terminals(c) {
+            if row.id == id { continue }
+            c.open_terminal(row.id, "", false)
+            break
+        }
+    }
+    let payload = js.object([("threadId", js.s(thread)), ("terminalId", js.s(id)), ("deleteHistory", js.b(true))])
+    session.call(mut c, "terminal.close", payload, reported())
+}

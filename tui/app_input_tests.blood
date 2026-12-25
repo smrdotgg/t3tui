@@ -1,0 +1,304 @@
+namespace app_input_tests
+
+const NOW: i64 = 1_798_000_000_000
+
+priv fn start() -> app.App {
+    let a = app.App.new(config.Config {}, NOW, 7)
+    a.columns = 120
+    a.sidebar_most = 80
+    a.heed()
+    a.out = []
+    a.client.out = []
+    a
+}
+
+priv fn mouse(mut a: app.App, action: keys.Action, button: keys.Button, x: i64, y: i64) {
+    a.input(keys.Key { name: .Mouse, mouse: .Some(keys.Mouse { action, button, x, y }) })
+}
+
+priv fn press(mut a: app.App, name: keys.Name) { a.input(keys.Key { name, alone: true }) }
+
+priv fn ctrl(mut a: app.App, letter: str) { a.input(keys.Key { name: .Char, text: letter.clone(), ctrl: true, alone: true }) }
+
+priv fn letter(mut a: app.App, text: str) { a.input(keys.char(text)) }
+
+/// Whether the settings were to be kept since this was asked last.
+priv fn saved(mut a: app.App) -> bool {
+    let found = false
+    for each in std.mem.replace(mut a.client.out, []) {
+        if each is .Save { found = true }
+    }
+    found
+}
+
+priv fn noted(mut a: app.App, move with: act.Args) { a.turned = with.a }
+
+/// A place one row high that writes its name to `a.turned`.
+priv fn place(mut a: app.App, group: str, x: i64, y: i64) {
+    draw.hit(mut a.hits, cells.Rect { x, y, columns: 4, rows: 1 }, cue.text(noted, group), group, draw.On { tip: "What it does" })
+}
+
+priv fn action(name: str) -> app.Action { app.Action { short: "", label: name.clone(), key: "", run: cue.text(noted, name) } }
+
+priv fn file(name: str, row: i64) -> changes.FileDiff { changes.FileDiff { name: name.clone(), row } }
+
+priv fn row(kind: str, id: str, run: str, more: str) -> str {
+    "{\"visibility\":\"local\",\"item\":{\"id\":\"$id\",\"type\":\"$kind\",\"runId\":\"$run\",\"status\":\"completed\"$more}}"
+}
+
+struct Asked {
+    id: i64
+    tag: str
+    text: str
+}
+
+/// The calls and the jobs that wait to be done, which are gone after this.
+priv fn asked(mut a: app.App) -> Vec<Asked> {
+    let out: Vec<Asked> = []
+    for each in std.mem.replace(mut a.client.out, []) {
+        match each {
+            .Call { id, tag, payload } => out.push(Asked { id, tag: tag.clone(), text: js.encode(payload) })
+            .Work { id, job } => match job {
+                .Download { path } => out.push(Asked { id, tag: "download", text: path.clone() })
+                .Shelve { name, .. } => out.push(Asked { id, tag: "shelve", text: name.clone() })
+                .Open(path) => out.push(Asked { id, tag: "open", text: path.clone() })
+                _ => {}
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+test "ctrl+c quits when it is pressed twice" {
+    let a = start()
+    ctrl(mut a, "c")
+    assert a.client.toast.text == "Press ctrl+c again to quit."
+    assert a.out.len() == 0
+    a.client.now += 1500
+    ctrl(mut a, "c")
+    assert a.out.len() == 0
+    a.client.now += 1499
+    ctrl(mut a, "c")
+    assert a.out.len() == 1 && a.out[0] is .Quit
+}
+
+test "ctrl+z stops the program where nothing takes it" {
+    let a = start()
+    a.client.connect.on = true
+    ctrl(mut a, "z")
+    assert a.out.len() == 1 && a.out[0] is .Suspend
+}
+
+test "modifiers alone change nothing" {
+    let a = start()
+    a.help = true
+    press(mut a, .Shift)
+    assert a.help
+    letter(mut a, "x")
+    assert !a.help
+}
+
+test "the help scrolls and any other key closes it" {
+    let a = start()
+    a.help = true
+    press(mut a, .PageDown)
+    press(mut a, .Up)
+    assert a.help_top == 9 && a.help
+    press(mut a, .Enter)
+    assert !a.help
+}
+
+test "ctrl+c empties a search before it closes it" {
+    let a = start()
+    a.client.picker = client.Picker { on: true }
+    letter(mut a, "a")
+    letter(mut a, "b")
+    assert a.query.value == "ab"
+    ctrl(mut a, "c")
+    assert a.client.picker.on && a.query.value == ""
+    ctrl(mut a, "c")
+    assert !a.client.picker.on && a.quit_at == 0
+}
+
+test "the changes are read by file" {
+    let a = start()
+    a.layout.rows = 12
+    a.client.viewer = client.Viewer { on: true, what: .Thread, diff: changes.Diff { lines: [], files: [file("a", 0), file("b", 20), file("c", 40)] } }
+    letter(mut a, "n")
+    assert a.viewer_top == 20
+    press(mut a, .Right)
+    assert a.viewer_top == 40
+    letter(mut a, "n")
+    assert a.viewer_top == 40
+    letter(mut a, "p")
+    assert a.viewer_top == 20
+    press(mut a, .PageUp)
+    assert a.viewer_top == 10
+    press(mut a, .Home)
+    press(mut a, .Up)
+    assert a.viewer_top == 0
+    letter(mut a, "q")
+    assert !a.client.viewer.on
+}
+
+test "the keys of a menu go around, and another one closes it" {
+    let a = start()
+    let actions: Vec<app.Action> = [action("one"), action("two")]
+    a.menu = app.Menu { on: true, x: 0, y: 0, at: -1, actions }
+    press(mut a, .Up)
+    assert a.menu.at == 1
+    press(mut a, .Tab)
+    assert a.menu.at == 0
+    press(mut a, .Down)
+    letter(mut a, " ")
+    assert !a.menu.on && a.turned == "two"
+    a.menu = app.Menu { on: true, x: 0, y: 0, at: 1, actions: [action("three")] }
+    letter(mut a, "x")
+    assert !a.menu.on && a.turned == "two"
+}
+
+test "a divider follows the button that went down on it" {
+    let a = start()
+    let before = a.client.config.sidebar_columns
+    place(mut a, "divider", 30, 0)
+    mouse(mut a, .Press, .Left, 31, 0)
+    mouse(mut a, .Drag, .Left, 49, 3)
+    assert a.resizing == "divider" && a.client.config.sidebar_columns == 50
+    mouse(mut a, .Release, .Left, 49, 3)
+    assert a.resizing == "" && a.capture.len() == 0 && saved(mut a)
+    // At the edge it hides, and is as wide as before when it shows again.
+    a.client.now += 1000
+    mouse(mut a, .Press, .Left, 31, 0)
+    mouse(mut a, .Drag, .Left, 3, 0)
+    assert !a.client.config.sidebar
+    mouse(mut a, .Release, .Left, 3, 0)
+    assert a.client.config.sidebar_columns == 50 && saved(mut a)
+    // Two clicks put it back.
+    a.client.now += 1000
+    mouse(mut a, .Press, .Left, 31, 0)
+    mouse(mut a, .Release, .Left, 31, 0)
+    a.client.now += 100
+    mouse(mut a, .Press, .Left, 31, 0)
+    assert a.client.config.sidebar_columns == config.SIDEBAR && before == config.SIDEBAR
+}
+
+test "the panel is not moved further than there is room for" {
+    let a = start()
+    a.aside.most = 60
+    a.aside.beside = true
+    a.client.config.aside = true
+    place(mut a, "aside-divider", 80, 0)
+    mouse(mut a, .Press, .Left, 80, 0)
+    mouse(mut a, .Drag, .Left, 20, 0)
+    assert a.client.config.aside_columns == 60 && a.client.config.aside
+    mouse(mut a, .Drag, .Left, 119, 0)
+    assert !a.client.config.aside
+    // The terminal lost the focus: nothing says when the button goes up.
+    a.set_focused(false)
+    assert a.capture.len() == 0 && a.resizing == "" && a.client.config.aside_columns == config.ASIDE
+    assert saved(mut a)
+}
+
+test "text is chosen in the message with the mouse" {
+    let a = start()
+    a.client.set_text("hello there")
+    a.heed()
+    let _ = a.editor.rows(40)
+    a.fields = [app.FieldArea { what: "composer", rect: cells.Rect { x: 10, y: 20, columns: 40, rows: 1 } }]
+    mouse(mut a, .Press, .Left, 10, 20)
+    assert a.capture.len() == 1
+    mouse(mut a, .Drag, .Left, 14, 20)
+    let chosen = a.editor.selected()
+    assert chosen.starts_with("hell")
+    // Another button does not end it.
+    mouse(mut a, .Release, .Right, 14, 20)
+    assert a.capture.len() == 1
+    mouse(mut a, .Release, .Left, 14, 20)
+    assert a.capture.len() == 0
+    ctrl(mut a, "c")
+    assert a.client.out.len() == 1
+    assert a.client.out[0] is .Copy(copied) && copied == chosen
+}
+
+test "a field with one line only takes the cursor" {
+    let a = start()
+    a.client.connect.on = true
+    a.client.connect.typed = "abcdef"
+    a.heed()
+    a.fields = [app.FieldArea { what: "connect", rect: cells.Rect { x: 5, y: 2, columns: 20, rows: 1 } }]
+    mouse(mut a, .Press, .Left, 8, 2)
+    assert a.address.cursor == 3 && a.capture.len() == 0
+    letter(mut a, "x")
+    assert a.address.value == "abcxdef"
+}
+
+test "with the mouse left to the terminal nothing is pressed" {
+    let a = start()
+    place(mut a, "button", 5, 5)
+    a.mouse = false
+    mouse(mut a, .Press, .Left, 6, 5)
+    assert a.turned == "" && !a.heard
+    a.mouse = true
+    mouse(mut a, .Press, .Left, 6, 5)
+    assert a.turned == "button" && a.heard
+}
+
+test "a button says what it does after a while, once until the mouse leaves" {
+    let a = start()
+    place(mut a, "button", 5, 5)
+    mouse(mut a, .Move, .Nothing, 6, 5)
+    assert a.over == "button" && !a.tip.on
+    a.tick(NOW + app.TIP_MS)
+    assert a.tip.on && a.tip.x == 6 && a.tip.over == "button"
+    press(mut a, .Shift)
+    assert a.tip.on
+    ctrl(mut a, "c")
+    assert !a.tip.on
+    mouse(mut a, .Move, .Nothing, 7, 5)
+    a.tick(NOW + 3 * app.TIP_MS)
+    assert !a.tip.on
+    mouse(mut a, .Move, .Nothing, 20, 5)
+    mouse(mut a, .Move, .Nothing, 7, 5)
+    a.tick(NOW + 6 * app.TIP_MS)
+    assert a.tip.on
+}
+
+test "scrolling keeps to a block until it is at the end" {
+    let a = start()
+    for id in ["a", "b", "c"] { a.transcript.add(transcript.Block { id: "${id}" }) }
+    a.layout.starts = [0, 30, 60]
+    a.layout.total = 100
+    a.layout.rows = 10
+    a.scroll_to(35)
+    assert a.anchor.on && a.anchor.id == "b" && a.anchor.row == 5
+    a.layout.top = 35
+    a.scroll(-6)
+    assert a.anchor.id == "a" && a.anchor.row == 29
+    a.scroll_to(90)
+    assert !a.anchor.on
+}
+
+test "the sidebar takes the keys where it is not beside the thread" {
+    let a = start()
+    a.wide = true
+    let shown = a.client.config.sidebar
+    a.toggle_sidebar()
+    assert a.client.config.sidebar != shown && !a.sidebar_focus && saved(mut a)
+    a.wide = false
+    a.aside.focus = true
+    a.toggle_sidebar()
+    assert a.sidebar_focus && !a.aside.focus && !saved(mut a)
+    a.toggle_sidebar()
+    assert !a.sidebar_focus
+}
+
+test "a section folds from the sidebar, and that is kept" {
+    let a = start()
+    let was = a.open_sections.contains("settled")
+    a.press_sidebar("section:settled")
+    assert a.open_sections.contains("settled") != was
+    assert a.client.config.open.contains("settled") != was && a.sidebar_at == "section:settled" && saved(mut a)
+    a.press_sidebar("section:settled")
+    assert a.open_sections.contains("settled") == was
+}

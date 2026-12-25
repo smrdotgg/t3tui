@@ -1,0 +1,104 @@
+/// What an app shows of a thread beside its messages: images that were sent, output, and changes.
+namespace client
+
+/// Has the app show the row of the thread that an agent began with. False when there is none.
+pub fn Client.reveal(mut c: Client, agent: str) -> bool {
+    let slot = c.kept()
+    if slot < 0 { return false }
+    let found = ""
+    for item in c.session.kept[slot.to_u64()].items {
+        if item.kind != "subagent" { continue }
+        if store.text(item.raw, "subagentId") == agent || store.text(item.raw, "nodeId") == agent || store.text(item.raw, "childNodeId") == agent {
+            found = item.id.clone()
+            break
+        }
+    }
+    if found == "" { return false }
+    c.told.push(.Row(found))
+    true
+}
+
+/// Opens an image in what this machine shows images with.
+pub fn Client.open_image(mut c: Client, name: str, move bytes: Vec<u8>) {
+    c.work(.Shelve { name: name.clone(), bytes }, act.Then { run: image_shelved, with: act.Args {} })
+}
+
+priv fn image_shelved(mut c: Client, move with: act.Args, move reply: act.Reply) {
+    if reply.failed {
+        c.say("Could not open the image: ${reply.problem}", true)
+        return
+    }
+    with.a = reply.text.clone()
+    c.open(reply.text, act.Then { run: image_opened, with })
+}
+
+priv fn image_opened(mut c: Client, move with: act.Args, move reply: act.Reply) {
+    if reply.failed || reply.on { return }
+    c.say("There is no screen here to show it on. It is at ${with.a}", true)
+}
+
+/// Opens an image that was sent.
+pub fn Client.open_sent(mut c: Client, id: str, name: str) {
+    if !c.session.on { return }
+    c.say("Opening the image.", false)
+    session.attachment(mut c, id, act.Then { run: image_sent, with: act.Args { a: name.clone() } })
+}
+
+priv fn image_sent(mut c: Client, move with: act.Args, move reply: act.Reply) {
+    if reply.failed {
+        c.say("Could not open the image: ${reply.problem}", true)
+        return
+    }
+    c.toast = Toast {}
+    c.open_image(with.a, std.mem.replace(mut reply.bytes, []))
+    c.redraw()
+}
+
+/// Asks for the colors of an image in the thread.
+pub fn Client.want_swatches(mut c: Client, id: str) {
+    if c.online() && !c.session.swatches.contains(id) { session.read_swatches(mut c, id) }
+}
+
+/// Asks for output the server held back, once for each row that is open.
+pub fn Client.want_output(mut c: Client, item: str) {
+    if c.thread == "" || !c.session.on || c.asked.contains(item) { return }
+    c.asked.push(item.clone())
+    session.load_item(mut c, c.thread.clone(), item, act.ignore())
+}
+
+priv fn title_of_changes(what: Changes) -> str {
+    match what {
+        .Turn => "Changes in the last turn"
+        .Thread => "Changes in this thread"
+        .Files => "Uncommitted changes"
+    }
+}
+
+/// Shows changes: they are read, and are then in `viewer`.
+pub fn Client.show_diff(mut c: Client, what: Changes) {
+    if !c.session.on { return }
+    let folder = c.folder()
+    // A new thread has changed nothing yet, but its folder can have changes.
+    let kind: Changes = if c.thread == "" { .Files } else { what }
+    let id = c.thread.clone()
+    c.viewer = Viewer { on: true, title: title_of_changes(kind), what: kind, thread_id: id.clone() }
+    c.told.push(.Changes)
+    let then = act.Then { run: changes_read, with: act.Args { a: id.clone(), b: title_of_changes(kind) } }
+    if kind is .Files {
+        session.uncommitted(mut c, folder, then)
+    } else {
+        session.diff(mut c, id, kind is .Thread, then)
+    }
+}
+
+priv fn changes_read(mut c: Client, move with: act.Args, move reply: act.Reply) {
+    c.redraw()
+    // Something else is shown by now.
+    if !c.viewer.on || c.viewer.thread_id != with.a || c.viewer.title != with.b { return }
+    if reply.failed {
+        c.viewer.error = reply.problem.clone()
+        return
+    }
+    c.viewer.diff = changes.read_diff(format.clean(reply.text))
+    c.viewer.loaded = true
+}

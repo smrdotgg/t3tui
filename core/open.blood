@@ -1,0 +1,235 @@
+/// Opens links, files and editors on this machine.
+namespace open
+
+priv struct EditorKind {
+    id: str
+    name: str
+    /// Its command, to tell whether this machine has it.
+    command: str
+    /// Its folder in /Applications.
+    app: str
+    /// What its links to a folder on another machine start with.
+    scheme: str
+}
+
+priv fn known() -> Vec<EditorKind> {
+    [
+        EditorKind { id: "vscode", name: "VS Code", command: "code", app: "Visual Studio Code", scheme: "vscode" },
+        EditorKind { id: "cursor", name: "Cursor", command: "cursor", app: "Cursor", scheme: "cursor" },
+        EditorKind { id: "vscode-insiders", name: "VS Code Insiders", command: "code-insiders", app: "Visual Studio Code - Insiders", scheme: "vscode-insiders" },
+        EditorKind { id: "vscodium", name: "VSCodium", command: "codium", app: "VSCodium", scheme: "vscodium" },
+        EditorKind { id: "zed", name: "Zed", command: "zed", app: "Zed", scheme: "zed" },
+    ]
+}
+
+/// JetBrains' editors, with the code its Toolbox knows them by.
+const JETBRAINS: [(str, str); 12] = [
+    ("idea", "IU"),
+    ("pycharm", "PY"),
+    ("webstorm", "WS"),
+    ("goland", "GO"),
+    ("rustrover", "RR"),
+    ("clion", "CL"),
+    ("phpstorm", "PS"),
+    ("rubymine", "RM"),
+    ("rider", "RD"),
+    ("datagrip", "DB"),
+    ("dataspell", "DS"),
+    ("aqua", "QA"),
+]
+
+/// The names of the other editors. Those not from JetBrains only the server's own machine can start.
+const OTHERS: [(str, str); 17] = [
+    ("trae", "Trae"),
+    ("kiro", "Kiro"),
+    ("antigravity", "Antigravity"),
+    ("idea", "IntelliJ IDEA"),
+    ("aqua", "Aqua"),
+    ("clion", "CLion"),
+    ("datagrip", "DataGrip"),
+    ("dataspell", "DataSpell"),
+    ("goland", "GoLand"),
+    ("phpstorm", "PhpStorm"),
+    ("pycharm", "PyCharm"),
+    ("rider", "Rider"),
+    ("rubymine", "RubyMine"),
+    ("rustrover", "RustRover"),
+    ("webstorm", "WebStorm"),
+    ("file-manager", "File Manager"),
+    ("devin", "Devin"),
+]
+
+pub fn editor_name(id: str) -> str {
+    for each in known() {
+        if each.id == id { return each.name.clone() }
+    }
+    for i in 0..OTHERS.len() {
+        if OTHERS[i].0 == id { return OTHERS[i].1.clone() }
+    }
+    id.clone()
+}
+
+priv fn installed(editor: EditorKind) -> bool needs { std.sys.Env, std.sys.Fs } {
+    let on = disk.os()
+    if on == .Mac && disk.exists("/Applications/${editor.app}.app") { return true }
+    let ends: Vec<str> = if on == .Windows { [".cmd", ".exe"] } else { [""] }
+    for folder in std.path.split_paths(disk.env("PATH")) {
+        if folder == "" { continue }
+        for end in ends {
+            if disk.exists(disk.join([folder.clone(), "${editor.command}$end"])) { return true }
+        }
+    }
+    false
+}
+
+/// Which of the known editors are on this machine, by their ids. It does the job `Editors`.
+pub fn editors() -> Vec<str> needs { std.sys.Env, std.sys.Fs } {
+    let out: Vec<str> = []
+    for each in known() {
+        if installed(each) { out.push(each.id.clone()) }
+    }
+    out
+}
+
+/// An editor for a folder on another machine, and whether it was found on this one.
+pub struct Offer {
+    pub id: str
+    pub found: bool
+}
+
+/// The editors to offer for a folder on another machine: those found here, as `editors` says, and then the rest.
+pub fn remote_editors(here: Vec<str>) -> Vec<Offer> {
+    let out: Vec<Offer> = []
+    let rest: Vec<Offer> = []
+    for each in known() {
+        let found = here.contains(each.id)
+        if found { out.push(Offer { id: each.id.clone(), found }) } else { rest.push(Offer { id: each.id.clone(), found }) }
+    }
+    out.append_move(move rest)
+    for i in 0..JETBRAINS.len() { out.push(Offer { id: JETBRAINS[i].0.clone(), found: false }) }
+    out
+}
+
+/// The code of an editor of JetBrains, or "".
+priv fn product(id: str) -> str {
+    for i in 0..JETBRAINS.len() {
+        if JETBRAINS[i].0 == id { return JETBRAINS[i].1.clone() }
+    }
+    ""
+}
+
+pub fn is_jet_brains(id: str) -> bool { product(id) != "" }
+
+/// How an editor on this machine reaches a server's folders through SSH.
+@derive(Eq, Show)
+pub struct Route {
+    pub host: str = ""
+    pub user: str = ""
+}
+
+/// `you@server` as its two parts.
+pub fn route_of(target: str) -> Route {
+    let at = target.rfind("@") catch { _ => return Route { host: target.clone() } }
+    Route { host: target[at + 1..].clone(), user: target[0..at].clone() }
+}
+
+/// A text as a part of a link, as JavaScript's encodeURIComponent writes it.
+pub fn encoded(value: str) -> str {
+    let out = ""
+    for i in 0..value.len() {
+        let c = value.byte(i)
+        let plain = c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9'
+        let mark = c >= '\'' && c <= '*' || c == '-' || c == '_' || c == '.' || c == '!' || c == '~'
+        if plain || mark {
+            out.push_byte(c)
+        } else {
+            out.push("%")
+            out.push_byte(std.enc.hex_digit_upper((c >> 4).to_u64()))
+            out.push_byte(std.enc.hex_digit_upper((c & 15).to_u64()))
+        }
+    }
+    out
+}
+
+/// A path as a part of a link, which keeps its slashes.
+priv fn encoded_path(path: str) -> str {
+    let parts: Vec<str> = []
+    for each in path.split("/") { parts.push(encoded(each)) }
+    std.text.join(parts, "/")
+}
+
+/// A link that opens a folder on another machine in an editor on this one, over SSH. With a `place`,
+/// as ":3:1", it opens a file.
+pub fn remote_url(id: str, route: Route, path: str, place: str) -> str {
+    let posix = path.replace("\\", "/")
+    let code = product(id)
+    if code != "" {
+        let out = "jetbrains://gateway/ssh/environment?h=${encoded(route.host)}&launchIde=true&ideHint=$code&projectHint=${encoded(posix)}"
+        if route.user != "" { out.push("&u=${encoded(route.user)}") }
+        return out
+    }
+    let rooted = if posix.starts_with("/") { posix.clone() } else { "/$posix" }
+    if id == "zed" {
+        let user = if route.user == "" { "" } else { "${encoded(route.user)}@" }
+        let on_c = rooted.starts_with("/C:/") || rooted.starts_with("/c:/")
+        let inside = if on_c { rooted[3..].clone() } else { rooted.clone() }
+        return "zed://ssh/$user${encoded(route.host)}${encoded_path(inside)}"
+    }
+    let scheme = "vscode"
+    for each in known() {
+        if each.id == id { scheme = each.scheme.clone() }
+    }
+    let target = if route.user == "" { route.host.clone() } else { "${route.user}@${route.host}" }
+    if target.contains("+") {
+        // Remote-SSH splits on "+", and takes a name with one in it only like this.
+        let named = js.object([("hostName", js.s(route.host))])
+        if route.user != "" { js.set(mut named, "user", js.s(route.user)) }
+        target = std.enc.hex_str(std.bytes.of_str(named.encode()))
+    }
+    "$scheme://vscode-remote/ssh-remote+${encoded(target)}${encoded_path(rooted)}${if place == "" { "?windowId=_blank" } else { place }}"
+}
+
+priv fn in_wsl() -> bool needs { std.sys.Env } { disk.env("WSL_DISTRO_NAME") != "" }
+
+/// Whether links opened here would open on the person's own screen.
+pub fn has_screen() -> bool needs { std.sys.Env } {
+    if disk.env("SSH_CONNECTION") != "" || disk.env("SSH_TTY") != "" { return false }
+    if disk.os() == .Linux && !in_wsl() { return disk.env("DISPLAY") != "" || disk.env("WAYLAND_DISPLAY") != "" }
+    true
+}
+
+/// The command that opens a link the way a click on it would.
+pub fn opener(on: disk.Os, wsl: bool, url: str) -> disk.Run {
+    if on == .Windows {
+        // Not `start`, for which cmd would read the link's & and % as its own.
+        return disk.Run { program: "rundll32.exe", args: ["url.dll,FileProtocolHandler", url.clone()] }
+    }
+    if on == .Mac { return disk.Run { program: "open", args: [url.clone()] } }
+    if wsl {
+        return disk.Run { program: "/mnt/c/Windows/System32/rundll32.exe", args: ["url.dll,FileProtocolHandler", url.clone()] }
+    }
+    disk.Run { program: "xdg-open", args: [url.clone()] }
+}
+
+/// A file on this machine, as what opens it knows it: Windows opens those of WSL, by a path of its own.
+pub fn openable(path: str) -> str needs { std.sys.Env } {
+    let distro = disk.env("WSL_DISTRO_NAME")
+    if distro == "" { return path.clone() }
+    "\\\\wsl.localhost\\$distro${path.replace("/", "\\")}"
+}
+
+/// Some openers stay for as long as what they opened, so one that has not failed by then did not.
+const PATIENCE: u64 = 3_000_000_000
+
+/// Opens a link or a file on this machine. False when nothing here can. It does the job `Open`.
+pub fn open_url(url: str) -> bool needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    if !has_screen() { return false }
+    let on = disk.os()
+    let wsl = on == .Linux && in_wsl()
+    let what = opener(on, wsl, url)
+    let .Some(program) = disk.find(what.program) else { return false }
+    let child = std.sys.spawn_io(disk.command(what, program), disk.alone()) catch { _ => return false }
+    let ended = child.wait_within(PATIENCE) catch { _ => .None }
+    disk.leave(move child)
+    if ended is .Some(status) { status == .Code(0) || on == .Windows || wsl } else { true }
+}
