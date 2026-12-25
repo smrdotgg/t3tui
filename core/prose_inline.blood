@@ -1,29 +1,21 @@
 /// The inline parts of Markdown: code, strong and emphasis, strikethrough and links.
-namespace markdown
+namespace prose
 
 // What a run of text is, as flags.
-const STRONG: i64 = 1
-const EMPHASIS: i64 = 2
-const CODE: i64 = 4
-const STRIKE: i64 = 8
-const LINK: i64 = 16
-const HEADING: i64 = 32
-const MUTED: i64 = 64
-const ACCENT: i64 = 128
+pub const STRONG: i64 = 1
+pub const EMPHASIS: i64 = 2
+pub const CODE: i64 = 4
+pub const STRIKE: i64 = 8
+pub const LINK: i64 = 16
+pub const HEADING: i64 = 32
+pub const MUTED: i64 = 64
+pub const ACCENT: i64 = 128
 
 const MAX_INLINE_DEPTH: i64 = 32
 /// How deep a link address's parentheses may nest.
 const MAX_LINK_DEPTH: i64 = 32
 /// How long a title's quote may run.
 const MAX_TITLE: u64 = 4096
-
-/// A run of text and its flags, before it's wrapped.
-priv struct Piece {
-    text: str
-    flags: i64
-    /// Where a link goes, or "".
-    url: str = ""
-}
 
 /// Marks that Unicode counts as alphabetic but not as letters: from, to.
 const MARKS: [u32; 312] = [
@@ -56,20 +48,6 @@ priv fn is_alphanumeric(c: u32) -> bool {
         if MARKS[middle * 2 + 1] < c { low = middle + 1 } else { high = middle }
     }
     low >= MARKS.len() / 2 || c < MARKS[low * 2]
-}
-
-/// The code point that ends at `at`, or 0 at the start.
-priv fn point_before(s: str, at: u64) -> u32 {
-    if at == 0 { return 0 }
-    let from: u64 = at - 1
-    while from > 0 && s.byte(from) & 0xc0 == 0x80 { from -= 1 }
-    let (c, _): (u32, u64) = glyph.point_at(s, from)
-    c
-}
-
-priv fn point_of(s: str, at: u64) -> u32 {
-    let (c, _): (u32, u64) = glyph.point_at(s, at)
-    c
 }
 
 /// The length of the run of `b` at `at`, counted up to `most`.
@@ -259,8 +237,8 @@ priv fn address_at(s: str, start: u64, mut ahead: Ahead) -> Address {
     Address { url: unescaped(trimmed(s[start..std.num.min(title, end)])), end }
 }
 
-/// Draws a link or image: its text links to the address, and the address follows in muted text.
-/// With no text, the address is the linked text. A `#fragment` has no target.
+/// A link or image: its text links to the address, and the address follows as a `MUTED` piece, which an
+/// app that has another way to show it leaves out. With no text, the address is the linked text. A `#fragment` has no target.
 priv fn emit_link(label: str, url: str, flags: i64, mut out: Vec<Piece>, depth: i64) {
     let linked = !url.is_empty() && !url.starts_with("#")
     if label.is_empty() {
@@ -283,9 +261,9 @@ priv fn closer_of(s: str, b: u8, run: u64, from: u64, mut cursors: [u64; 9]) -> 
     let scan: u64 = std.num.max(cursors[slot], from)
     // A closer follows text, not a space, and for `_` no letter or digit follows it.
     while scan + run <= s.len() {
-        if s.byte(scan) == b && run_at(s, scan, b, run) == run && !glyph.is_space(point_before(s, scan)) {
+        if s.byte(scan) == b && run_at(s, scan, b, run) == run && !glyph.is_space(glyph.point_before(s, scan)) {
             let next = byte_at(s, scan + run)
-            if next != b && !(b == '_' && is_alphanumeric(point_of(s, scan + run))) {
+            if next != b && !(b == '_' && is_alphanumeric(glyph.point_of(s, scan + run))) {
                 cursors[slot] = scan + 1
                 return scan
             }
@@ -395,7 +373,7 @@ priv fn inline(s: str, flags: i64, mut out: Vec<Piece>, depth: i64) {
             let run = run_at(s, index, b, 3)
             let start: u64 = index + run
             // `_` inside a word, like snake_case, is text; so is a marker before a space.
-            let opens = start < s.len() && !glyph.is_space(point_of(s, start)) && !(b == '_' && index > 0 && is_alphanumeric(point_before(s, index)))
+            let opens = start < s.len() && !glyph.is_space(glyph.point_of(s, start)) && !(b == '_' && index > 0 && is_alphanumeric(glyph.point_before(s, index)))
                 && !(b == '~' && run != 2)
             if opens {
                 let close = closer_of(s, b, run, start, mut cursors)

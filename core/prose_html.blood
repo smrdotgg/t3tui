@@ -1,5 +1,5 @@
 /// The HTML in Markdown: which lines start a block of it, and its text without the tags.
-namespace markdown
+namespace prose
 
 /// Where a search found nothing: past every index.
 const NOWHERE: u64 = 0xffffffffffffffff

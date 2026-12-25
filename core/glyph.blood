@@ -56,6 +56,21 @@ pub fn point_at(s: str, at: u64) -> (u32, u64) {
     (c, at + d.len)
 }
 
+/// The code point that ends at `at`, or 0 at the start.
+pub fn point_before(s: str, at: u64) -> u32 {
+    if at == 0 { return 0 }
+    let from: u64 = at - 1
+    while from > 0 && s.byte(from) & 0xc0 == 0x80 { from -= 1 }
+    let (c, _): (u32, u64) = point_at(s, from)
+    c
+}
+
+/// The code point at `at`.
+pub fn point_of(s: str, at: u64) -> u32 {
+    let (c, _): (u32, u64) = point_at(s, at)
+    c
+}
+
 /// The character that starts at `at`.
 pub fn step(s: str, at: u64) -> Step {
     let first = s.byte(at)

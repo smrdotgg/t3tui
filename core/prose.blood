@@ -1,5 +1,75 @@
-/// The blocks of Markdown: what each line starts, and how each block is laid out.
-namespace markdown
+/// Reads Markdown as agents write it: paragraphs, headings, lists and task lists, quotes, code blocks,
+/// tables, rules, and the inline code, strong, emphasis, strikethrough and links in them. An app lays out
+/// what this gives.
+namespace prose
+
+/// Deeper quotes and list items are read as text: hostile input must not exhaust the stack.
+const MAX_NESTING: i64 = 16
+
+/// A run of text that looks the same.
+pub struct Piece {
+    pub text: str
+    /// What it is: `STRONG`, `EMPHASIS` and the others, added up.
+    pub flags: i64
+    /// Where a link goes, or "".
+    pub url: str = ""
+}
+
+@derive(Copy, Eq, Show)
+pub enum Kind {
+    /// `parts` are its lines: one, and one more for each hard break.
+    Text
+    /// `parts` has its one line, and `level` is from 1 to 6.
+    Heading
+    /// `lines` are of code, in the language that `name` says, or "".
+    Code
+    Rule
+    /// `blocks` is what is quoted.
+    Quote
+    List
+    /// `rows` starts with the one of its head.
+    Table
+    /// Raw HTML, without its tags: `parts` has one text, or none.
+    Html
+}
+
+/// An item of a list.
+pub struct Entry {
+    /// The number before it, with the mark after that, or "" where it has a bullet.
+    pub number: str = ""
+    /// Whether it is a task, and whether that is done.
+    pub task: bool = false
+    pub done: bool = false
+    pub blocks: Vec<Block> = []
+}
+
+pub struct Block {
+    pub kind: Kind
+    /// Whether it stands apart from the one before it: in a list, only where the source has a blank line.
+    pub apart: bool = true
+    pub level: i64 = 0
+    pub name: str = ""
+    pub parts: Vec<Vec<Piece>> = []
+    pub lines: Vec<str> = []
+    pub blocks: Vec<Block> = []
+    pub entries: Vec<Entry> = []
+    pub rows: Vec<Vec<Vec<Piece>>> = []
+    /// Where the cells of each column go: -1 left, 0 in the middle, 1 right.
+    pub sides: Vec<i64> = []
+}
+
+/// The blocks of a text.
+pub fn read(source: str) -> Vec<Block> {
+    let whole = source.replace("\r\n", "\n").replace("\r", "\n")
+    blocks(whole.split("\n"), 0, 0)
+}
+
+/// The inline parts of one text.
+pub fn pieces(move source: str, flags: i64) -> Vec<Piece> {
+    let out: Vec<Piece> = []
+    inline(source, flags, mut out, 0)
+    out
+}
 
 /// Whether a text has none of the two characters that end a line only for a regular expression.
 priv fn is_one_line(s: str, from: u64) -> bool {
@@ -145,118 +215,28 @@ priv fn cells_of(line: str) -> Vec<str> {
     cells
 }
 
-/// Shrinks columns until their sum fits `room`, keeping every column at or above its floor: down
-/// to a level that all of them share, with what is left over for the last ones.
-priv fn fit_widths(widths: Vec<i64>, floors: Vec<i64>, room: i64) -> Vec<i64> {
-    let cap: i64 = 0
-    for width in widths { cap = std.num.max(cap, width) }
-    if total_at(widths, floors, cap) > room {
-        let low: i64 = 0
-        let high: i64 = cap
-        while low < high {
-            let middle: i64 = (low + high + 1) / 2
-            if total_at(widths, floors, middle) <= room { low = middle } else { high = middle - 1 }
-        }
-        cap = low
-    }
+/// Where the cells go that a table's divider is over.
+priv fn sides_of(divider: str) -> Vec<i64> {
     let out: Vec<i64> = []
-    for i in 0..widths.len() { out.push(std.num.max(floors[i], std.num.min(widths[i], cap))) }
-    let raised: i64 = room - total_at(widths, floors, cap)
-    let column: u64 = out.len()
-    while column > 0 && raised > 0 {
-        column -= 1
-        if widths[column] > cap && floors[column] <= cap {
-            out[column] = cap + 1
-            raised -= 1
-        }
+    for cell in cells_of(divider) {
+        let left = cell.starts_with(":")
+        let right = cell.ends_with(":")
+        out.push(if left && right { 0 } else if right { 1 } else { -1 })
     }
     out
 }
 
-priv fn total_at(widths: Vec<i64>, floors: Vec<i64>, cap: i64) -> i64 {
-    let total: i64 = 0
-    for i in 0..widths.len() { total += std.num.max(floors[i], std.num.min(widths[i], cap)) }
-    total
-}
-
-priv fn spaces(count: i64) -> str { " ".repeat(std.num.max(0i64, count).to_u64()) }
-
-/// A table with a rule under its head and ` │ ` between its columns.
-priv fn table(rows: Vec<Vec<str>>, columns: i64, mut out: Vec<Vec<ink.Span>>, mut styles: ink.Styles) {
+/// A table's rows, each as long as the longest.
+priv fn table(source: Vec<Vec<str>>) -> Vec<Vec<Vec<Piece>>> {
     let count: u64 = 0
-    for row in rows { count = std.num.max(count, row.len()) }
-    let widths: Vec<i64> = Vec.filled(count, 1)
-    let pieces: Vec<Vec<Vec<Piece>>> = []
-    for at in 0..rows.len() {
+    for row in source { count = std.num.max(count, row.len()) }
+    let out: Vec<Vec<Vec<Piece>>> = []
+    for at in 0..source.len() {
         let cells: Vec<Vec<Piece>> = []
         for column in 0..count {
-            let cell: Vec<Piece> = []
-            if column < rows[at].len() { inline(rows[at][column], if at == 0 { STRONG } else { 0 }, mut cell, 0) }
-            let whole = ""
-            for piece in cell { whole.push(piece.text) }
-            widths[column] = std.num.max(widths[column], glyph.width(whole))
-            cells.push(cell)
+            cells.push(if column < source[at].len() { pieces(source[at][column].clone(), if at == 0 { STRONG } else { 0 }) } else { [] })
         }
-        pieces.push(cells)
-    }
-    let floors: Vec<i64> = []
-    for width in widths { floors.push(std.num.min(3, width)) }
-    widths = fit_widths(widths, floors, columns - 3 * (count.to_i64() - 1))
-    let muted = style_of(MUTED, "", mut styles)
-    for at in 0..pieces.len() {
-        let wrapped: Vec<Vec<Vec<ink.Span>>> = []
-        let height: u64 = 0
-        for column in 0..count {
-            let cell = flow(pieces[at][column], widths[column], mut styles)
-            height = std.num.max(height, cell.len())
-            wrapped.push(cell)
-        }
-        for y in 0..height {
-            let line: Vec<ink.Span> = []
-            for column in 0..count {
-                if column > 0 { line.push(ink.Span { text: " │ ", style: muted }) }
-                let used: i64 = 0
-                if y < wrapped[column].len() {
-                    used = glyph.width(ink.plain(wrapped[column][y]))
-                    for span in wrapped[column][y] { line.push(span.clone()) }
-                }
-                if column + 1 < count { line.push(ink.Span { text: spaces(widths[column] - used), style: 0 }) }
-            }
-            out.push(line)
-        }
-        if at == 0 {
-            let rules: Vec<str> = []
-            for width in widths { rules.push("─".repeat(width.to_u64())) }
-            out.push([ink.Span { text: std.text.join(rules, "─┼─"), style: muted }])
-        }
-    }
-}
-
-/// Code keeps its spaces: it's broken between characters, never at them.
-priv fn code(lines: Vec<str>, columns: i64, mut styles: ink.Styles) -> Vec<Vec<ink.Span>> {
-    let out: Vec<Vec<ink.Span>> = []
-    let style = style_of(CODE, "", mut styles)
-    let room: i64 = std.num.max(1, columns)
-    for line in lines {
-        let text = line.replace("\t", "  ")
-        if text.is_empty() {
-            out.push([])
-            continue
-        }
-        let start: u64 = 0
-        let used: i64 = 0
-        let at: u64 = 0
-        while at < text.len() {
-            let step = glyph.step(text, at)
-            if used + step.width > room && used > 0 {
-                out.push([ink.Span { text: text[start..at].clone(), style }])
-                start = at
-                used = 0
-            }
-            used += step.width
-            at = step.end
-        }
-        out.push([ink.Span { text: text[start..].clone(), style }])
+        out.push(cells)
     }
     out
 }
@@ -310,38 +290,62 @@ priv fn item_body(source: Vec<str>, item: Item, mut index: u64, mut body: Vec<st
     }
 }
 
+/// A paragraph's lines as one text: soft breaks are spaces, a hard break is a line of its own.
+priv fn paragraphs(lines: Vec<str>) -> Vec<str> {
+    let parts: Vec<str> = []
+    let current: Vec<str> = []
+    for line in lines {
+        let content = trimmed(line)
+        if content.ends_with("\\") { content = content[0..content.len() - 1].clone() }
+        if !current.is_empty() || !content.is_empty() { current.push(content) }
+        if line.ends_with("  ") || line.ends_with("\\") {
+            parts.push(std.text.join(current, " "))
+            current = []
+        }
+    }
+    if !current.is_empty() { parts.push(std.text.join(current, " ")) }
+    parts
+}
+
+priv fn parts_of(lines: Vec<str>) -> Vec<Vec<Piece>> {
+    let out: Vec<Vec<Piece>> = []
+    for part in paragraphs(lines) { out.push(pieces(part.clone(), 0)) }
+    out
+}
+
 /// The items of one list, each with the lines indented under it.
-priv fn list(source: Vec<str>, first: Item, mut index: u64, columns: i64, depth: i64, nesting: i64, mut out: Vec<Vec<ink.Span>>, mut styles: ink.Styles) {
-    let muted = style_of(MUTED, "", mut styles)
+priv fn list(source: Vec<str>, first: Item, mut index: u64, depth: i64, nesting: i64) -> Vec<Entry> {
+    let out: Vec<Entry> = []
     while index < source.len() {
         let item = item_of(source[index])
-        if !item.on || item.indent != first.indent || item.kind != first.kind { return }
+        if !item.on || item.indent != first.indent || item.kind != first.kind { break }
         let content = source[index][item.from..].clone()
-        let marker = if item.ordered { source[index][item.indent..item.end].clone() } else { BULLETS[(depth % 3).to_u64()].clone() }
+        let entry = Entry { number: if item.ordered { source[index][item.indent..item.end].clone() } else { "" } }
         let tick = byte_at(content, 1)
         if content.starts_with("[") && (tick == ' ' || tick == 'x' || tick == 'X') && byte_at(content, 2) == ']' {
             let from = skip_space(content, 3)
             if from > 3 {
-                marker = if tick == ' ' { "☐" } else { "☑" }
+                entry.task = true
+                entry.done = tick != ' '
                 content = content[from..].clone()
             }
         }
         let body: Vec<str> = [content]
         index += 1
         item_body(source, item, mut index, mut body)
-        let width: i64 = glyph.width(marker) + 1
-        let inner = blocks(body, columns - width, depth + 1, nesting + 1, mut styles)
-        prefixed(inner, ink.Span { text: "$marker ", style: muted }, ink.Span { text: spaces(width), style: 0 }, mut out)
+        entry.blocks = blocks(body, depth + 1, nesting + 1)
+        out.push(entry)
         while index < source.len() && is_blank(source[index]) {
             let next = item_of(line_at(source, index + 1))
             if !next.on || next.indent != first.indent || next.kind != first.kind { break }
             index += 1
         }
     }
+    out
 }
 
-/// A block of HTML, which is raw: its text is not Markdown, so it is laid out as it is.
-priv fn html_block(source: Vec<str>, html: Html, mut index: u64, columns: i64, mut out: Vec<Vec<ink.Span>>, mut styles: ink.Styles) {
+/// A block of HTML, which is raw: its text is not Markdown, so it is given as it is.
+priv fn html_block(source: Vec<str>, html: Html, mut index: u64) -> Vec<Vec<Piece>> {
     let parts: Vec<str> = []
     while index < source.len() {
         let line = source[index].clone()
@@ -352,18 +356,14 @@ priv fn html_block(source: Vec<str>, html: Html, mut index: u64, columns: i64, m
         if closed { break }
     }
     let plain = trimmed(plain_html(std.text.join(parts, " ")))
-    if plain.is_empty() { return }
-    let pieces: Vec<Piece> = [Piece { text: plain, flags: 0 }]
-    out.append_move(flow(pieces, columns, mut styles))
+    if plain.is_empty() { return [] }
+    [[Piece { text: plain, flags: 0 }]]
 }
 
-priv fn blocks(source: Vec<str>, columns: i64, depth: i64, nesting: i64, mut styles: ink.Styles) -> Vec<Vec<ink.Span>> {
-    let out: Vec<Vec<ink.Span>> = []
-    if nesting >= MAX_NESTING {
-        // Lay the rest out as text, markers and all, so the words still show.
-        for part in paragraphs(source) { prose(part, 0, columns, mut out, mut styles) }
-        return out
-    }
+priv fn blocks(source: Vec<str>, depth: i64, nesting: i64) -> Vec<Block> {
+    let out: Vec<Block> = []
+    // Give the rest as text, markers and all, so the words still show.
+    if nesting >= MAX_NESTING { return [Block { kind: .Text, apart: false, parts: parts_of(source) }] }
     let blank = false
     let index: u64 = 0
     while index < source.len() {
@@ -373,11 +373,12 @@ priv fn blocks(source: Vec<str>, columns: i64, depth: i64, nesting: i64, mut sty
             index += 1
             continue
         }
-        // Blocks are a blank row apart; inside a list item, only where the source had a blank line.
-        if !out.is_empty() && (depth == 0 || blank) { out.push([]) }
+        let apart = depth == 0 || blank
         blank = false
         let fence = fence_of(line)
         if !fence.is_empty() {
+            let after = trimmed(line[indented(line) + fence.len()..])
+            let name = after[0..after.find(" ") ?? after.len()].clone()
             let body: Vec<str> = []
             index += 1
             while index < source.len() && !trimmed(source[index]).starts_with(fence) {
@@ -385,23 +386,24 @@ priv fn blocks(source: Vec<str>, columns: i64, depth: i64, nesting: i64, mut sty
                 index += 1
             }
             index += 1
-            let edge = ink.Span { text: "  ", style: 0 }
-            prefixed(code(body, columns - 2, mut styles), edge, edge, mut out)
+            out.push(Block { kind: .Code, apart, name, lines: body })
             continue
         }
         let html = html_kind(line)
         if html.on {
-            html_block(source, html, mut index, columns, mut out, mut styles)
+            let parts = html_block(source, html, mut index)
+            out.push(Block { kind: .Html, apart, parts })
             continue
         }
         let heading = heading_of(line)
         if heading.level > 0 {
-            prose(line[heading.from..heading.to].clone(), if heading.level == 1 { HEADING | ACCENT } else { HEADING }, columns, mut out, mut styles)
+            let part = pieces(line[heading.from..heading.to].clone(), if heading.level == 1 { HEADING | ACCENT } else { HEADING })
+            out.push(Block { kind: .Heading, apart, level: heading.level.to_i64(), parts: [part] })
             index += 1
             continue
         }
         if is_rule(line) {
-            out.push([ink.Span { text: "─".repeat(std.num.max(1i64, columns).to_u64()), style: style_of(MUTED, "", mut styles) }])
+            out.push(Block { kind: .Rule, apart })
             index += 1
             continue
         }
@@ -412,30 +414,24 @@ priv fn blocks(source: Vec<str>, columns: i64, depth: i64, nesting: i64, mut sty
                 body.push(if from == NOWHERE { source[index].clone() } else { source[index][from..].clone() })
                 index += 1
             }
-            let muted = style_of(MUTED, "", mut styles)
-            let inner = blocks(body, columns - 2, depth, nesting + 1, mut styles)
-            for y in 0..inner.len() {
-                for x in 0..inner[y].len() {
-                    if inner[y][x].style == 0 { inner[y][x].style = muted }
-                }
-            }
-            let bar = ink.Span { text: "│ ", style: muted }
-            prefixed(inner, bar, bar, mut out)
+            out.push(Block { kind: .Quote, apart, blocks: blocks(body, depth, nesting + 1) })
             continue
         }
         let item = item_of(line)
         if item.on {
-            list(source, item, mut index, columns, depth, nesting, mut out, mut styles)
+            let entries = list(source, item, mut index, depth, nesting)
+            out.push(Block { kind: .List, apart, entries })
             continue
         }
         if line.contains("|") && is_divider(line_at(source, index + 1)) {
+            let sides = sides_of(source[index + 1])
             let rows: Vec<Vec<str>> = [cells_of(line)]
             index += 2
             while index < source.len() && source[index].contains("|") {
                 rows.push(cells_of(source[index]))
                 index += 1
             }
-            table(rows, columns, mut out, mut styles)
+            out.push(Block { kind: .Table, apart, rows: table(rows), sides })
             continue
         }
         // A paragraph: up to a blank line, or a line that starts another block.
@@ -445,7 +441,7 @@ priv fn blocks(source: Vec<str>, columns: i64, depth: i64, nesting: i64, mut sty
             body.push(source[index].clone())
             index += 1
         }
-        for part in paragraphs(body) { prose(part, 0, columns, mut out, mut styles) }
+        out.push(Block { kind: .Text, apart, parts: parts_of(body) })
     }
     out
 }
