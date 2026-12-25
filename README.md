@@ -7,6 +7,8 @@ A terminal client for [T3 Code](https://github.com/pingdotgg/t3code). It runs on
   <img alt="A thread in t3tui, with the threads at the left, and its branch, tasks, agents, side chats and terminals at the right" src="docs/aside.svg">
 </picture>
 
+Here too is [T3 Desk](#t3-desk), the same client as a desktop app.
+
 ## Install
 
 macOS 14 or newer, and Linux:
@@ -189,6 +191,57 @@ Approvals and the agent's questions appear above the message box and are answere
 
 For scripts, `t3tui threads` prints each thread's title, project, and state, separated by tabs.
 
+## T3 Desk
+
+The same client as an app for the desktop, for macOS, Linux, and Windows. It looks and works much like T3 Code's own app, and it is one program that draws its window on the graphics card, without a browser in it.
+
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="docs/desk-light.png">
+  <img alt="T3 Desk: the threads at the left, a thread where the agent works, and its changes at the right" src="docs/desk.png">
+</picture>
+
+macOS 14 or newer, and Linux:
+
+```sh
+curl -fsSL https://github.com/smrdotgg/t3tui/releases/latest/download/install-desk.sh | sh
+```
+
+Windows, in PowerShell:
+
+```powershell
+irm https://github.com/smrdotgg/t3tui/releases/latest/download/install-desk.ps1 | iex
+```
+
+It comes to your applications or the Start menu, for you alone. Run the same line again to update it. To remove it, end the first with `| sh -s remove`, or put `$env:T3DESK_REMOVE = 1;` before the second. Linux needs the C library of Ubuntu 22.04 or newer, a driver for Vulkan, and what GNOME and KDE stand on themselves: HarfBuzz, FreeType, Fontconfig, xkbcommon, and the client libraries of Wayland and X.
+
+Connect with `you@server`, for which it needs what [SSH](#connect) needs above, or with a pairing link. It shares its servers with t3tui, so one that you paired in either is in both.
+
+It opens where you left it. What you wrote and did not send is kept with the tokens, readable only by you, and so are the files with it.
+
+| Key | |
+| --- | --- |
+| `ctrl+k` | Threads, commands, and settings |
+| `ctrl+n` | New thread |
+| `ctrl+f` | Find in the thread. With `shift`, search all threads |
+| `ctrl+d` | What changed |
+| `ctrl+j` | The terminals |
+| `ctrl+b` | Hide the sidebar, and show it. With `alt`, the panel at the right |
+| `enter` | Send, or steer the agent while it works |
+| `ctrl+enter` | Queue the message while the agent works |
+| `esc` | Stop the agent, where nothing is written |
+| `ctrl+=` `ctrl+-` | Larger and smaller |
+
+On a Mac it is `⌘` instead of `ctrl`. The palette shows the other keys beside their commands, and every button names its own.
+
+What it does not have yet:
+
+- **Everywhere.** The file browser, the browser preview, terminals side by side, and a view for images: those open in your own app for them. It does not update itself.
+- **Mouse.** The right button does nothing, as Blood's windows do not pass it on. What T3 Code has there is behind the `…` of a thread and below each message. For the same reason files can't be dropped on it: use the paper clip, or paste them.
+- **Screen readers.** They can read the buttons and the threads on macOS and Windows, but not the fields you write in, and nothing on Linux.
+- **Linux.** Under Wayland, input methods such as those for Chinese and Japanese do not work. Emoji have no color. Pasting images and files needs `wl-clipboard` or `xclip`. `ctrl+q` closes the window from a terminal too.
+- **Windows.** Emoji have no color here either, and there are no notifications.
+- **macOS.** The app is not signed with an account at Apple. The installer above does without, but if a browser downloaded the package, macOS refuses to open it.
+
 ## Limits
 
 - Images and files show as a line with their name. Pasting them needs t3tui to run on the machine whose clipboard you use, and on Linux `wl-clipboard` or `xclip`.
@@ -210,14 +263,32 @@ sh scripts/get-blood.sh ~/blood    # the compiler, for Linux and for Macs with A
 export PATH="$HOME/blood:$PATH"    # it needs Clang too
 blood pkg fetch
 blood check
-blood test
+blood test core tui
 mkdir -p dist
 blood build --dev tui/main.blood -o dist/t3tui    # in a minute, and slower than a release
 npm ci --prefix scripts && node scripts/smoke.mjs dist/t3tui
 ```
 
-There are two packages. [core](core) is a client of T3 Code without a screen: threads, messages, models, Git, terminals, settings, and the connection. [tui](tui) shows it in a terminal, and has what only a terminal app has: which key does what, the mouse, and what is drawn where. The core never uses anything of the app, which `sh scripts/core-alone.sh` checks, so another app can be built on it.
+There are three packages. [core](core) is a client of T3 Code without a screen: threads, messages, models, Git, terminals, settings, and the connection. [tui](tui) shows it in a terminal, and has what only a terminal app has: which key does what, the mouse, and what is drawn where. [desktop](desktop) is T3 Desk, on the same core. The core never uses anything of the two apps, which `sh scripts/core-alone.sh` checks.
 
-Both are a state that knows no clock, network or terminal. [core/client.blood](core/client.blood) takes what a person did and what the server said. It leaves what it wants done in one list, and what the app has to show in another. [tui/app.blood](tui/app.blood) does the same for keys. [tui/stage.blood](tui/stage.blood) is the terminal, [core/net.blood](core/net.blood) the connection, and [core/worker.blood](core/worker.blood) all that takes time. So `sh scripts/replay.sh` can play whole sessions to the app, and compares each screen with what t3tui showed when it was written in TypeScript, up to version 0.7.21.
+Each is a state that knows no clock, network or screen. [core/client.blood](core/client.blood) takes what a person did and what the server said. It leaves what it wants done in one list, and what the app has to show in another. [tui/app.blood](tui/app.blood) and [desktop/gui.blood](desktop/gui.blood) do the same for keys and the mouse. [tui/stage.blood](tui/stage.blood) is the terminal, [desktop/win.blood](desktop/win.blood) the window, [core/net.blood](core/net.blood) the connection, and [core/worker.blood](core/worker.blood) all that takes time. So `sh scripts/replay.sh` can play whole sessions to t3tui, and compares each screen with what t3tui showed when it was written in TypeScript, up to version 0.7.21.
+
+T3 Desk is drawn with `ui`, the package for windows that comes with Blood. On a Mac it builds with nothing more. On Linux, [a script](scripts/desk-setup.sh) installs the headers of the system's libraries, [wgpu-native](https://github.com/gfx-rs/wgpu-native), and [a wrapper for Clang](scripts/ui-cc.sh) that Blood needs until [#229](https://github.com/anomalyco/blood/issues/229) is fixed.
+
+```sh
+sh scripts/desk-setup.sh    # on Ubuntu 24.04 and Debian 13, or newer
+export BLOOD_CC=/usr/lib/llvm-19/bin/clang-ui    # as it says at its end
+blood test desktop
+blood build --dev t3desk.main -o dist/t3desk
+```
+
+[A stand-in for a server](scripts/demo.mjs), with made-up threads and an agent that answers, says what link to open. It goes on until you stop it, so give it a terminal of its own:
+
+```sh
+node scripts/demo.mjs
+T3DESK_FONTS=desktop/fonts dist/t3desk '<link>'    # in another one
+```
+
+All of its places and sizes are worked out before a frame is drawn, in the files that begin with `gui`, and the `_view` files only draw them. So its tests can press, drag and type in the whole app without a window.
 
 Pushing a tag such as `v0.1.0` builds every platform, installs and runs each one on its own system, and then publishes the release. Blood makes LLVM's own language for all of them on Linux, and each system makes its program of that with Clang.
