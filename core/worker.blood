@@ -29,6 +29,7 @@ pub enum Answer {
 pub struct Own {
     pub id: i64
     pub name: str
+    pub bytes: Vec<u8>
 }
 
 /// Where the loop and the tasks leave things for each other.
@@ -65,9 +66,9 @@ pub struct Shop {
 }
 
 /// A shop for an app of this name. `program` is the t3tui to look for newer versions of, or "", and `known`
-/// the settings as they were read. `Shop.rest` counts on tasks of the app: one of `Shop.run`, one that asks
-/// for `Shop.next_own` until there are no more, and one that says `Shop.done` when the connection has ended.
-pub fn open(name: str, program: str, known: config.Config) -> Shop {
+/// the settings as they were read. `Shop.rest` counts on tasks of the app: one of `Shop.run`, `hands` that
+/// ask for `Shop.next_own` until there are no more, and one that says `Shop.done` when the connection has ended.
+pub fn open(name: str, program: str, known: config.Config, hands: i64) -> Shop {
     Shop {
         near: std.sync.Channel.unbounded<Order>()
         far: std.sync.Channel.unbounded<Order>()
@@ -81,7 +82,7 @@ pub fn open(name: str, program: str, known: config.Config) -> Shop {
         over: Shared.new_atomic<i64>(0)
         turn: Shared.new_atomic<i64>(0)
         tidy: Shared.new_atomic<i64>(FAR.to_i64() + 2)
-        others: Shared.new_atomic<i64>(NEAR.to_i64() + 2)
+        others: Shared.new_atomic<i64>(NEAR.to_i64() + 1 + hands)
         saved: std.sync.WaitFlag.new()
         name: name.clone()
         program: program.clone()
@@ -93,8 +94,8 @@ pub fn open(name: str, program: str, known: config.Config) -> Shop {
 
 /// Has a job done. Its answer has the same id.
 pub fn Shop.work(s: Shop, id: i64, move job: fx.Job, base: str, token: str) {
-    if job is .Own(name) {
-        let _ = s.own.try_send(Own { id, name: name.clone() })
+    if job is .Own { name, bytes } {
+        let _ = s.own.try_send(Own { id, name: name.clone(), bytes: bytes.clone() })
         return
     }
     let lane: i64 = match job {
@@ -195,8 +196,8 @@ priv fn Shop.tell(s: Shop, move answer: Answer) needs { bell.Bell } {
 
 priv fn less(left: Shared<Atomic<i64>>) { let _ = left.with { n => n.fetch_sub(1, .AcqRel) } }
 
-/// The next job that only this app knows, or `.None` when there will be no more. The app has a task that
-/// asks for them until then, and hands on each `answer`.
+/// The next job that only this app knows, or `.None` when there will be no more. The app has tasks that
+/// ask for them until then, and hand on each `answer`.
 pub fn Shop.next_own(s: Shop) -> Option<Own> {
     loop {
         let job = s.own.recv() catch { _ => break }

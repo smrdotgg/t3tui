@@ -20,7 +20,7 @@ pub fn Client.thread_choices(c: Client, few: bool) -> Vec<Choice> from {} {
             let label = format.clean("${c.session.shell.threads[i].title()}")
             let detail = c.project_name(c.session.shell.threads[i].project_id())
             let id = "${c.session.shell.threads[i].id()}"
-            out.push(Choice { label, detail, end: if section is .Pinned | .Active { "" } else { section.name() }, run: act.text(chose_thread, id) })
+            out.push(Choice { label, detail, end: if section is .Pinned | .Active { "" } else { section.name() }, kind: "thread", run: act.text(chose_thread, id) })
         }
     }
     out

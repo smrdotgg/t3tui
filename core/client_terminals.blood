@@ -12,13 +12,16 @@ pub struct Write {
 
 /// Shows a terminal of this thread: the server's own, by its id, or a new one that starts with a
 /// command. With `again` one that ended starts over.
-pub fn Client.open_terminal(mut c: Client, id: str, first: str, again: bool) {
+pub fn Client.open_terminal(mut c: Client, id: str, first: str, again: bool) { c.show_terminal(id, first, again, true) }
+
+/// The same, and says whether a person `asked` for it.
+fn Client.show_terminal(mut c: Client, id: str, first: str, again: bool, asked: bool) {
     if !c.session.on || c.thread == "" {
         c.say("Start the thread first. Its terminals open in its folder.", false)
         return
     }
     if c.shows_terminal(id, c.thread) && first == "" {
-        c.told.push(.Terminal)
+        c.told.push(.Terminal { asked })
         return
     }
     c.hide_terminal()
@@ -28,8 +31,8 @@ pub fn Client.open_terminal(mut c: Client, id: str, first: str, again: bool) {
     }
     c.terminal = pane.Terminal.open(c.thread, id, c.room_columns, c.room_rows, first)
     c.terminals.insert(c.thread.clone(), id.clone())
-    c.viewer = Viewer {}
-    c.told.push(.Terminal)
+    if !c.apart { c.viewer = Viewer {} }
+    c.told.push(.Terminal { asked })
     let worktree = js.str(c.thread_raw(), "worktreePath")
     let env = js.object([("T3CODE_PROJECT_ROOT", js.s(c.project_root()))])
     if worktree != "" { js.set(mut env, "T3CODE_WORKTREE_PATH", js.s(worktree)) }
@@ -257,7 +260,7 @@ pub fn Client.end_terminal(mut c: Client, id: str, thread: str) {
         c.hide_terminal()
         for row in around.own_terminals(c) {
             if row.id == id { continue }
-            c.open_terminal(row.id, "", false)
+            c.show_terminal(row.id, "", false, false)
             break
         }
     }

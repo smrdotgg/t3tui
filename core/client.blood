@@ -30,8 +30,9 @@ pub enum Told {
     Compose
     /// Changes are on screen: `Client.viewer`.
     Changes
-    /// A terminal is on screen: `Client.terminal`.
-    Terminal
+    /// A terminal is on screen: `Client.terminal`. Nobody asked for it where it is there because the one
+    /// before it ended, or because the app goes on with it.
+    Terminal { asked: bool }
     /// The usage view shows something else than before: `Client.usage`.
     Usage
     /// The settings of the app are to be on screen.
@@ -70,6 +71,9 @@ pub struct Choice {
     pub stays: bool = false
     /// The list stays open, to change more than one thing.
     pub keeps: bool = false
+    /// What it is, for an app that has a picture for it: "thread", the driver of a model, or the id of a mode.
+    /// Else it is "".
+    pub kind: str = ""
     pub run: act.Act
 }
 
@@ -126,6 +130,9 @@ pub struct Viewer {
     pub error: str = ""
     pub what: Changes = .Turn
     pub thread_id: str = ""
+    /// Another number each time they were read, and whether they are being read now.
+    pub rev: i64 = 0
+    pub reading: bool = false
 }
 
 /// A thread that is not started yet.
@@ -191,7 +198,19 @@ pub struct Panel {
     /// Keys before this are left over from typing, and must not answer.
     pub armed_at: i64 = 0
     pub sending: bool = false
+    /// What was chosen and typed for the last question, while that is on its way.
+    priv given: Given = Given {}
 }
+
+/// An answer that is there again when the server does not take it.
+priv struct Given {
+    at: i64 = 0
+    picked: Vec<str> = []
+    custom: str = ""
+}
+
+/// A request that the server took the answer to, and when. The news that it is done comes after that.
+priv struct Answered { id: str, at: i64 }
 
 /// What the agent may do without asking.
 pub struct Mode {
@@ -222,6 +241,10 @@ pub struct Sending {
     pub thread_id: str
     pub text: str
     pub queued: bool
+    /// The files that go with it, which are here until the server has them.
+    pub files: Vec<clip.Attached> = []
+    /// Which new thread it begins, or 0.
+    pub draft: i64 = 0
 }
 
 /// Something said for a while.
@@ -305,6 +328,9 @@ pub struct Client {
     pub picker: Picker
     pub browser: browse.Browser = browse.Browser {}
     pub viewer: Viewer = Viewer {}
+    reads: i64 = 0
+    /// Whether the app shows changes and a terminal beside each other, and not one in place of the other.
+    pub apart: bool = false
     pub panel: Panel = Panel {}
     pub toast: Toast = Toast {}
 
@@ -314,6 +340,8 @@ pub struct Client {
     pub attached: Vec<Files> = []
     /// How many pastes are still being read from the clipboard.
     pub reading: i64 = 0
+    /// The messages that began a thread, by numbers that go up. One that the server refused is not in it.
+    launched: Vec<i64> = []
     pub completions: Vec<Completion> = []
     pub completion_at: i64 = 0
     pub completion_for: str = ""
@@ -340,6 +368,8 @@ pub struct Client {
     /// The terminal used last, by thread.
     pub terminals: Map<str, str> = std.Map.new()
 
+    /// Whether the server looks at its agents again now.
+    pub looking: bool = false
     pub updates: update.Updates = update.Updates {}
     /// Whether the app looks for newer versions of itself.
     pub updating: bool = false
@@ -347,6 +377,10 @@ pub struct Client {
     pub focused: bool = true
     pub forking: bool = false
     pub forked: Forked = Forked {}
+    withdrawn: Vec<Withdrawn> = []
+    /// Answers that were begun, of threads that are not on screen now: the oldest first.
+    begun: Vec<Panel> = []
+    answered: Vec<Answered> = []
     /// What to open first, when this app goes on where another was.
     pub resuming_thread: str = ""
     pub resuming_terminal: str = ""

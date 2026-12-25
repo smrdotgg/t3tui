@@ -23,8 +23,8 @@ pub enum Effect {
 pub enum Job {
     /// Opens an address or a file on this machine. `on` says whether it could.
     Open(str)
-    /// Something only this app does, by a name of its own: see `worker.Shop.next_own`.
-    Own(str)
+    /// Something only this app does, by a name of its own, and what it does that to: see `worker.Shop.next_own`.
+    Own { name: str, bytes: Vec<u8> = [] }
     /// Reads the clipboard, for images and files too: `clip`.
     Clipboard
     /// The five colors of a picture: `numbers`.

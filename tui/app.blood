@@ -325,7 +325,7 @@ priv fn App.hear(mut a: App, move told: client.Told) {
             a.aside.focus = false
         }
         .Changes => a.viewer_top = 0
-        .Terminal => {
+        .Terminal { .. } => {
             a.help = false
             a.sidebar_focus = false
             a.aside.focus = false

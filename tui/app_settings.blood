@@ -12,7 +12,7 @@ pub fn App.press_update(mut a: App) {
 
 /// Starts t3tui again where it was: the same thread, with everything that was written and not sent.
 pub fn App.restart(mut a: App) {
-    if a.installed && a.client.may_end() { a.out.push(.Restart(a.client.left())) }
+    if a.installed && a.client.may_end() { a.out.push(.Restart(a.client.left(std.u64.MAX))) }
 }
 
 pub fn App.pick_settings(mut a: App) { a.client.open_picker("Settings", "Search settings", setting_choices, act.Args {}) }

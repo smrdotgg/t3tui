@@ -1,0 +1,22 @@
+/// Characters as they are seen, of one or more code points.
+namespace glyph
+
+test "the character before a place is the last one that starts before it" {
+    let parts: Vec<str> = ["a", "1", " ", "\n", "\r\n", "\t", "é", "e\u{301}", "日本", "👩‍👩‍👧", "🇪🇹🇪🇹🇪", "1\u{fe0f}\u{20e3}", "👍🏽", "\u{200d}", "\u{301}", "❤\u{fe0f}", "한국"]
+    let seed: u64 = 11
+    for _ in 0..300 {
+        let text = ""
+        for _ in 0..8 {
+            seed = (seed * 48_271) % 2_147_483_647
+            text.push(parts[seed % parts.len()])
+        }
+        let last: u64 = 0
+        let at: u64 = 0
+        while at < text.len() {
+            last = at
+            at = after(text, at)
+            assert before(text, at) == last
+        }
+        assert before(text, text.len() + 5) == last && before(text, 0) == 0
+    }
+}

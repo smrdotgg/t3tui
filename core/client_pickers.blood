@@ -1,5 +1,4 @@
-/// The lists to pick from: models, options, permissions, projects, servers and queued messages. What a
-/// restart hands on is here too.
+/// The lists to pick from: models, options, permissions, projects, servers and queued messages.
 namespace client
 
 /// Whose a model is: the provider's, and the service behind it where the name does not say both.
@@ -76,6 +75,7 @@ pub fn Client.picked(mut c: Client) -> Vec<Choice> from {} {
             current: each.current
             stays: each.stays
             keeps: each.keeps
+            kind: each.kind.clone()
             run: act.none()
         })
     }
@@ -104,94 +104,7 @@ pub fn Client.choose(mut c: Client, at: i64) {
     c.redraw()
 }
 
-// Starting again, and newer versions of the app.
-
-/// Whether nothing is on its way that would be lost by ending now. It says so where there is.
-pub fn Client.may_end(mut c: Client) -> bool {
-    if c.sending.len() == 0 && c.reading == 0 { return true }
-    c.say("Still sending. Try again in a moment.", false)
-    false
-}
-
-/// What is open, with everything that was written and not sent, for an app that goes on from here:
-/// `resume` takes it. That one may be of another version, so this keeps its shape.
-pub fn Client.left(c: Client) -> std.json.Value {
-    let files = js.empty()
-    for each in c.attached {
-        let some: Vec<std.json.Value> = []
-        for file in each.files {
-            some.push(js.object([
-                ("name", js.s(file.name)),
-                ("mime", js.s(file.mime)),
-                ("image", js.b(file.image)),
-                ("data", js.s(std.enc.base64_str(file.bytes, .Standard))),
-            ]))
-        }
-        js.set(mut files, each.key, js.items(some))
-    }
-    let texts = js.empty()
-    for key in c.drafts.keys_view() {
-        let text = c.drafts.get_cloned(key) ?? ""
-        if text != "" { js.set(mut texts, key, js.s(text)) }
-    }
-    let unused: Vec<std.json.Value> = []
-    for id in c.unused { unused.push(js.s(id)) }
-    let draft: std.json.Value = if c.draft.on {
-        js.object([
-            ("projectId", js.s(c.draft.project_id)),
-            ("worktree", js.b(c.draft.worktree)),
-            ("model", if c.draft.model.is_object() { c.draft.model.clone() } else { js.empty() }),
-            ("runtimeMode", js.s(c.draft.runtime_mode)),
-            ("interactionMode", js.s(c.draft.interaction_mode)),
-        ])
-    } else {
-        .Null
-    }
-    js.object([
-        ("server", js.s(c.session.server.id)),
-        ("thread", js.s(c.thread)),
-        ("terminal", js.s(if c.terminal.on { c.terminal.id } else { "" })),
-        ("draft", draft),
-        ("unused", js.items(unused)),
-        ("texts", texts),
-        ("files", files),
-    ])
-}
-
-/// Goes on where the app before this one was `left`.
-pub fn Client.resume(mut c: Client, left: std.json.Value) {
-    let texts = js.obj(left, "texts")
-    for key in js.keys(texts) { let _ = c.drafts.insert(key.clone(), js.str(texts, key)) }
-    let files = js.obj(left, "files")
-    for key in js.keys(files) {
-        let some: Vec<clip.Attached> = []
-        for file in js.list(files, key) {
-            let data = js.str(file, "data")
-            let bytes: Vec<u8> = std.enc.base64_decode_vec_with(std.bytes.of_str(data), .Standard, .Lenient) catch { _ => [] }
-            some.push(clip.Attached { name: js.str(file, "name"), mime: js.str(file, "mime"), image: js.bool(file, "image"), bytes, id: c.id() })
-        }
-        c.attached.retain(|each| each.key != key)
-        c.attached.push(Files { key: key.clone(), files: some })
-    }
-    for id in js.list(left, "unused") {
-        if id.is_str() && !c.unused.contains(js.text(id)) { c.unused.push(js.text(id)) }
-    }
-    let draft = js.get(left, "draft")
-    if draft.is_object() {
-        c.draft = Draft {
-            on: true
-            project_id: js.str(draft, "projectId")
-            worktree: js.bool(draft, "worktree")
-            model: js.obj(draft, "model")
-            runtime_mode: js.str(draft, "runtimeMode")
-            interaction_mode: js.str(draft, "interactionMode")
-        }
-    } else {
-        c.resuming_thread = js.str(left, "thread")
-        c.resuming_terminal = js.str(left, "terminal")
-    }
-    c.redraw()
-}
+// Newer versions of the app.
 
 /// Takes what is known of newer versions, as `update.Updates.json` has it.
 pub fn Client.take_updates(mut c: Client, json: std.json.Value) {
@@ -223,7 +136,7 @@ priv fn model_choices(mut c: Client, move _with: act.Args) {
         for model in provider.models {
             let current = provider.id == instance && model.slug == slug
             let with = act.Args { a: provider.id.clone(), b: model.slug.clone(), on: current }
-            out.push(Choice { label: model.name.clone(), detail: source_of(provider, model), current, run: act.Act { run: chose_model, with } })
+            out.push(Choice { label: model.name.clone(), detail: source_of(provider, model), current, kind: provider.driver.clone(), run: act.Act { run: chose_model, with } })
         }
     }
     c.picker.found = out
@@ -315,7 +228,7 @@ priv fn mode_choices(mut c: Client, move with: act.Args) {
     let out: Vec<Choice> = []
     for mode in modes() {
         if offered.len() > 0 && !offered.contains(mode.id) { continue }
-        out.push(Choice { label: mode.label.clone(), detail: mode.detail.clone(), current: mode.id == now, run: act.text(chose_mode, mode.id) })
+        out.push(Choice { label: mode.label.clone(), detail: mode.detail.clone(), current: mode.id == now, kind: mode.id.clone(), run: act.text(chose_mode, mode.id) })
     }
     c.picker.found = out
 }
@@ -486,15 +399,31 @@ priv fn queued_choices(mut c: Client, move with: act.Args) {
 
 /// What to do with the queued message of the run `a`, whose text is `b`.
 priv fn chose_queued(mut c: Client, move with: act.Args) {
-    let at = c.kept()
-    if at < 0 { return }
-    if c.session.kept[at.to_u64()].active_run() is .Some(active) {
-        with.on = true
-        with.c = js.str(active, "id")
-    }
-    with.json = js.s(c.thread)
-    c.open_picker("Queued message", "Search", queued_actions, with)
+    if c.kept() >= 0 { c.open_picker("Queued message", "Search", queued_actions, c.about_queued(with.a, with.b)) }
 }
+
+/// A queued message of the thread on screen, for what can be done with it: `a` is its run and `b` its text,
+/// `c` the run that goes on where `on`, and `json` its thread.
+priv fn Client.about_queued(c: Client, run: str, text: str) -> act.Args {
+    let out = act.Args { a: run.clone(), b: text.clone(), json: js.s(c.thread) }
+    let at = c.kept()
+    if at >= 0 && c.session.kept[at.to_u64()].active_run() is .Some(active) {
+        out.on = true
+        out.c = js.str(active, "id")
+    }
+    out
+}
+
+/// Sends the queued message of a run into the turn that goes on, or has the queue go on where none does.
+pub fn Client.send_queued(mut c: Client, run: str) {
+    let with = c.about_queued(run, "")
+    if with.on { chose_send_now(mut c, with) } else { chose_send_queue(mut c, with) }
+}
+
+/// Takes a queued message back, to write it again.
+pub fn Client.edit_queued(mut c: Client, run: str, text: str) { chose_edit_queued(mut c, c.about_queued(run, text)) }
+
+pub fn Client.remove_queued(mut c: Client, run: str) { chose_remove_queued(mut c, c.about_queued(run, "")) }
 
 priv fn queued_actions(mut c: Client, move with: act.Args) {
     let first = if with.on {
@@ -518,19 +447,106 @@ priv fn chose_send_queue(mut c: Client, move with: act.Args) {
     session.command(mut c, "queue.resume", js.text(with.json), js.empty(), reported())
 }
 
+/// A queued message that is taken back to be written again.
+struct Withdrawn {
+    id: i64 = 0
+    /// How many of its files are still to come. They are read first, as they go with it when it is sent again.
+    left: i64 = 0
+    failed: bool = false
+    /// Whether the server was asked to give it back. Until it answers this has the only copy of it.
+    asked: bool = false
+    files: Vec<clip.Attached> = []
+    /// What it is about: see `Client.about_queued`.
+    about: act.Args = act.Args {}
+}
+
+/// The thread it was queued in.
+pub fn Withdrawn.thread(w: Withdrawn) -> str { js.text(w.about.json) }
+
+priv fn Client.withdrawn_at(c: Client, id: i64) -> i64 {
+    for i in 0..c.withdrawn.len() { if c.withdrawn[i].id == id { return i.to_i64() } }
+    -1
+}
+
 priv fn chose_edit_queued(mut c: Client, move with: act.Args) {
+    if !c.online() {
+        c.say("Not connected. That message stays in the queue.", true)
+        return
+    }
     let thread = js.text(with.json)
-    let fields = js.object([("runId", js.s(with.a))])
-    session.command(mut c, "queued-run.cancel", thread, fields, act.Then { run: queued_withdrawn, with })
+    // Pressed again while the server is still asked for it.
+    if c.withdrawn.any(|each| each.about.a == with.a && each.thread() == thread) { return }
+    let sent: Vec<(str, clip.Attached)> = []
+    let at = c.session.kept_at(thread)
+    if at >= 0 {
+        for item in c.session.kept[at.to_u64()].items {
+            if item.run_id != with.a || item.kind != "user_message" { continue }
+            for each in js.list(item.raw, "attachments") { sent.push(sent_file(each)) }
+        }
+    }
+    let one = Withdrawn { id: c.id(), left: sent.len().to_i64(), about: with }
+    let id = one.id
+    for each in sent { one.files.push(clip.Attached { id: c.id(), ..each.1.clone() }) }
+    c.withdrawn.push(one)
+    if sent.is_empty() {
+        c.withdraw(id)
+        return
+    }
+    c.say("Getting the files of that message.", false)
+    for i in 0..sent.len() {
+        let file = sent[i].0.clone()
+        session.attachment(mut c, file, act.Then { run: queued_file, with: act.Args { n: id, m: i.to_i64() } })
+    }
+}
+
+priv fn queued_file(mut c: Client, move with: act.Args, move reply: act.Reply) {
+    let found = c.withdrawn_at(with.n)
+    if found < 0 { return }
+    let at = found.to_u64()
+    if reply.failed { c.withdrawn[at].failed = true } else { c.withdrawn[at].files[with.m.to_u64()].bytes = std.mem.replace(mut reply.bytes, []) }
+    c.withdrawn[at].left -= 1
+    if c.withdrawn[at].left > 0 { return }
+    if c.withdrawn[at].failed {
+        let _ = c.withdrawn.try_remove(at)
+        c.say("The files of that message could not be read, so it stays in the queue.", true)
+        return
+    }
+    c.toast = Toast {}
+    c.withdraw(with.n)
+}
+
+/// Asks the server to give a queued message back.
+priv fn Client.withdraw(mut c: Client, id: i64) {
+    let found = c.withdrawn_at(id)
+    if found < 0 { return }
+    let at = found.to_u64()
+    if !c.online() {
+        let _ = c.withdrawn.try_remove(at)
+        c.say("Not connected. That message stays in the queue.", true)
+        return
+    }
+    c.withdrawn[at].asked = true
+    let thread = c.withdrawn[at].thread()
+    let fields = js.object([("runId", js.s(c.withdrawn[at].about.a))])
+    session.command(mut c, "queued-run.cancel", thread, fields, act.Then { run: queued_withdrawn, with: act.Args { n: id } })
 }
 
 /// What was queued is written again.
 priv fn queued_withdrawn(mut c: Client, move with: act.Args, move reply: act.Reply) {
+    let at = c.withdrawn_at(with.n)
+    if at < 0 { return }
+    let .Some(one) = c.withdrawn.try_remove(at.to_u64()) else { return }
     if reply.failed {
-        c.say(reply.problem, true)
-        return
+        // A server that refuses still has it. One that says nothing may not.
+        if !reply.sent.is_null() {
+            c.say(reply.problem, true)
+            return
+        }
+        c.say("The server did not answer. Look whether that message is still in the queue before you send it again.", true)
     }
-    c.restore(js.text(with.json), with.b, [])
+    let thread = one.thread()
+    c.restore(thread, one.about.b, [])
+    if one.files.len() > 0 { c.take(thread, clip.Clip { files: one.files.clone() }) }
     c.redraw()
 }
 

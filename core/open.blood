@@ -222,8 +222,10 @@ pub fn openable(path: str) -> str needs { std.sys.Env } {
 const PATIENCE: u64 = 3_000_000_000
 
 /// Opens a link or a file on this machine. False when nothing here can. It does the job `Open`.
-pub fn open_url(url: str) -> bool needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
-    if !has_screen() { return false }
+pub fn open_url(url: str) -> bool needs { std.sys.Env, std.sys.Fs, std.sys.Process } { has_screen() && open_here(url) }
+
+/// The same for an app with a window of its own, which knows that there is a screen.
+pub fn open_here(url: str) -> bool needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
     let on = disk.os()
     let wsl = on == .Linux && in_wsl()
     let what = opener(on, wsl, url)

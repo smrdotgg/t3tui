@@ -80,7 +80,8 @@ pub fn Client.use_server(mut c: Client, move server: config.Server) {
     c.terminal = pane.Terminal.none()
     around.reset(mut c)
     c.usage.open = false
-    c.panel = Panel {}
+    c.leave_panel()
+    c.answers_back()
     c.draft = Draft {}
     c.asked = []
     c.told.push(.Served)
@@ -156,7 +157,7 @@ pub fn Client.settle(mut c: Client) {
         let rows = c.ordered()
         if c.session.shell.row_at(thread) >= 0 {
             c.open_thread(thread)
-            if terminal != "" { c.open_terminal(terminal, "", false) }
+            if terminal != "" { c.show_terminal(terminal, "", false, false) }
         } else if rows.len() > 0 {
             let id = c.session.shell.threads[rows[0].to_u64()].id().to_owned()
             c.open_thread(id)
@@ -180,12 +181,16 @@ pub fn Client.sync_panel(mut c: Client) {
         id = request
         if c.session.kept[at.to_u64()].items[item.to_u64()].kind == "approval_request" { kind = .Approval }
     }
+    // Where its thread is there and does not ask it anymore, somebody has answered.
+    let answered = at >= 0 && c.session.kept[at.to_u64()].loaded || c.panel.sending
     if id == "" {
-        c.panel = Panel {}
+        if answered { c.panel = Panel {} } else { c.leave_panel() }
         return
     }
-    if c.panel.on && c.panel.request_id == id { return }
-    c.panel = Panel { on: true, request_id: id, kind, answers: js.empty(), armed_at: c.now + ARM_MS }
+    if c.panel.on && c.panel.request_id == id && !c.asked_again() { return }
+    if answered { c.panel = Panel {} } else { c.leave_panel() }
+    c.panel = c.begun_with(id, Panel { on: true, request_id: id.clone(), kind, answers: js.empty() })
+    c.panel.armed_at = c.now + ARM_MS
     c.close_completions()
 }
 

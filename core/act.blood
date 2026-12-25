@@ -45,12 +45,14 @@ pub fn own(name: str, a: str) -> Act { Act { run: asked, with: Args { a: a.clone
 priv fn asked_back(mut c: client.Client, move with: Args, move reply: Reply) {
     with.on = !reply.failed
     with.b = if reply.failed { reply.problem } else if reply.text != "" { reply.text } else { reply.clip.text.clone() }
+    with.files = std.mem.replace(mut reply.clip.files, [])
+    with.json = std.mem.replace(mut reply.json, .Null)
     asked(mut c, with)
 }
 
-/// Has the app go on by this name once the answer is there: `on` is whether it worked, and `b` the text
-/// it gave, or why it did not.
-pub fn back(name: str) -> Then { Then { run: asked_back, with: Args { c: name.clone() } } }
+/// Has the app go on by this name once the answer is there. `a` is what it is about, or "": `on` is
+/// whether it worked, `b` the text it gave, or why it did not, and `files` and `json` what came with it.
+pub fn back(name: str, a: str) -> Then { Then { run: asked_back, with: Args { a: a.clone(), c: name.clone() } } }
 
 /// What an answer to a call or a job says.
 pub struct Reply {

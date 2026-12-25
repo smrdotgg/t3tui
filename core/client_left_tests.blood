@@ -1,0 +1,214 @@
+/// What was written and no server has yet: see `client_left.blood`.
+namespace client_composer_tests
+
+const QUEUE: str = "'runs':[{'id':'r1','status':'running'},{'id':'r2','status':'queued'},{'id':'r3','status':'queued'}]"
+
+/// A thread that works, and has two messages in its queue: "A" and "B".
+priv fn queue() -> client.Client {
+    let c = one()
+    stream(mut c, "[]", QUEUE, "")
+    let _ = calls(mut c)
+    c
+}
+
+/// The text that is left for a thread.
+priv fn left_of(c: client.Client, key: str) -> str { js.str(js.obj(c.left(0), "texts"), key) }
+
+test "what is on its way is left as if it had come back" {
+    let c = one()
+    type_in(mut c, "hello")
+    c.take("t1", clip.Clip { files: [file("a.txt", false)] })
+    let mark = c.left_mark()
+    c.submit(false)
+    type_in(mut c, "more")
+    assert c.going() == 1 && c.sending[0].files.len() == 1
+    let left = js.parse(js.encode(c.left(1000)))
+    assert js.str(js.obj(left, "texts"), "t1") == "hello\nmore" && js.size(js.get(js.obj(left, "files"), "t1")) == 1
+    assert c.left_mark() != mark
+    let next = one()
+    next.resume(left)
+    assert next.drafts.get_cloned("t1") == .Some("hello\nmore") && next.attached[0].files[0].bytes == [1, 2]
+    // Files for which there is no room are not there.
+    assert js.size(js.get(js.obj(c.left(1), "files"), "t1")) == 0
+}
+
+test "two queued messages are taken back at once" {
+    let c = queue()
+    c.edit_queued("r2", "A")
+    // Pressed again while the server is asked.
+    c.edit_queued("r2", "A")
+    c.edit_queued("r3", "B")
+    let asked = calls(mut c)
+    assert asked.len() == 2 && c.going() == 2 && !c.may_end()
+    assert left_of(c, "t1") == "B\nA"
+    reply(mut c, asked[1].id, "{}")
+    assert c.text() == "B" && c.going() == 1 && left_of(c, "t1") == "A\nB"
+    reply(mut c, asked[0].id, "{}")
+    assert c.text() == "A\nB" && c.going() == 0 && c.may_end()
+}
+
+test "a queued message is nowhere twice, and never gone" {
+    let c = queue()
+    // The server has it still when it refuses.
+    c.edit_queued("r2", "A")
+    c.replied(calls(mut c)[0].id, act.Reply { failed: true, problem: "It runs already.", sent: j("{'message':'It runs already.'}") })
+    assert c.text() == "" && c.toast.text == "It runs already." && c.going() == 0
+    // Nobody knows when it says nothing.
+    c.edit_queued("r2", "A")
+    refuse(mut c, calls(mut c)[0].id, "The connection was lost.")
+    assert c.text() == "A" && c.toast.text.starts_with("The server did not answer.")
+    // It is not asked for while the server is away.
+    c.set_text("")
+    session.lost(mut c, c.session.epoch, "gone")
+    c.edit_queued("r2", "A")
+    assert c.going() == 0 && c.toast.text == "Not connected. That message stays in the queue."
+}
+
+const ASKS: str = "'runtimeRequests':[{'id':'q1','status':'pending'}]"
+const QUESTIONS: str = "[{'id':'one','type':'user_input_request','ordinal':1,'requestId':'q1','runId':'r1','status':'pending','questions':[{'id':'w','question':'Which?','options':[{'label':'A'}]},{'id':'y','question':'Why?','options':[{'label':'B'}]}]}]"
+
+test "an answer that was begun waits for its question" {
+    let c = start([row("t1", ""), row("t2", "")])
+    c.open_thread("t1")
+    stream(mut c, QUESTIONS, ASKS, "")
+    c.pick_option(0)
+    c.panel.custom = "As it is"
+    assert c.panel.step == 1
+    let left = js.parse(js.encode(c.left(0)))
+    c.open_thread("t2")
+    assert !c.panel.on
+    c.open_thread("t1")
+    c.sync_panel()
+    assert c.panel.step == 1 && c.panel.custom == "As it is" && js.str(c.panel.answers, "w") == "A"
+    // In the next app it is there as soon as the thread is.
+    let next = start([row("t1", "")])
+    next.resume(left)
+    next.open_thread("t1")
+    stream(mut next, QUESTIONS, ASKS, "")
+    assert next.panel.step == 1 && next.panel.custom == "As it is" && next.panel.armed_at > 0
+    // Once somebody has answered elsewhere it is of no more use.
+    stream(mut next, "[]", "", "")
+    assert !next.panel.on && js.keys(js.obj(next.left(0), "answers")).is_empty()
+}
+
+test "a typed answer is there again when the server refuses it" {
+    let c = one()
+    stream(mut c, QUESTIONS, ASKS, "")
+    let _ = calls(mut c)
+    c.pick_option(0)
+    c.panel.custom = "As it is"
+    c.answer_current()
+    assert c.panel.sending && c.panel.custom == ""
+    assert js.encode(js.obj(c.left(0), "answers")).contains("As it is")
+    c.panel.custom = "Or not"
+    refuse(mut c, calls(mut c)[0].id, "No.")
+    assert !c.panel.sending && c.panel.custom == "As it is\nOr not"
+}
+
+test "what was picked is there again when the server refuses it" {
+    let c = one()
+    stream(mut c, "[{'id':'one','type':'user_input_request','ordinal':1,'requestId':'q1','runId':'r1','status':'pending','questions':[{'id':'w','question':'Which?','multiSelect':true,'options':[{'label':'A'},{'label':'B'},{'label':'C'}]}]}]", ASKS, "")
+    let _ = calls(mut c)
+    c.pick_option(1)
+    c.pick_option(2)
+    c.answer_current()
+    assert c.panel.sending && c.panel.picked.is_empty()
+    refuse(mut c, calls(mut c)[0].id, "No.")
+    assert c.panel.picked.len() == 2 && c.panel.at == 2
+}
+
+test "an answer that the server took is not asked for again" {
+    let c = start([row("t1", ""), row("t2", "")])
+    c.open_thread("t1")
+    stream(mut c, QUESTIONS, ASKS, "")
+    c.pick_option(0)
+    c.panel.custom = "As it is"
+    let _ = calls(mut c)
+    c.answer_current()
+    reply(mut c, calls(mut c)[0].id, "{}")
+    c.open_thread("t2")
+    assert js.keys(js.obj(c.left(0), "answers")).is_empty()
+    // The news that it is done is not here yet.
+    c.open_thread("t1")
+    c.sync_panel()
+    assert c.panel.on && c.panel.sending && c.panel.custom == ""
+    // Where it does not come, it can be answered again.
+    c.open_thread("t2")
+    c.now += 60_000
+    c.open_thread("t1")
+    c.sync_panel()
+    assert c.panel.on && !c.panel.sending && c.panel.step == 0
+}
+
+test "an answer on its way is not given twice" {
+    let c = start([row("t1", ""), row("t2", "")])
+    c.open_thread("t1")
+    stream(mut c, QUESTIONS, ASKS, "")
+    c.pick_option(0)
+    c.panel.custom = "As it is"
+    let _ = calls(mut c)
+    c.answer_current()
+    let asked = calls(mut c)
+    c.open_thread("t2")
+    c.open_thread("t1")
+    c.sync_panel()
+    assert c.panel.sending && c.panel.custom == "" && js.encode(js.obj(c.left(0), "answers")).contains("As it is")
+    // It is there again when the server refuses it, wherever the person is by then.
+    c.open_thread("t2")
+    let _ = calls(mut c)
+    refuse(mut c, asked[0].id, "No.")
+    c.open_thread("t1")
+    c.sync_panel()
+    assert !c.panel.sending && c.panel.custom == "As it is" && c.panel.step == 1
+    // So it is once the server is left.
+    c.answer_current()
+    let server = c.session.server.clone()
+    c.use_server(server)
+    assert !c.begun[0].sending && c.begun[0].custom == "As it is"
+}
+
+test "a server that asks on after it took an answer gets another one" {
+    let c = one()
+    stream(mut c, QUESTIONS, ASKS, "")
+    c.pick_option(0)
+    let _ = calls(mut c)
+    c.pick_option(0)
+    reply(mut c, calls(mut c)[0].id, "{}")
+    c.tick(c.now + 9_000)
+    assert c.panel.sending
+    c.tick(c.now + 2_000)
+    assert c.panel.on && !c.panel.sending && c.panel.step == 0 && c.panel.armed_at > c.now
+}
+
+test "a new thread is begun once, whatever else is on its way" {
+    let c = one()
+    type_in(mut c, "hello")
+    c.submit(false)
+    c.new_thread("p1")
+    type_in(mut c, "first")
+    c.submit(false)
+    assert c.sending.len() == 2
+    // Another message for it has no thread to go to yet.
+    type_in(mut c, "more")
+    c.submit(false)
+    assert c.sending.len() == 2 && c.text() == "more" && c.toast.text == "This thread is still being started."
+    c.new_thread("p1")
+    c.submit(false)
+    assert c.sending.len() == 3 && c.text() == ""
+}
+
+test "a message goes out from a thread that is not on screen" {
+    let c = start([row("t1", ""), row("t2", "")])
+    c.open_thread("t1")
+    stream(mut c, "[]", "", "")
+    type_in(mut c, "hello")
+    c.open_thread("t2")
+    type_in(mut c, "here")
+    let _ = calls(mut c)
+    assert c.submit_in("t1", false) && c.text() == "here" && c.sending[0].thread_id == "t1"
+    assert js.str(calls(mut c)[0].payload, "text") == "hello"
+    // There is nothing more to send, and commands are for the thread on screen.
+    assert !c.submit_in("t1", false) && !c.submit_in("", false) && !c.submit_in("gone", false)
+    c.drafts.insert("t1", "!ls")
+    assert !c.submit_in("t1", false) && c.drafts.get_cloned("t1") == .Some("!ls")
+}
