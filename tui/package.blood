@@ -1,7 +1,7 @@
 /// The app in the terminal.
 Package {
     name: "t3tui"
-    version: "0.8.0"
+    version: "0.9.0"
     entry: "t3tui.main"
     ffi: Ffi {
         symbols: ["t3tui_console_*"]
