@@ -1,0 +1,111 @@
+/// How wide text is. The window knows, and tests have a rule of their own that needs none.
+namespace rule
+
+pub service Meter {
+    /// The width of one line of text, in points.
+    fn width(text: str, size: f32, face: u8) -> f32
+}
+
+/// Asks the window with this handle.
+pub layer Meter.Window(host: u64): Meter needs { ui.WindowHost } {
+    fn width(text: str, size: f32, face: u8) -> f32 {
+        let none: [u8; 0] = []
+        ui.WindowHost.measure_text(host, std.bytes.of_str(text), size, face.to_u64(), none)
+    }
+}
+
+/// Every column is half as wide as the text is high.
+pub layer Meter.Even: Meter {
+    fn width(text: str, size: f32, _face: u8) -> f32 { glyph.width(text).to_f32() * size * 0.5 }
+}
+
+/// How many widths are kept before all are forgotten: more than what is on screen ever needs.
+const MOST: u64 = 60_000
+
+/// Keeps the widths it was told, as the same words come again and again.
+pub struct Ruler {
+    priv kept: Map<u64, f32> = std.Map.new()
+    /// How often it was told to forget: what was measured before that is of no use anymore.
+    pub age: u64 = 0
+}
+
+pub fn Ruler.new() -> Ruler { Ruler {} }
+
+pub fn Ruler.width(mut r: Ruler, text: str, size: f32, face: u8) -> f32 needs { Meter } {
+    if text.len() == 0 { return 0.0 }
+    // Long ones seldom come again.
+    if text.len() > 200 { return wide_of(text, size, face) }
+    let seed = (size * 64.0).to_u64() * 256 + face.to_u64()
+    let key = std.hash.xxh64(std.bytes.of_str(text), seed)
+    if r.kept.get_cloned(key) is .Some(known) { return known }
+    let wide = wide_of(text, size, face)
+    if r.kept.len() >= MOST { r.kept = std.Map.new() }
+    r.kept.insert(key, wide)
+    wide
+}
+
+/// Forgets all widths, for fonts that changed.
+pub fn Ruler.forget(mut r: Ruler) {
+    r.kept = std.Map.new()
+    r.age += 1
+}
+
+/// Measures a text, or a part of one, by the fonts it is set in.
+priv fn wide_of(part: str, size: f32, face: u8) -> f32 needs { Meter } {
+    if !faces.is_mixed(part) { return whole_of(part, size, face) }
+    let out: f32 = 0.0
+    for each in faces.split(part, face) { out += whole_of(part[each.from..each.to], faces.size_of(each.face, size), each.face) }
+    out
+}
+
+/// The compiler takes no part of a text for a service itself.
+priv fn whole_of(part: str, size: f32, face: u8) -> f32 needs { Meter } { Meter.width(part, size, face) }
+
+/// The byte of `text` that is nearest to `x`, between two characters.
+pub fn Ruler.byte_at(mut r: Ruler, text: str, size: f32, face: u8, x: f32) -> u64 needs { Meter } {
+    if x <= 0.0 || text.len() == 0 { return 0 }
+    // Only as much is looked at as is needed: one word can be as long as a file.
+    let low: u64 = 0
+    let before: f32 = 0.0
+    let high = text.len()
+    let after: f32 = 0.0
+    let far: u64 = 128
+    loop {
+        let to = glyph.boundary(text, far)
+        after = r.width(text[..to], size, face)
+        if to >= text.len() && after <= x { return text.len() }
+        if after > x {
+            high = to
+            break
+        }
+        low = to
+        before = after
+        far *= 2
+    }
+    // Letters are about as wide as each other, so a guess comes close, and halves do where they are not.
+    let tries: u64 = 0
+    while high - low > 4 && x - before > size * 1.5 {
+        let part = if tries % 3 == 2 { 0.5 } else { (x - size * 0.75 - before) / (after - before) }
+        let mid = glyph.boundary(text, low + std.num.max(1, ((high - low).to_f32() * part).to_u64()))
+        if mid <= low || mid >= high { break }
+        let wide = wide_of(text[..mid], size, face)
+        if wide <= x {
+            low = mid
+            before = wide
+        } else {
+            high = mid
+            after = wide
+        }
+        tries += 1
+    }
+    // Then the characters one by one.
+    let at = low
+    while at < text.len() {
+        let next = glyph.after(text, at)
+        let wide = wide_of(text[..next], size, face)
+        if wide >= x { return if x - before < wide - x { at } else { next } }
+        before = wide
+        at = next
+    }
+    text.len()
+}

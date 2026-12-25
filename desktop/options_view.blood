@@ -1,0 +1,274 @@
+/// Draws the settings: see `gui.Options`.
+namespace options_view
+
+pub fn draw(mut v: ui.View<gui.Msg>, a: gui.App) {
+    nav(mut v, a)
+    head(mut v, a)
+    paper_view.scroll(mut v, a, a.paper.roll.full) { mut v =>
+        paint(mut v, a)
+        for i in 0..a.options.list.len() {
+            if paper_view.seen(a, a.options.list[i].y - 40.0, a.options.list[i].tall + 40.0) { controls(mut v, a, a.options.list[i], i) }
+        }
+    }
+}
+
+// The list at the left.
+
+priv fn nav(mut v: ui.View<gui.Msg>, a: gui.App) {
+    let s = a.skin
+    let r = a.paper.nav
+    let slim = r.w < 100.0
+    if !slim {
+        parts.at(mut v, "find-box", 0, ui.Rect.new(r.x + 8.0, r.y + 12.0, r.w - 17.0, 32.0), ui.Style {}) { mut v =>
+            parts.frame(mut v, 0.0, 0.0, r.w - 17.0, 32.0, if s.dark { skin.over(s.side, s.side_text, 0.05) } else { s.card }, 8.0, s.side_line)
+            parts.icon(mut v, a, sign.SEARCH, 10.0, 8.0, 16.0, s.side_muted)
+        }
+        parts.field(mut v, a, .Find, "Search settings", s.side_text, s.side_muted)
+    }
+    if a.options.hits.len() > 0 {
+        hits(mut v, a)
+        return
+    }
+    if !slim && format.trimmed(a.find.text) != "" {
+        parts.at(mut v, "none", 0, ui.Rect.new(r.x + 8.0, r.y + gui.NAV_FIRST, r.w - 16.0, 32.0), ui.Style {}) { mut v => parts.text(mut v, a, "No settings found", 10.0, 0.0, r.w - 36.0, 32.0, parts.ink(13.0, faces.TEXT, s.side_muted)) }
+        return
+    }
+    let y = r.y + (if slim { gui.TOP + 8.0 } else { gui.NAV_FIRST })
+    for i in 0..gui.CHAPTERS.len() {
+        if gui.CHAPTERS[i].group != "" {
+            let at = y
+            if slim { y += 12.0 } else {
+                parts.at(mut v, "group", i, ui.Rect.new(r.x + 8.0, at + 12.0, r.w - 16.0, 24.0), ui.Style {}) { mut v => parts.text(mut v, a, gui.CHAPTERS[i].group, 10.0, 0.0, r.w - 36.0, 24.0, parts.ink(12.0, faces.MEDIUM, s.side_label)) }
+                y += gui.NAV_HEAD
+            }
+        }
+        chapter(mut v, a, i, r, y, slim)
+        y += gui.NAV_ROW + 2.0
+    }
+}
+
+priv fn chapter(mut v: ui.View<gui.Msg>, a: gui.App, i: u64, r: ui.Rect, y: f32, slim: bool) {
+    let s = a.skin
+    let on = a.section == i.to_i64()
+    let name = gui.CHAPTERS[i].name.clone()
+    let look = parts.lit(if on { .Some(if s.dark { s.side_active } else { skin.over(s.side, s.side_text, 0.08) }) } else { .None }, s.side_hover, 8.0)
+    parts.control(mut v, "chapter", i, ui.Rect.new(r.x + 8.0, y, r.w - 17.0, gui.NAV_ROW), look, name, !slim, gui.at(.Section, i.to_i64())) { mut v =>
+        v.describe(if slim { 0u8 } else if on { ui.SELECTED | ui.SELECTABLE } else { ui.SELECTABLE }, name)
+        parts.icon(mut v, a, gui.CHAPTERS[i].sign, 10.0, 8.0, 16.0, if on { s.side_text } else { s.side_muted })
+        if !slim { parts.text(mut v, a, name, 36.0, 0.0, r.w - 60.0, gui.NAV_ROW, parts.ink(14.0, faces.MEDIUM, if on { s.side_text } else { skin.over(s.side, s.side_text, 0.8) })) }
+    }
+}
+
+/// What was found: each setting, and the chapter it is in.
+priv fn hits(mut v: ui.View<gui.Msg>, a: gui.App) {
+    let s = a.skin
+    let r = a.paper.nav
+    let room = ((r.h - gui.NAV_FIRST - 8.0) / gui.NAV_HIT).to_i64()
+    // The one that the keys are on stays in view.
+    let first = std.num.max(0, a.options.at + 1 - room)
+    for n in first..std.num.min(a.options.hits.len().to_i64(), first + room) {
+        let each: view gui.Hit = a.options.hits[n.to_u64()]
+        let on = n == a.options.at
+        let fill = skin.over(s.side, s.side_text, 0.1)
+        parts.control(mut v, "hit", n.to_u64(), ui.Rect.new(r.x + 8.0, r.y + gui.NAV_FIRST + (n - first).to_f32() * gui.NAV_HIT, r.w - 17.0, gui.NAV_HIT - 2.0), parts.lit(if on { .Some(fill) } else { .None }, fill, 8.0), each.title, true, gui.at(.Found, n)) { mut v =>
+            parts.text(mut v, a, each.title, 10.0, 4.0, r.w - 37.0, 18.0, parts.ink(13.0, faces.MEDIUM, s.side_text))
+            parts.text(mut v, a, gui.CHAPTERS[each.chapter].name, 10.0, 22.0, r.w - 37.0, 16.0, parts.ink(12.0, faces.TEXT, s.side_muted))
+        }
+    }
+}
+
+// The strip, and the chapter that is open.
+
+priv fn head(mut v: ui.View<gui.Msg>, a: gui.App) {
+    let s = a.skin
+    let r = a.paper.body
+    parts.at(mut v, "head", 0, ui.Rect.new(r.x, r.y - gui.TOP, r.w, gui.TOP - 1.0), ui.Style {}) { mut v =>
+        parts.text(mut v, a, gui.CHAPTERS[a.section.to_u64()].name, std.f32.max(16.0, std.f32.min(a.paper.x, 24.0)), 0.0, r.w - 200.0, gui.TOP - 1.0, parts.ink(14.0, faces.MEDIUM, s.text))
+    }
+    if a.changed() {
+        let look = parts.lit(.None, s.hover, 8.0)
+        parts.control(mut v, "restore", 0, ui.Rect.new(r.x + r.w - 48.0 - 128.0, r.y - gui.TOP + 10.0, 128.0, 28.0), look, "Put this page back as it was at first", true, gui.about(.Set, "restore")) { mut v =>
+            parts.icon(mut v, a, sign.ROTATE_CCW, 8.0, 7.0, 14.0, s.muted)
+            parts.text(mut v, a, "Restore defaults", 26.0, 0.0, 100.0, 28.0, parts.ink(12.0, faces.MEDIUM, s.muted))
+        }
+    }
+}
+
+/// All that is not a control: the headings, the cards, and what the settings say.
+priv fn paint(mut v: ui.View<gui.Msg>, a: gui.App) {
+    let s = a.skin
+    let (left, wide): (f32, f32) = (a.paper.x, a.paper.wide)
+    let edge = skin.over(s.canvas, s.line, if s.dark { 0.8 } else { 1.0 })
+    let top: f32 = 0.0
+    for i in 0..a.options.list.len() {
+        let each: view gui.Setting = a.options.list[i]
+        if each.head != "" {
+            parts.text(mut v, a, each.head, left + 4.0, each.head_y, wide - each.does_w - 24.0, 24.0, parts.ink(15.0, faces.STRONG, s.text))
+            top = each.y
+        }
+        if each.last { parts.frame(mut v, left, top, wide, each.y + each.tall - top, skin.over(s.canvas, s.card, if s.dark { 0.55 } else { 1.0 }), 12.0, edge) }
+    }
+    for i in 0..a.options.list.len() {
+        let each: view gui.Setting = a.options.list[i]
+        if !paper_view.seen(a, each.y, each.tall) { continue }
+        if a.options.lit == i.to_i64() && a.now < a.options.since + gui.GLOW {
+            // It swells twice.
+            let part = (a.now - a.options.since).to_f32() / gui.GLOW.to_f32()
+            let strong = 0.5 - 0.5 * std.f32.cos(part * 4.0 * 3.14159)
+            parts.fill(mut v, left + 1.0, each.y + 1.0, wide - 2.0, each.tall - 2.0, skin.over(s.canvas, s.primary, 0.05 + 0.2 * strong), 11.0)
+        }
+        if !each.last { parts.fill(mut v, left + 1.0, each.y + each.tall - 1.0, wide - 2.0, 1.0, skin.over(s.canvas, s.line, if s.dark { 0.6 } else { 0.8 }), 0.0) }
+        words(mut v, a, each, left + 16.0, wide - 32.0)
+    }
+}
+
+priv fn words(mut v: ui.View<gui.Msg>, a: gui.App, each: gui.Setting, from: f32, inner: f32) {
+    let s = a.skin
+    let x = from
+    let tall = if each.low { each.tall - 38.0 } else { each.tall }
+    if each.sign != "" {
+        parts.icon(mut v, a, each.sign, x, each.y + (if each.rows.len() == 0 { (tall - 18.0) / 2.0 } else { 13.0 }), 18.0, s.text)
+        x += 32.0
+    }
+    let count = each.rows.len()
+    let text = 20.0 + (if count > 0 { count.to_f32() * 17.0 + 3.0 } else { 0.0 })
+    let y = std.f32.floor(each.y + (tall - text) / 2.0)
+    let room = inner - (x - from) - (if each.low { 0.0 } else { each.knob_w + 8.0 })
+    parts.text(mut v, a, each.title, x, y, room, 20.0, parts.ink(14.0, faces.MEDIUM, s.text))
+    let dot: f32 = if each.dot is .Plain { 0.0 } else { 14.0 }
+    if dot > 0.0 && count > 0 { parts.fill(mut v, x + 1.0, y + 28.0, 7.0, 7.0, head_view.toned(s, each.dot), 3.5) }
+    parts.lines(mut v, a, each.detail, each.rows, x + dot, y + 23.0, 17.0, parts.ink(12.0, faces.TEXT, s.muted))
+}
+
+/// What can be pressed in a setting, and in the heading above it.
+priv fn controls(mut v: ui.View<gui.Msg>, a: gui.App, each: gui.Setting, n: u64) {
+    let s = a.skin
+    let end = a.paper.x + a.paper.wide
+    if each.does != "" {
+        parts.control(mut v, "does", n, ui.Rect.new(end - each.does_w, each.head_y - 2.0, each.does_w, 28.0), parts.lit(.None, s.hover, 8.0), each.does, true, gui.about(.Set, each.does_name)) { mut v => parts.text(mut v, a, each.does, 0.0, 0.0, each.does_w, 28.0, parts.ink(13.0, faces.MEDIUM, s.muted).centered()) }
+    }
+    let right = end - 16.0
+    if each.more {
+        let quiet = parts.Quiet { color: s.muted, over: s.text, fill: s.hover }
+        parts.sign_button(mut v, a, "more-$n", ui.Rect.new(right - 24.0, each.y + (each.tall - 28.0) / 2.0, 28.0, 28.0), sign.ELLIPSIS, "More", quiet, .Do { what: .Set, with: "server-menu", n: each.n })
+        right -= 36.0
+    }
+    knob(mut v, a, each, n, right)
+}
+
+priv fn knob(mut v: ui.View<gui.Msg>, a: gui.App, each: gui.Setting, n: u64, right: f32) {
+    let w = each.knob_w
+    let x = if each.low { a.paper.x + 16.0 + (if each.sign == "" { 0.0 } else { 32.0 }) } else { right - w }
+    let mid = if each.low { each.y + each.tall - 28.0 } else { each.y + each.tall / 2.0 }
+    match each.knob {
+        .Nothing => {}
+        .Switch(on) => parts.switch(mut v, a, "switch", n, x, mid - 9.0, on, each.title, .Do { what: .Set, with: each.name.clone(), n: 0 })
+        .Choice(said) => choice(mut v, a, each, n, ui.Rect.new(x, mid - 16.0, w, 32.0), said)
+        .Press(said) => parts.button(mut v, a, "press-$n", ui.Rect.new(x, mid - 14.0, w, 28.0), said, .Plain, true, .Do { what: .Set, with: each.name.clone(), n: each.n })
+        .Steps(said) => steps(mut v, a, each, n, x, mid, said)
+        .Word(said) => parts.at(mut v, "word", n, ui.Rect.new(x, mid - 10.0, w + 4.0, 20.0), ui.Style {}) { mut v => parts.text(mut v, a, said, 0.0, 0.0, w + 4.0, 20.0, parts.ink(14.0, faces.TEXT, a.skin.muted)) }
+        .Keys(all) => keys_of(mut v, a, all, n, x, mid, w)
+        .Themes => themes(mut v, a, each)
+    }
+}
+
+priv fn choice(mut v: ui.View<gui.Msg>, a: gui.App, each: gui.Setting, n: u64, r: ui.Rect, said: str) {
+    let s = a.skin
+    let look = ui.Style { border: .Some(s.input), border_w: 1.0, ..parts.lit(.Some(if s.dark { skin.over(s.canvas, s.text, 0.05) } else { s.card }), s.hover, 8.0) }
+    parts.control(mut v, "choice", n, r, look, "${each.title}: $said", true, .Do { what: .Set, with: each.name.clone(), n: 0 }) { mut v =>
+        parts.text(mut v, a, said, 12.0, 0.0, r.w - 40.0, r.h, parts.ink(14.0, faces.TEXT, s.text))
+        parts.icon(mut v, a, sign.CHEVRONS_UP_DOWN, r.w - 24.0, 9.0, 14.0, s.muted)
+    }
+}
+
+priv fn steps(mut v: ui.View<gui.Msg>, a: gui.App, each: gui.Setting, n: u64, x: f32, mid: f32, said: str) {
+    let s = a.skin
+    let quiet = parts.Quiet { color: s.muted, over: s.text, fill: s.hover, size: 14.0 }
+    parts.sign_button(mut v, a, "less", ui.Rect.new(x, mid - 14.0, 28.0, 28.0), sign.MINUS, "Smaller (${gui.key_of("smaller")})", quiet, .Do { what: .Set, with: each.name.clone(), n: -1 })
+    parts.control(mut v, "steps", n, ui.Rect.new(x + 32.0, mid - 14.0, 60.0, 28.0), parts.lit(.None, s.hover, 8.0), "As at first (${gui.key_of("size")})", false, .Do { what: .Set, with: each.name.clone(), n: 0 }) { mut v => parts.text(mut v, a, said, 0.0, 0.0, 60.0, 28.0, parts.ink(14.0, faces.MEDIUM, s.text).centered()) }
+    parts.sign_button(mut v, a, "larger", ui.Rect.new(x + 96.0, mid - 14.0, 28.0, 28.0), sign.PLUS, "Larger (${gui.key_of("larger")})", quiet, .Do { what: .Set, with: each.name.clone(), n: 1 })
+}
+
+priv fn keys_of(mut v: ui.View<gui.Msg>, a: gui.App, all: Vec<str>, n: u64, x: f32, mid: f32, w: f32) {
+    let s = a.skin
+    parts.at(mut v, "keys", n, ui.Rect.new(x, mid - 11.0, w + 2.0, 22.0), ui.Style {}) { mut v =>
+        let at: f32 = 0.0
+        for each in all {
+            let wide = gui.key_wide(v.measure_text(each, ui.Font.sized(12.0, a.faces.slot(faces.MEDIUM))), each)
+            if each == "to" {
+                parts.text(mut v, a, each, at, 0.0, wide, 22.0, parts.ink(12.0, faces.TEXT, s.muted).centered())
+            } else {
+                parts.fill(mut v, at, 0.0, wide, 22.0, skin.over(s.canvas, s.text, 0.08), 5.0)
+                parts.text(mut v, a, each, at - 2.0, 0.0, wide + 4.0, 22.0, parts.ink(12.0, faces.MEDIUM, skin.over(s.canvas, s.text, 0.8)).centered())
+            }
+            at += wide + 4.0
+        }
+    }
+}
+
+// The themes.
+
+/// How much of the dark half is under the light one.
+const UNDER: f32 = 20.0
+
+priv fn themes(mut v: ui.View<gui.Msg>, a: gui.App, each: gui.Setting) {
+    let inner = std.f32.min(a.paper.wide - 32.0, 640.0)
+    let w = (inner - gui.THEME_GAP * 2.0) / 3.0
+    let names: [str; 3] = ["System", "Light", "Dark"]
+    let now: i64 = match a.prefs.theme {
+        .System => 0
+        .Light => 1
+        .Dark => 2
+    }
+    for i in 0..3 { theme(mut v, a, i, names[i], now == i.to_i64(), ui.Rect.new(a.paper.x + 16.0 + i.to_f32() * (w + gui.THEME_GAP), each.y + 16.0, w, each.tall - 26.0)) }
+}
+
+priv fn theme(mut v: ui.View<gui.Msg>, a: gui.App, i: u64, name: str, on: bool, r: ui.Rect) {
+    let s = a.skin
+    let high = r.h - 30.0
+    parts.control(mut v, "theme", i, r, ui.Style {}, name, true, .Do { what: .Set, with: "theme", n: i.to_i64() }) { mut v =>
+        v.describe(if on { ui.SELECTED | ui.SELECTABLE } else { ui.SELECTABLE }, name)
+        // The ring of the one that is taken is around its picture.
+        parts.fill(mut v, 0.0, 0.0, r.w, high, if on { s.primary } else { s.input }, 10.0)
+        parts.text(mut v, a, name, 0.0, high + 6.0, r.w, 20.0, parts.ink(13.0, if on { faces.MEDIUM } else { faces.TEXT }, if on { s.text } else { s.muted }).centered())
+        let line: f32 = if on { 2.0 } else { 1.0 }
+        let (w, h): (f32, f32) = (r.w - line * 2.0, high - line * 2.0)
+        let part = ui.Style { clip_children: true, radius: 10.0 - line }
+        if i != 0 {
+            parts.at(mut v, "one", 0, ui.Rect.new(line, line, w, h), part) { mut v => sketch(mut v, skin.of(i == 2), 0.0, w, h) }
+        } else {
+            // The dark half goes under the light one, so that its round left corners do not show.
+            let half = std.f32.floor(w / 2.0)
+            parts.at(mut v, "dark", 0, ui.Rect.new(line + half - UNDER, line, w - half + UNDER, h), part) { mut v => sketch(mut v, skin.of(true), half - UNDER, w, h) }
+            parts.at(mut v, "light", 0, ui.Rect.new(line, line, half, h), ui.Style { clip_children: true }) { mut v => parts.at(mut v, "one", 0, ui.Rect.new(0.0, 0.0, w, h), part) { mut v => sketch(mut v, skin.of(false), 0.0, w, h) } }
+        }
+    }
+}
+
+/// A small picture of the window in a theme: what is right of `from` of it.
+priv fn sketch(mut v: ui.View<gui.Msg>, s: skin.Skin, from: f32, w: f32, h: f32) {
+    let side = std.f32.floor(w * 0.28)
+    let x = 0.0 - from
+    parts.fill(mut v, 0.0, 0.0, w - from, h, s.canvas, 0.0)
+    if from == 0.0 {
+        parts.fill(mut v, 0.0, 0.0, side, h, s.side, 0.0)
+        parts.fill(mut v, side, 0.0, 1.0, h, s.side_line, 0.0)
+        for i in 0..4 { parts.fill(mut v, 8.0, 12.0 + i.to_f32() * 13.0, side - (if i % 2 == 0 { 16.0 } else { 26.0 }), 5.0, skin.over(s.side, s.side_text, if i == 1 { 0.55 } else { 0.22 }), 2.5) }
+    }
+    let left = side + 14.0
+    let room = w - left - 14.0
+    let ink = skin.over(s.canvas, s.text, 0.3)
+    piece(mut v, x + left + room * 0.45, 12.0, room * 0.55, 12.0, s.message, 6.0)
+    for i in 0..3 { piece(mut v, x + left, 34.0 + i.to_f32() * 10.0, room * (if i == 2 { 0.5 } else { 0.9 }), 5.0, ink, 2.5) }
+    let y = h - 26.0
+    piece(mut v, x + left, y, room, 16.0, s.input, 6.0)
+    piece(mut v, x + left + 1.0, y + 1.0, room - 2.0, 14.0, s.card, 5.0)
+    piece(mut v, x + left + room - 13.0, y + 3.5, 9.0, 9.0, s.primary, 4.5)
+}
+
+/// A fill of which the left end is left out where that is outside of what is open.
+priv fn piece(mut v: ui.View<gui.Msg>, x: f32, y: f32, w: f32, h: f32, color: ui.Color, radius: f32) {
+    if x + w <= 0.0 { return }
+    let from = std.f32.max(x, 0.0)
+    parts.fill(mut v, from, y, w + x - from, h, color, radius)
+}

@@ -1,0 +1,30 @@
+namespace faces
+
+priv fn shown(text: str) -> str {
+    let out: str = ""
+    for each in split(text, TEXT) {
+        if out != "" { out.push("|") }
+        out.push("${each.face}:${text[each.from..each.to]}")
+    }
+    out
+}
+
+test "a text is set in the fonts its letters need" {
+    assert shown("Plain – with “quotes” and →") == "16:Plain – with “quotes” and →"
+    assert shown("Done 🎉 and more") == "16:Done |24:🎉 |16:and more"
+    assert shown("名前: 日本語") == "25:名前|16:: |25:日本語"
+    assert shown("한국어 ✅") == "25:한국어 |24:✅"
+}
+
+test "what is joined to one sign stays together" {
+    assert shown("a👩‍💻b") == "16:a|24:👩‍💻|16:b"
+    // The same sign is a letter of the text, or an emoji where that is asked for.
+    assert shown("❤") == "16:❤"
+    assert shown("❤️") == "24:❤️"
+}
+
+test "most text needs no second look" {
+    assert !has_other("Nothing here … “not even this” → or ✓")
+    assert has_other("ok ✅")
+    assert has_other("ሰላም")
+}

@@ -1,0 +1,129 @@
+/// Scrolling: where a part of the screen is in what it shows, and how it gets to where it is to be.
+namespace roll
+
+/// How fast it gets there: the part of the way that is left goes down by e this many times a second.
+const PACE: f32 = 24.0
+/// What one notch of a wheel moves, in points.
+const NOTCH: f32 = 72.0
+/// The least height of the bar's thumb.
+const THUMB: f32 = 28.0
+/// How long the bar stays after the last move, in ns.
+const LINGER: u64 = 900_000_000
+
+@derive(Copy)
+pub struct Roll {
+    /// Where it is, and where it goes to.
+    pub at: f32 = 0.0
+    pub to: f32 = 0.0
+    /// How much is seen at once, and how much there is.
+    pub room: f32 = 0.0
+    pub full: f32 = 0.0
+    /// When it was last moved on, or 0 while it rests.
+    pub stepped: u64 = 0
+    /// When it last moved, for the bar.
+    pub moved: u64 = 0
+    /// Where the thumb is held, from its own top, or below 0.
+    pub held: f32 = -1.0
+}
+
+pub fn Roll.most(r: Roll) -> f32 { std.f32.max(0.0, r.full - r.room) }
+
+/// Says how much there is and how much of it is seen.
+pub fn Roll.fit(mut r: Roll, room: f32, full: f32) {
+    r.room = room
+    r.full = full
+    let most = r.most()
+    r.to = lay.within(r.to, 0.0, most)
+    r.at = lay.within(r.at, 0.0, most)
+}
+
+/// Goes there at once.
+pub fn Roll.jump(mut r: Roll, to: f32) {
+    r.to = lay.within(to, 0.0, r.most())
+    r.at = r.to
+    r.stepped = 0
+}
+
+/// Goes there with a glide.
+pub fn Roll.glide(mut r: Roll, to: f32) { r.to = lay.within(to, 0.0, r.most()) }
+
+/// Takes a move of the wheel, or of two fingers. False where there is nothing to scroll.
+pub fn Roll.wheel(mut r: Roll, by: f32, precise: bool, now: u64) -> bool {
+    if r.most() <= 0.0 { return false }
+    r.moved = now
+    if precise {
+        // The system glides by itself.
+        r.jump(r.to + by)
+    } else {
+        r.glide(r.to + by * NOTCH)
+    }
+    true
+}
+
+/// Moves on to `now`. True while it is still on its way.
+pub fn Roll.step(mut r: Roll, now: u64) -> bool {
+    let left = r.to - r.at
+    if std.f32.abs(left) < 0.5 {
+        if left != 0.0 { r.moved = now }
+        r.at = r.to
+        r.stepped = 0
+        return false
+    }
+    // The first step is of one frame, as nothing says how long ago the move was asked for.
+    let past = if r.stepped == 0 || now <= r.stepped { 0.016 } else { std.f32.min((now - r.stepped).to_f32() / 1_000_000_000.0, 0.05) }
+    r.stepped = now
+    r.moved = now
+    r.at += left * (1.0 - std.f32.exp(0.0 - PACE * past))
+    true
+}
+
+/// Brings what is from `top` to `foot` into view, with some room around it.
+pub fn Roll.reveal(mut r: Roll, top: f32, foot: f32, around: f32) {
+    if top - around < r.to {
+        r.glide(top - around)
+    } else if foot + around > r.to + r.room {
+        r.glide(foot + around - r.room)
+    }
+}
+
+/// The thumb of the bar: how far down it is, and how high. Its height is 0 where there is no bar.
+pub fn Roll.thumb(r: Roll) -> (f32, f32) {
+    if r.full <= r.room || r.room <= 0.0 { return (0.0, 0.0) }
+    let way = r.room - 8.0
+    let high = std.f32.max(THUMB, way * r.room / r.full)
+    (4.0 + (way - high) * (r.at / r.most()), high)
+}
+
+/// How much of the bar shows, from 0 to 1, where the pointer is not over it.
+pub fn Roll.bar(r: Roll, now: u64) -> f32 {
+    if r.held >= 0.0 { return 1.0 }
+    if r.moved == 0 || now >= r.moved + LINGER { return 0.0 }
+    let left = (r.moved + LINGER - now).to_f32() / 200_000_000.0
+    std.f32.min(1.0, left)
+}
+
+/// When the bar has to be drawn again without anything else to draw, or 0.
+pub fn Roll.wakes(r: Roll, now: u64) -> u64 {
+    if r.moved == 0 || now >= r.moved + LINGER { return 0 }
+    if now + 200_000_000 >= r.moved + LINGER { now } else { r.moved + LINGER - 200_000_000 }
+}
+
+/// Takes the thumb, or jumps to where the bar was pressed.
+pub fn Roll.take(mut r: Roll, y: f32) {
+    let (top, high): (f32, f32) = r.thumb()
+    r.held = if y >= top && y <= top + high { y - top } else { high / 2.0 }
+    r.pull(y)
+}
+
+/// Moves the thumb that is held.
+pub fn Roll.pull(mut r: Roll, y: f32) {
+    if r.held < 0.0 { return }
+    let (_, high): (f32, f32) = r.thumb()
+    let way = r.room - 8.0 - high
+    if way > 0.0 { r.jump((y - r.held - 4.0) / way * r.most()) }
+}
+
+pub fn Roll.let_go(mut r: Roll, now: u64) {
+    if r.held >= 0.0 { r.moved = now }
+    r.held = -1.0
+}

@@ -1,0 +1,603 @@
+/// The agent's work: a row for each step, or for several of them, and what is below a row that is open.
+namespace entry
+
+/// How high a row is, and where its words begin: after a column for the icon.
+const ROW: f32 = 24.0
+const DEEP: f32 = 28.0
+const LABEL: f32 = 32.0
+/// How far in the steps of an opened batch are.
+const INSET: f32 = 16.0
+/// How many lines of output a step shows before the rest is asked for, and how many it ever does.
+const OUTPUT: u64 = 16
+const MOST_OUTPUT: u64 = 2000
+const DIFF: u64 = 40
+
+/// What a row of work says.
+struct Words {
+    sign: str
+    /// What was done, and to what.
+    verb: str = ""
+    what: str = ""
+    /// Whether `what` is a command as it was run.
+    code: bool = false
+    /// What came of it, after that.
+    after: str = ""
+    added: i64 = 0
+    removed: i64 = 0
+    bad: bool = false
+}
+
+/// Where the letters of a text begin.
+priv fn stops_of(mut r: rule.Ruler, text: str, size: f32, face: u8) -> Vec<f32> needs { rule.Meter } {
+    let out: Vec<f32> = []
+    let at: u64 = 0
+    while at < text.len() {
+        out.push(r.width(text[..at], size, face))
+        at = glyph.after(text, at)
+    }
+    out
+}
+
+struct Row {
+    y: f32 = 0.0
+    high: f32 = ROW
+    inset: f32 = 0.0
+    /// What opens and closes it, or "" where nothing does.
+    fold: str = ""
+    open: bool = false
+    /// Whether a light moves over it, as it goes on.
+    live: bool = false
+    /// Said at its end with the pointer over it.
+    end: str = ""
+}
+
+/// Sets a row of work.
+priv fn row(mut page: lay.Page, mut r: rule.Ruler, h: Hand, w: Words, how: Row) needs { rule.Meter } {
+    let s = h.skin
+    let (y, high): (f32, f32) = (how.y, how.high)
+    page.icon(w.sign, how.inset + 6.0, y + (high - 16.0) / 2.0, 16.0, if w.bad { skin.over(s.canvas, s.bad, 0.7) } else { s.dim(0.75) })
+    let end = h.wide - 4.0
+    if how.fold != "" {
+        page.runs.push(lay.Run { x: end - 14.0, y: y + (high - 14.0) / 2.0, w: 14.0, h: 14.0, text: if how.open { sign.CHEVRON_DOWN } else { sign.CHEVRON_RIGHT }, size: 14.0, face: faces.SIGNS, ink: s.dim(0.8), apart: true, shy: !how.open })
+        end -= 20.0
+    }
+    if how.end != "" {
+        let own = std.f32.ceil(r.width(how.end, 12.0, faces.TEXT))
+        page.runs.push(lay.Run { x: end - own, y, w: own, h: high, text: how.end.clone(), size: 12.0, face: faces.TEXT, ink: s.muted, apart: true, shy: true })
+        end -= own + 8.0
+    }
+    let x = how.inset + LABEL
+    let parts: Vec<(str, u8, ui.Color)> = []
+    if w.verb != "" { parts.push(("${w.verb} ", faces.TEXT, s.muted)) }
+    if w.what != "" { parts.push((w.what.clone(), if w.code { faces.CODE } else { faces.TEXT }, s.muted)) }
+    // What came of it keeps its room, and the rest is cut.
+    let tail: Vec<(str, ui.Color)> = []
+    if w.added + w.removed > 0 {
+        tail.push(("+${w.added}", s.good_text))
+        tail.push(("−${w.removed}", s.bad_text))
+    }
+    if w.after != "" { tail.push((w.after.clone(), if w.bad { s.bad_text } else { s.dim(0.75) })) }
+    let kept: f32 = 0.0
+    for each in tail { kept += std.f32.ceil(r.width(each.0, 12.0, faces.TEXT)) + 8.0 }
+    for (text, face, ink) in parts {
+        let size: f32 = if face == faces.CODE { 13.0 } else { TEXT }
+        let from = page.runs.len()
+        x += page.line(mut r, text, size, face, ink, x, y, end - kept - x, high)
+        if how.live && page.runs.len() > from {
+            let stops = stops_of(mut r, page.runs[from].text, size, face)
+            page.runs[from].stops = stops
+        }
+    }
+    for (text, ink) in tail {
+        x += 8.0
+        x += page.line(mut r, text, 12.0, faces.TEXT, ink, x, y, std.f32.max(0.0, end - x), high)
+    }
+    if how.fold != "" { page.spots.push(lay.Spot { x: how.inset, y, w: h.wide - how.inset, h: high, does: "fold", with: how.fold.clone() }) }
+}
+
+/// Something that happened, in as many lines as it needs.
+priv fn note(mut page: lay.Page, mut r: rule.Ruler, h: Hand, which: str, tint: ui.Color, ink: ui.Color, face: u8, text: str) -> f32 needs { rule.Meter } {
+    page.icon(which, 6.0, (ROW - 16.0) / 2.0, 16.0, tint)
+    lay.flow(mut page, mut r, [lay.Bit { text: text.clone(), size: TEXT, face, ink }], LABEL, (ROW - HIGH) / 2.0, h.wide - LABEL - SAID, HIGH, .Line) + 2.0
+}
+
+priv fn either(first: str, other: str) -> str { if first == "" { other.clone() } else { first.clone() } }
+
+/// A number of tokens in few letters.
+priv fn tokens(count: i64) -> str {
+    if count < 1000 { return "$count" }
+    if count < 1_000_000 { "${(count + 500) / 1000}k" } else { "${std.text.fmt_f64_fixed(count.to_f64() / 1_000_000.0, 1)}M" }
+}
+
+/// What is neither said nor a step: a change of the thread, an error, or something to know.
+priv fn happened(mut page: lay.Page, mut r: rule.Ruler, h: Hand, item: store.Item) -> f32 needs { rule.Meter } {
+    let s = h.skin
+    let raw: view std.json.Value = item.raw
+    let icon = s.dim(0.75)
+    match item.kind {
+        "compaction" => {
+            let (before, after): (i64, i64) = (js.int(raw, "beforeTokenCount"), js.int(raw, "afterTokenCount"))
+            let going = fold.goes_on(item)
+            let said = if before > 0 && after > 0 { "${tokens(before)} → ${tokens(after)} tokens" } else { "" }
+            row(mut page, mut r, h, Words { sign: sign.MINIMIZE_2, what: if going { "Compacting context" } else { "Context compacted" }, after: said }, Row { live: going })
+            ROW
+        }
+        "error" => {
+            let text = format.one_line(either(js.str(js.obj(raw, "failure"), "message"), "The agent failed."))
+            let attempt = js.int(js.obj(raw, "retry"), "attempt")
+            note(mut page, mut r, h, sign.CIRCLE_ALERT, s.bad, s.bad_text, faces.MEDIUM, if attempt > 0 { "$text Retrying ($attempt)." } else { text })
+        }
+        "system_notice" => {
+            let level: view str = store.text(raw, "level")
+            let text = format.clean(js.str(raw, "message"))
+            if level == "error" {
+                note(mut page, mut r, h, sign.CIRCLE_ALERT, s.bad, s.bad_text, faces.MEDIUM, text)
+            } else if level == "info" {
+                note(mut page, mut r, h, sign.INFO, icon, s.muted, faces.TEXT, text)
+            } else {
+                note(mut page, mut r, h, sign.CIRCLE_ALERT, s.warn, s.warn_text, faces.MEDIUM, text)
+            }
+        }
+        "notification" => {
+            let good = store.text(raw, "outcome") == "completed"
+            note(mut page, mut r, h, if good { sign.ZAP } else { sign.CIRCLE_ALERT }, if good { icon } else { s.warn }, s.muted, faces.TEXT, format.clean(js.str(raw, "summary")))
+        }
+        "run_interrupt_result" => note(mut page, mut r, h, sign.CIRCLE_STOP, icon, s.muted, faces.TEXT, "Stopped")
+        "handoff" => note(mut page, mut r, h, sign.ARROW_RIGHT_LEFT, icon, s.muted, faces.TEXT, "Switched to ${either(js.str(raw, "toModel"), js.str(raw, "toProviderInstanceId"))}")
+        "fork" => note(mut page, mut r, h, sign.GIT_FORK, icon, s.muted, faces.TEXT, "Forked from here")
+        "thread_created" => {
+            let to = js.str(raw, "targetThreadId")
+            row(mut page, mut r, h, Words { sign: sign.SQUARE_PEN, verb: "Started a thread with", what: js.str(raw, "targetModel"), after: "Open" }, Row {})
+            page.spots.push(lay.Spot { x: 0.0, y: 0.0, w: h.wide, h: ROW, does: "open", with: to })
+            ROW
+        }
+        "secret_request" | "link_request" | "feedback_request" | "handoff_request" => {
+            // Only T3 Code's own apps can answer these.
+            let status = either(js.str(raw, "secretStatus"), either(js.str(raw, "linkStatus"), either(js.str(raw, "handoffStatus"), js.str(raw, "feedbackStatus"))))
+            let what = item.kind.replace("_request", "").replace("link", "environment link")
+            let label = format.one_line(either(js.str(raw, "label"), js.str(raw, "reason")))
+            let open = status == "pending"
+            let next = if open { "Answer it in the T3 Code app." } else if status == "" { "" } else { "${status[..1].upper()}${status[1..]}." }
+            note(mut page, mut r, h, sign.KEY_ROUND, if open { s.warn } else { icon }, if open { s.warn_text } else { s.muted }, faces.TEXT, "The agent asked for a $what${if label == "" { "" } else { ": $label" }}. $next")
+        }
+        _ => note(mut page, mut r, h, sign.ZAP, icon, s.muted, faces.TEXT, either(format.one_line(store.text(raw, "title")), item.kind.replace("_", " ")))
+    }
+}
+
+/// Nothing else says that the agent is at it.
+priv fn thinking(mut page: lay.Page, mut r: rule.Ruler, h: Hand, p: story.Part) -> f32 needs { rule.Meter } {
+    row(mut page, mut r, h, Words { sign: sign.BRAIN, what: p.text.clone() }, Row { live: true })
+    ROW
+}
+
+/// Several steps in one row.
+priv fn batch(mut page: lay.Page, mut r: rule.Ruler, h: Hand, m: store.ThreadModel, p: story.Part) -> f32 needs { rule.Meter } {
+    let places: Vec<i64> = []
+    for each in p.at { places.push(each.to_i64()) }
+    let sum = fold.tally(m.items, places)
+    // The kind that tells most gives the icon.
+    let which = sign.HAMMER
+    if sum.parts.len() > 0 {
+        let first: view str = sum.parts[0].text
+        which = if first.starts_with("ran") { sign.TERMINAL } else if first.starts_with("changed") { sign.SQUARE_PEN } else if first.starts_with("read") { sign.EYE } else if first.starts_with("searched the") { sign.GLOBE } else if first.starts_with("searched") { sign.SEARCH } else if first.starts_with("thought") { sign.BRAIN } else { sign.HAMMER }
+    }
+    // One that was put right since is only worth a mention.
+    let wrong = sum.failed > 0 && fold.went_wrong(m.items[p.at[p.at.len() - 1]])
+    let words = Words { sign: which, what: fold.sentence(sum.parts, 96), added: sum.added, removed: sum.removed, after: if sum.failed > 0 { "${sum.failed} failed" } else { "" }, bad: wrong }
+    let done = store.time(m.items[p.at[p.at.len() - 1]].raw, "completedAt")
+    row(mut page, mut r, h, words, Row { fold: p.id.clone(), open: p.open, end: said_at(done, h.now, h.local) })
+    if p.open { ROW + 2.0 } else { ROW }
+}
+
+/// What the agent set out to do.
+priv fn todo(mut page: lay.Page, mut r: rule.Ruler, h: Hand, item: store.Item, p: story.Part) -> f32 needs { rule.Meter } {
+    let s = h.skin
+    let steps = js.list(item.raw, "steps")
+    let done: i64 = 0
+    for each in steps { if store.text(each, "status") == "completed" { done += 1 } }
+    row(mut page, mut r, h, Words { sign: sign.LIST_TODO, what: "Steps", after: "$done of ${steps.len()} done" }, Row { fold: p.id.clone(), open: p.open })
+    let y = ROW
+    if !p.open { return y }
+    y += 2.0
+    for each in steps {
+        let status: view str = store.text(each, "status")
+        let (which, tint, ink): (str, ui.Color, ui.Color) = match status {
+            "completed" => (sign.CHECK, s.good_text, s.muted)
+            "running" => (sign.CIRCLE_DOT_DASHED, s.info_text, s.text)
+            _ => (sign.CIRCLE, s.dim(0.6), s.faint(0.8))
+        }
+        page.icon(which, LABEL, y + 4.5, 14.0, tint)
+        y += lay.flow(mut page, mut r, [lay.Bit { text: format.one_line(js.str(each, "text")), size: TEXT, face: faces.TEXT, ink }], LABEL + 22.0, y, h.wide - LABEL - 22.0 - SAID, HIGH, .Line)
+    }
+    y + 4.0
+}
+
+/// Another agent that this one started.
+priv fn agent(mut page: lay.Page, mut r: rule.Ruler, h: Hand, m: store.ThreadModel, item: store.Item, p: story.Part) -> f32 needs { rule.Meter } {
+    let s = h.skin
+    let raw: view std.json.Value = item.raw
+    let own = if m.subagent(store.text(raw, "subagentId")) is .Some(found) { found.to_owned() } else { js.empty() }
+    let going = fold.goes_on(item)
+    let title = either(format.one_line(store.text(raw, "title")), either(format.one_line(store.text(raw, "prompt")), either(format.one_line(store.text(own, "title")), "Agent")))
+    let mark = signs.of_driver(store.text(raw, "driver"))
+    page.icon(if mark == "" { sign.BOT } else { mark }, 6.0, (ROW - 16.0) / 2.0, 16.0, s.muted)
+    let child = js.str(raw, "childThreadId")
+    let end = h.wide - 4.0
+    let (state, tint): (str, ui.Color) = if going { (sign.LOADER_CIRCLE, s.muted) } else {
+        match item.status {
+            "failed" => (sign.X, s.bad)
+            "interrupted" | "cancelled" => (sign.CIRCLE_STOP, s.muted)
+            _ => (sign.CHECK, s.good)
+        }
+    }
+    page.icon(state, end - 14.0, (ROW - 14.0) / 2.0, 14.0, tint)
+    end -= 20.0
+    let began = store.time(raw, "startedAt")
+    let until = if going { h.now } else { store.time(raw, "completedAt") }
+    if began > 0 && until >= began + 1000 {
+        let time = format.took(until - began)
+        let w = std.f32.ceil(r.width(time, 12.0, faces.TEXT))
+        let _ = page.line(mut r, time, 12.0, faces.TEXT, s.muted, end - w, 0.0, w + 4.0, ROW)
+        end -= w + 8.0
+    }
+    let from = page.runs.len()
+    let w = page.line(mut r, title, TEXT, faces.MEDIUM, if going { s.muted } else { s.text }, LABEL, 0.0, end - LABEL, ROW)
+    if going && page.runs.len() > from {
+        let stops = stops_of(mut r, page.runs[from].text, TEXT, faces.MEDIUM)
+        page.runs[from].stops = stops
+    }
+    let said = if going { either(js.str(raw, "progress"), js.str(own, "progress")) } else { either(js.str(raw, "result"), js.str(own, "result")) }
+    let x = LABEL + w + 8.0
+    let _ = page.line(mut r, format.one_line(said.replace("**", "")), TEXT, faces.TEXT, s.muted, x, 0.0, end - x, ROW)
+    page.spots.push(lay.Spot { x: 0.0, y: 0.0, w: h.wide, h: ROW, does: if child == "" { "fold" } else { "open" }, with: if child == "" { p.id.clone() } else { child.clone() }, tip: "" })
+    if child != "" || !p.open || format.trimmed(said) == "" { return ROW }
+    ROW + scribe.set(mut page, mut r, scribe.Hand { skin: s, ink: s.muted, back: s.canvas }, format.trimmed(format.clean(said)).to_owned(), LABEL, ROW + 2.0, h.wide - LABEL - SAID) + 6.0
+}
+
+// One step.
+
+/// The name of a tool in small letters without what parts its words.
+priv fn token_of(name: str) -> str {
+    let out: str = ""
+    for c in name.chars() { if c != '_' && c != '-' && c != ' ' { out.push_scalar(c) } }
+    out.lower()
+}
+
+/// A tool's name as words: `create_issue` is "Create issue".
+priv fn spoken(name: str) -> str {
+    let out = name.replace("_", " ").replace("-", " ")
+    if out == "" { return "Tool" }
+    let first = glyph.after(out, 0)
+    "${out[..first].upper()}${out[first..]}"
+}
+
+/// What a tool worked on: the path, the query or another short text it was given.
+priv fn subject_of(h: Hand, input: std.json.Value) -> str {
+    if input.is_str() { return format.one_line(js.text(input)) }
+    let names: [str; 9] = ["file_path", "path", "filePath", "pattern", "query", "url", "command", "description", "name"]
+    for name in names {
+        let value: view str = store.text(input, name)
+        if value != "" { return h.path(format.one_line(value)) }
+    }
+    for key in js.keys(input) {
+        let value: view str = store.text(input, key)
+        if value != "" { return format.one_line(value) }
+    }
+    ""
+}
+
+/// A path without the folder of the thread, or with `~` for the home folder.
+priv fn Hand.path(h: Hand, path: str) -> str { format.short_path(path, h.root, h.home) }
+
+priv fn words(h: Hand, m: store.ThreadModel, item: store.Item) -> Words {
+    let raw: view std.json.Value = item.raw
+    let going = fold.goes_on(item)
+    let bad = fold.went_wrong(item)
+    match item.kind {
+        "command_execution" => {
+            let input = format.one_line(js.str(raw, "input"))
+            let about = format.one_line(js.str(raw, "description"))
+            let exit = js.num(raw, "exitCode")
+            let after = if !going && exit != 0.0 { "exit ${exit.to_i64()}" } else if item.status == "interrupted" || item.status == "cancelled" { "stopped" } else { "" }
+            Words { sign: sign.TERMINAL, what: either(about, input), code: about == "" && !input.starts_with("Preparing "), after, bad }
+        }
+        "file_change" => {
+            let edits = js.list(raw, "changes")
+            let how = if edits.len() == 1 { js.str(edits[0], "operation") } else { "" }
+            let verb = if going { "Editing" } else if item.status == "failed" { "Failed to edit" } else if how == "create" || how == "add" { "Created" } else if how == "delete" { "Deleted" } else { "Edited" }
+            let what = if edits.len() > 1 { format.plural(edits.len().to_i64(), "file") } else { h.path(js.str(raw, "fileName")) }
+            Words { sign: sign.SQUARE_PEN, verb, what, added: js.int(raw, "additions"), removed: js.int(raw, "deletions"), bad }
+        }
+        "file_search" => {
+            let count = js.list(raw, "results").len().to_i64()
+            Words { sign: sign.SEARCH, verb: if going { "Searching for" } else { "Searched for" }, what: format.one_line(either(js.str(raw, "pattern"), either(js.str(raw, "title"), "files"))), after: if count > 0 { format.plural(count, "result") } else { "" }, bad }
+        }
+        "web_search" => {
+            let count = js.list(raw, "results").len().to_i64()
+            let what = either(words_of(js.get(raw, "patterns")), js.str(raw, "title"))
+            Words { sign: sign.GLOBE, verb: if going { "Searching the web for" } else { "Searched the web for" }, what: format.one_line(what), after: if count > 0 { format.plural(count, "result") } else { "" }, bad }
+        }
+        "reasoning" => {
+            let line = first_line(format.clean(js.str(raw, "text")).replace("**", ""), going)
+            Words { sign: sign.BRAIN, what: either(line, if going { "Thinking" } else { "Thought" }) }
+        }
+        "approval_request" => {
+            let request = if m.requests.get_view(store.text(raw, "requestId")) is .Some(found) { found.to_owned() } else { js.empty() }
+            let (decision, status): (str, str) = (js.str(request, "decision"), js.str(request, "status"))
+            let refused = decision == "decline" || decision == "cancel" || status == "cancelled"
+            let verb = if refused { "Declined" } else if status == "expired" { "Expired" } else { "Allowed" }
+            Words { sign: if refused { sign.SHIELD_ALERT } else { sign.SHIELD_CHECK }, verb, what: either(format.one_line(js.str(raw, "prompt")), js.str(raw, "requestKind").replace("-", " ")) }
+        }
+        "dynamic_tool" => tool(h, item, going, bad)
+        _ => Words { sign: sign.WRENCH, what: either(format.one_line(store.text(raw, "title")), item.kind.replace("_", " ")), bad }
+    }
+}
+
+/// The first line that says something, or the last one of a thought that goes on.
+priv fn first_line(text: str, last: bool) -> str {
+    let out: str = ""
+    for each in text.split("\n") {
+        if format.trimmed(each) == "" { continue }
+        out = format.one_line(each)
+        if !last { break }
+    }
+    out
+}
+
+priv fn tool(h: Hand, item: store.Item, going: bool, bad: bool) -> Words {
+    let raw: view std.json.Value = item.raw
+    let name = js.str(raw, "toolName")
+    let title = format.one_line(store.text(raw, "title"))
+    let subject = subject_of(h, js.get(raw, "input"))
+    // One of a server that the agent is connected to is called `mcp__server__tool`.
+    let last: u64 = name.rfind("__") catch { std.NotFound => 0 }
+    let server: str = ""
+    if last > 0 && name.starts_with("mcp__") {
+        server = if last > 5 { name[5..last].clone() } else { "" }
+        name = name[last + 2..].clone()
+    }
+    match token_of(name) {
+        "read" | "readfile" | "view" => return Words { sign: sign.EYE, verb: if going { "Reading" } else { "Read" }, what: subject, bad }
+        "find" | "grep" | "glob" | "rg" | "ls" | "search" => if server == "" { return Words { sign: sign.SEARCH, verb: if going { "Searching for" } else { "Searched for" }, what: either(subject, "files"), bad } }
+        "bash" | "shell" | "terminal" => return Words { sign: sign.TERMINAL, what: either(subject, title), code: subject != "", bad }
+        "edit" | "multiedit" | "write" | "writefile" => return Words { sign: sign.SQUARE_PEN, verb: if going { "Editing" } else { "Edited" }, what: subject, bad }
+        _ => {}
+    }
+    let verb = if title != "" && title.len() < 40 && title != js.str(raw, "toolName") { title } else { spoken(name) }
+    Words { sign: if server == "" { sign.HAMMER } else { sign.PLUG }, verb: if subject == "" { "" } else { verb.clone() }, what: if subject == "" { verb } else { subject }, after: server, bad }
+}
+
+/// Whether a step has something to show below its row.
+priv fn has_more(item: store.Item) -> bool {
+    match item.kind {
+        "approval_request" => false
+        "reasoning" => format.trimmed(store.text(item.raw, "text")).contains("\n")
+        _ => true
+    }
+}
+
+priv fn step(mut page: lay.Page, mut r: rule.Ruler, h: Hand, m: store.ThreadModel, item: store.Item, p: story.Part, turned: Vec<str>) -> f32 needs { rule.Meter } {
+    let inset: f32 = if p.deep { INSET } else { 0.0 }
+    let high = if p.deep { DEEP } else { ROW }
+    let more = has_more(item)
+    let spent = store.time(item.raw, "completedAt") - store.time(item.raw, "startedAt")
+    let end = if p.live { "" } else if spent >= 2000 { format.took(spent) } else { said_at(store.time(item.raw, "completedAt"), h.now, h.local) }
+    row(mut page, mut r, h, words(h, m, item), Row { high, inset, fold: if more { p.id.clone() } else { "" }, open: p.open && more, live: p.live, end })
+    if !p.open || !more { return high }
+    let (x, y): (f32, f32) = (inset + 6.0, high + 4.0)
+    let tall = details(mut page, mut r, h, item, x, y, h.wide - x - SAID, turned)
+    if tall <= 0.0 { high } else { y + tall + 8.0 }
+}
+
+// What is below an open row.
+
+priv fn details(mut page: lay.Page, mut r: rule.Ruler, h: Hand, item: store.Item, x: f32, y: f32, wide: f32, turned: Vec<str>) -> f32 needs { rule.Meter } {
+    let s = h.skin
+    let raw: view std.json.Value = item.raw
+    let all = turned.contains("all:${item.id}")
+    match item.kind {
+        "command_execution" => {
+            let exit = js.num(raw, "exitCode")
+            let end = if !fold.goes_on(item) && exit != 0.0 { "exit ${exit.to_i64()}" } else { "" }
+            let input = format.trimmed(format.clean(js.str(raw, "input"))).to_owned()
+            let output = if js.bool(raw, "outputOmitted") { "Loading output…" } else { without_end(format.clean(js.str(raw, "output"))) }
+            if output == "" && !fold.goes_on(item) { output = "No output." }
+            console(mut page, mut r, h, Console { id: item.id.clone(), head: input, end, body: output, all }, x, y, wide)
+        }
+        "file_change" => changed(mut page, mut r, h, item, all, x, y, wide)
+        "reasoning" => scribe.set(mut page, mut r, scribe.Hand { skin: s, ink: s.muted, back: s.canvas }, format.trimmed(format.clean(js.str(raw, "text"))).to_owned(), x + 26.0, y, wide - 26.0)
+        "file_search" => {
+            let at = y
+            let last: str = ""
+            for each in js.list(raw, "results") {
+                let path = js.str(each, "fileName")
+                let line = js.int(each, "line")
+                if path != last {
+                    if last != "" { at += 6.0 }
+                    let w = page.line(mut r, h.path(path), 13.0, faces.MEDIUM, s.faint(0.85), x + 26.0, at, wide - 26.0, 20.0)
+                    page.spots.push(lay.Spot { x: x + 22.0, y: at, w: w + 8.0, h: 20.0, does: "link", with: path.clone(), tip: "Open in the editor", lit: true, radius: 4.0 })
+                    at += 20.0
+                    last = path.clone()
+                }
+                let shown = format.one_line(store.text(each, "preview"))
+                if shown == "" { continue }
+                if line > 0 { let _ = page.line(mut r, "$line", 12.0, faces.CODE, s.dim(0.7), x + 26.0, at, 40.0, 18.0) }
+                let _ = page.line(mut r, shown, 12.0, faces.CODE, s.muted, x + 70.0, at, wide - 70.0, 18.0)
+                at += 18.0
+            }
+            if at == y { at += page_line(mut page, mut r, h, "Nothing was found.", x, y, wide) }
+            at - y
+        }
+        "web_search" => {
+            let at = y
+            for each in js.list(raw, "results") {
+                let url = js.str(each, "url")
+                let w = page.line(mut r, format.one_line(either(js.str(each, "title"), url)), TEXT, faces.MEDIUM, s.faint(0.85), x + 26.0, at, wide - 26.0, 22.0)
+                page.icon(sign.EXTERNAL_LINK, x + 26.0 + w + 6.0, at + 5.0, 12.0, s.muted)
+                page.spots.push(lay.Spot { x: x + 22.0, y: at, w: w + 30.0, h: 22.0, does: "link", with: url.clone(), tip: url.clone(), lit: true, radius: 4.0 })
+                at += 22.0
+                let _ = page.line(mut r, url, 12.0, faces.TEXT, s.muted, x + 26.0, at, wide - 26.0, 18.0)
+                at += 22.0
+            }
+            if at == y { at += page_line(mut page, mut r, h, "Nothing was found.", x, y, wide) }
+            at - y
+        }
+        _ => {
+            let given = js.get(raw, "input")
+            let head = if given.is_str() { js.text(given) } else if given.is_null() { "" } else { pretty(given) }
+            let output = if js.bool(raw, "outputOmitted") { "Loading output…" } else if js.at(raw, "output") is .Some(found) { without_end(format.clean(text_of(found))) } else { "" }
+            if (head == "" || head == "{}") && output == "" { return page_line(mut page, mut r, h, "There is nothing more to show.", x, y, wide) }
+            console(mut page, mut r, h, Console { id: item.id.clone(), head: format.clean(head), language: "json", body: output, all }, x, y, wide)
+        }
+    }
+}
+
+/// One quiet line where there is nothing else. Gives how high it is.
+priv fn page_line(mut page: lay.Page, mut r: rule.Ruler, h: Hand, text: str, x: f32, y: f32, wide: f32) -> f32 needs { rule.Meter } {
+    let _ = page.line(mut r, text, 12.0, faces.TEXT, h.skin.muted, x + 26.0, y, wide - 26.0, 18.0)
+    18.0
+}
+
+priv fn without_end(s: str) -> str { s[..glyph.end_trimmed(s)].clone() }
+
+/// JSON over several lines.
+priv fn pretty(v: std.json.Value) -> str { std.json.format_pretty(v.encode()) ?? "" }
+
+/// The text in what a tool gave back, whichever of the usual shapes that has.
+priv fn text_of(v: std.json.Value) -> str {
+    if v.is_str() { return js.text(v) }
+    if v.is_null() { return "" }
+    if v.is_array() {
+        let parts: Vec<str> = []
+        for i in 0..js.size(v) {
+            if v.at_view(i) is .Some(each) {
+                let own = text_of(each)
+                if own != "" { parts.push(own) }
+            }
+        }
+        return std.text.join(parts, "\n")
+    }
+    let names: [str; 5] = ["text", "output", "content", "stdout", "result"]
+    for name in names {
+        if js.at(v, name) is .Some(found) && (found.is_str() || found.is_array()) { return text_of(found) }
+    }
+    pretty(v)
+}
+
+/// What was run or given, and what came back.
+struct Console {
+    id: str
+    head: str
+    language: str = "bash"
+    /// How it ended, where that was not well.
+    end: str = ""
+    body: str
+    /// Whether all of it shows.
+    all: bool = false
+}
+
+/// The last lines of what came back, or all of them, below what was run.
+priv fn console(mut page: lay.Page, mut r: rule.Ruler, h: Hand, c: Console, x: f32, y: f32, wide: f32) -> f32 needs { rule.Meter } {
+    let s = h.skin
+    let back = scribe.code_back(s)
+    let at = page.marks.len()
+    page.marks.push(lay.Mark { x, y, w: wide, h: 0.0, fill: back, radius: 8.0, edge: s.line, edge_w: 1.0 })
+    let foot = y
+    if c.head != "" {
+        let head = page.marks.len()
+        page.marks.push(lay.Mark { x: x + 1.0, y: y + 1.0, w: wide - 2.0, h: 0.0, fill: skin.over(back, s.text, 0.05), radius: 7.0 })
+        let own = if c.end == "" { 0.0 } else { std.f32.ceil(r.width(c.end, 12.0, faces.CODE)) + 12.0 }
+        let shell = c.language == "bash"
+        let left: f32 = if shell { 26.0 } else { 12.0 }
+        if shell { let _ = page.line(mut r, "$$", 13.0, faces.CODE, s.muted, x + 12.0, y + 6.0, 12.0, scribe.CODE_HIGH) }
+        let lines = c.head.split("\n")
+        let source: Vec<str> = []
+        for i in 0..std.num.min(lines.len(), if c.all { 400 } else { 12 }) { source.push(clipped(lines[i])) }
+        let tall = scribe.written(mut page, mut r, s, c.language, source, x + left, y + 6.0, wide - left - 40.0 - own)
+        if c.end != "" { let _ = page.line(mut r, c.end, 12.0, faces.CODE, s.bad_text, x + wide - 36.0 - own + 8.0, y + 6.0, own, scribe.CODE_HIGH) }
+        page.spots.push(lay.Spot { x: x + wide - 28.0, y: y + 3.0, w: 24.0, h: 24.0, does: "copy", with: c.head.clone(), tip: if shell { "Copy command" } else { "Copy" }, lit: true, sign: sign.COPY, size: 12.0 })
+        foot += tall + 12.0
+        page.marks[head].h = foot - y - 1.0
+        if c.body != "" {
+            // Square at its lower corners, where the output goes on.
+            page.marks.push(lay.Mark { x: x + 1.0, y: foot - 8.0, w: wide - 2.0, h: 8.0, fill: skin.over(back, s.text, 0.05) })
+            page.marks.push(lay.Mark { x, y: foot, w: wide, h: 1.0, fill: s.line })
+        }
+    }
+    if c.body != "" {
+        foot += 8.0
+        let lines = c.body.split("\n")
+        let most = if c.all { MOST_OUTPUT } else { OUTPUT }
+        let from: u64 = if lines.len() > most { lines.len() - most } else { 0 }
+        if from > 0 || (c.all && lines.len() > OUTPUT) {
+            let word = if c.all { "Show less" } else { "Show ${format.plural(from.to_i64(), "line")} above" }
+            let w = button_wide(mut r, word, sign.CHEVRON_UP, 24.0)
+            let _ = button(mut page, mut r, h, x + 5.0, foot - 4.0, 24.0, word, if c.all { sign.CHEVRON_DOWN } else { sign.CHEVRON_UP }, .Bare, "fold", "all:${c.id}")
+            let _ = w
+            foot += 22.0
+        }
+        for i in from..lines.len() { foot += plain(mut page, mut r, s.muted, clipped(lines[i]), x + 12.0, foot, wide - 24.0) }
+        foot += 8.0
+    }
+    page.marks[at].h = foot - y
+    foot - y
+}
+
+/// A line that is not longer than anyone reads.
+pub fn clipped(line: str) -> str { if line.len() <= 4000 { line.clone() } else { "${line[..glyph.boundary(line, 4000)]}…" } }
+
+/// One line in the font of code, broken where it does not fit.
+priv fn plain(mut page: lay.Page, mut r: rule.Ruler, ink: ui.Color, source: str, x: f32, y: f32, wide: f32) -> f32 needs { rule.Meter } {
+    let line = source.replace("\t", "    ")
+    let rows = lay.rows(line, mut r, scribe.CODE_SIZE, faces.CODE, wide)
+    for i in 0..rows.len() {
+        let row = rows[i]
+        page.runs.push(lay.Run { x, y: y + i.to_f32() * scribe.CODE_HIGH, w: row.w, h: scribe.CODE_HIGH, text: line[row.from..row.to].clone(), size: scribe.CODE_SIZE, face: faces.CODE, ink, before: if i == 0 { .Line } else { .Nothing } })
+    }
+    rows.len().to_f32() * scribe.CODE_HIGH
+}
+
+/// The lines that an edit changed.
+priv fn changed(mut page: lay.Page, mut r: rule.Ruler, h: Hand, item: store.Item, all: bool, x: f32, y: f32, wide: f32) -> f32 needs { rule.Meter } {
+    let s = h.skin
+    let raw: view std.json.Value = item.raw
+    let foot = y
+    let edits = js.list(raw, "changes")
+    if edits.len() > 1 {
+        for each in edits {
+            let path = js.str(each, "path")
+            let w = page.line(mut r, h.path(path), 13.0, faces.TEXT, s.muted, x + 26.0, foot, wide - 26.0, 20.0)
+            page.spots.push(lay.Spot { x: x + 22.0, y: foot, w: w + 8.0, h: 20.0, does: "link", with: path, tip: "Open in the editor", lit: true, radius: 4.0 })
+            foot += 20.0
+        }
+        foot += 6.0
+    }
+    let lines: Vec<changes.DiffLine> = []
+    let source = js.str(raw, "diffStr")
+    if source != "" {
+        let diff = changes.read_diff(format.clean(source))
+        for each in move std.mem.replace(mut diff.lines, []) { if each.kind != .File { lines.push(each) } }
+    }
+    if lines.is_empty() { lines = changes.replace_diff(format.clean(js.str(raw, "oldStr")), format.clean(js.str(raw, "newStr"))) }
+    if lines.len() > 0 {
+        // The first hunk says nothing that the numbers do not.
+        if lines[0].kind is .Hunk { let _ = lines.try_remove(0) }
+        let most: u64 = if all { MOST_OUTPUT } else { DIFF }
+        let count = std.num.min(lines.len(), most)
+        let at = page.marks.len()
+        page.marks.push(lay.Mark { x, y: foot, w: wide, h: 0.0, fill: scribe.code_back(s), radius: 8.0, edge: s.line, edge_w: 1.0 })
+        let top = foot
+        foot += 6.0
+        foot += leaf.set(mut page, mut r, leaf.Hand { skin: s, back: scribe.code_back(s), language: scribe.language_of(js.str(raw, "fileName")), most: leaf.most(lines, 0, count) }, lines, 0, count, x + 1.0, foot, wide - 2.0)
+        if lines.len() > count || (all && lines.len() > DIFF) {
+            let word = if all { "Show less" } else { "Show ${format.plural((lines.len() - count).to_i64(), "more line")}" }
+            let _ = button(mut page, mut r, h, x + 5.0, foot + 2.0, 24.0, word, if all { sign.CHEVRON_UP } else { sign.CHEVRON_DOWN }, .Bare, "fold", "all:${item.id}")
+            foot += 26.0
+        }
+        foot += 6.0
+        page.marks[at].h = foot - top
+        foot += 6.0
+    }
+    let _ = button(mut page, mut r, h, x, foot, 24.0, "Open all changes", sign.FILE_DIFF, .Plain, "diff", "")
+    foot + 24.0 - y
+}

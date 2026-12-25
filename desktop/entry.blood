@@ -1,0 +1,545 @@
+/// How the rows of a thread look: each is set in a page, by what `story` says it is. What can be pressed
+/// in it is named by what it does: see `gui.App.press_spot`.
+namespace entry
+
+/// What a page is made with.
+pub struct Hand {
+    pub skin: skin.Skin
+    pub wide: f32
+    /// The folder of the thread, and the home folder there: paths are shorter without them.
+    pub root: str
+    pub home: str
+    pub now: i64
+    pub local: zone.Local
+    /// Whether the thread takes messages.
+    pub open: bool
+    /// The size of each picture that is here, by its name.
+    pub sizes: Map<str, Size>
+    /// The request that can be answered now, or "", what can be answered to it, and whether an answer is
+    /// on its way.
+    pub asks: str
+    pub decisions: Vec<client.Decision>
+    pub sending: bool
+}
+
+@derive(Copy)
+pub struct Size { pub w: f32, pub h: f32 }
+
+const TEXT: f32 = 14.0
+const HIGH: f32 = 22.75
+/// The room at the sides of what is said, and of a row of work.
+const SAID: f32 = 4.0
+/// The room in a bubble, and how round it is where it touches another.
+const PAD: f32 = 12.0
+const ROUND: f32 = 16.0
+const TIGHT: f32 = 6.0
+/// A message or plan that is higher than this is folded, to that.
+const LONG: f32 = 352.0
+const FOLDED: f32 = 176.0
+const PLAN: f32 = 416.0
+
+/// The page of a row. `turned` has the names of what a person opened or closed.
+pub fn page(h: Hand, mut r: rule.Ruler, m: store.ThreadModel, p: story.Part, turned: Vec<str>) -> lay.Page needs { rule.Meter } {
+    let out = lay.Page {}
+    let tall = match p.kind {
+        .Earlier => earlier(mut out, mut r, h, p)
+        .Said => said(mut out, mut r, h, m.items[p.at[0]], p)
+        .Reply => reply(mut out, mut r, h, m.items[p.at[0]], p)
+        .Plan => plan(mut out, mut r, h, m.items[p.at[0]], p)
+        .Head => head(mut out, mut r, h, p)
+        .Going => going(mut out, mut r, h, p)
+        .Asked => asked(mut out, mut r, h, m, m.items[p.at[0]])
+        .Approval => approval(mut out, mut r, h, m.items[p.at[0]])
+        .Queued => queued(mut out, mut r, h, p)
+        .Sending => sending(mut out, mut r, h, p)
+        .Problem => note(mut out, mut r, h, sign.CIRCLE_ALERT, h.skin.bad, h.skin.bad_text, faces.MEDIUM, format.one_line(p.text))
+        .Note => happened(mut out, mut r, h, m.items[p.at[0]])
+        .Thinking => thinking(mut out, mut r, h, p)
+        .Batch => batch(mut out, mut r, h, m, p)
+        .Todo => todo(mut out, mut r, h, m.items[p.at[0]], p)
+        .Agent => agent(mut out, mut r, h, m, m.items[p.at[0]], p)
+        .Step => step(mut out, mut r, h, m, m.items[p.at[0]], p, turned)
+    }
+    out.tall = std.f32.ceil(tall)
+    // Links in what is said can be pressed.
+    for i in 0..out.runs.len() {
+        if out.runs[i].url == "" { continue }
+        let (x, y, w, high): (f32, f32, f32, f32) = (out.runs[i].x, out.runs[i].y, out.runs[i].w, out.runs[i].h)
+        let url = out.runs[i].url.clone()
+        out.spots.push(lay.Spot { x, y, w, h: high, does: "link", with: url.clone(), tip: url })
+    }
+    out
+}
+
+/// The way to what came before, between two lines.
+priv fn earlier(mut page: lay.Page, mut r: rule.Ruler, h: Hand, p: story.Part) -> f32 needs { rule.Meter } {
+    let s = h.skin
+    let word = if p.live { "Loading earlier turns…" } else { "Load earlier turns" }
+    let w = std.f32.ceil(r.width(word, 12.0, faces.TEXT))
+    let x = std.f32.floor((h.wide - w) / 2.0)
+    let _ = page.line(mut r, word, 12.0, faces.TEXT, s.muted, x, 0.0, w + 4.0, 28.0)
+    let line = skin.over(s.canvas, s.line, 0.8)
+    page.marks.push(lay.Mark { x: 0.0, y: 14.0, w: x - 12.0, h: 1.0, fill: line })
+    page.marks.push(lay.Mark { x: x + w + 12.0, y: 14.0, w: h.wide - x - w - 12.0, h: 1.0, fill: line })
+    if !p.live { page.spots.push(lay.Spot { x: x - 8.0, y: 2.0, w: w + 16.0, h: 24.0, does: "earlier", tip: "", lit: true }) }
+    28.0
+}
+
+/// When something was, as a clock says it: "15:42", "yesterday at 15:42" or "3 Dec, 15:42".
+pub fn said_at(ms: i64, now: i64, local: zone.Local) -> str {
+    if ms <= 0 { return "" }
+    let clock = local.clock(ms)
+    let day = std.i64.div_floor(clock, when.DAY)
+    let minute = std.i64.rem_floor(clock, when.DAY) / when.MINUTE
+    let (hours, minutes): (i64, i64) = (minute / 60, minute % 60)
+    let time = "${if hours < 10 { "0" } else { "" }}$hours:${if minutes < 10 { "0" } else { "" }}$minutes"
+    let today = std.i64.div_floor(local.clock(now), when.DAY)
+    if day == today { return time }
+    if day == today - 1 { return "yesterday at $time" }
+    // The day and month of the server's own way to write it.
+    let date = when.iso(clock)
+    if date.len() < 10 { return time }
+    let months: [str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+    let month = (date.byte(5) - 48).to_u64() * 10 + (date.byte(6) - 48).to_u64()
+    let number = (date.byte(8) - 48).to_i64() * 10 + (date.byte(9) - 48).to_i64()
+    if month < 1 || month > 12 { return time }
+    "$number ${months[month - 1]}, $time"
+}
+
+// Parts that many rows have.
+
+/// A small button of an icon, which shows with the pointer over the row.
+fn shy(mut page: lay.Page, x: f32, y: f32, does: str, with: str, which: str, tip: str) {
+    page.spots.push(lay.Spot { x, y, w: 24.0, h: 24.0, does: does.clone(), with: with.clone(), tip: tip.clone(), lit: true, sign: which.clone(), size: 12.0, shy: true })
+}
+
+@derive(Copy, Eq)
+enum Weight { Plain, Strong, Bare }
+
+/// How wide a button with this word is.
+fn button_wide(mut r: rule.Ruler, word: str, which: str, high: f32) -> f32 needs { rule.Meter } {
+    let size: f32 = if high > 26.0 { 14.0 } else { 12.0 }
+    std.f32.ceil(r.width(word, size, faces.MEDIUM)) + (if high > 26.0 { 20.0 } else { 16.0 }) + (if which == "" { 0.0 } else { size + 5.0 })
+}
+
+/// A button with a word in it. Gives how wide it is.
+fn button(mut page: lay.Page, mut r: rule.Ruler, h: Hand, x: f32, y: f32, high: f32, word: str, which: str, weight: Weight, does: str, with: str) -> f32 needs { rule.Meter } {
+    let s = h.skin
+    let size: f32 = if high > 26.0 { 14.0 } else { 12.0 }
+    let w = button_wide(mut r, word, which, high)
+    let ink = match weight {
+        .Strong => s.on_primary
+        .Plain => s.text
+        .Bare => s.muted
+    }
+    match weight {
+        .Strong => page.marks.push(lay.Mark { x, y, w, h: high, fill: s.primary, radius: 8.0 })
+        .Plain => page.marks.push(lay.Mark { x, y, w, h: high, fill: s.card, radius: if high > 26.0 { 8.0 } else { 6.0 }, edge: s.card_input, edge_w: 1.0 })
+        .Bare => {}
+    }
+    let at = x + (if high > 26.0 { 10.0 } else { 8.0 })
+    if which != "" {
+        page.icon(which, at, y + (high - size) / 2.0, size, ink)
+        at += size + 5.0
+    }
+    let _ = page.line(mut r, word, size, faces.MEDIUM, ink, at, y, w, high)
+    page.spots.push(lay.Spot { x, y, w, h: high, does: does.clone(), with: with.clone(), tip: word.clone(), lit: weight != .Strong, radius: if high > 26.0 { 8.0 } else { 6.0 } })
+    w
+}
+
+/// Leaves out what is below a height, and has what is just above it fade into `back`.
+fn fold_at(mut page: lay.Page, to: f32, back: ui.Color) {
+    let runs: Vec<lay.Run> = []
+    for each in move std.mem.replace(mut page.runs, []) {
+        let foot = each.y + each.h
+        if foot > to { continue }
+        let near = to - each.y
+        if near < 60.0 { each.ink = skin.over(back, each.ink, lay.within(near / 90.0, 0.2, 1.0)) }
+        runs.push(each)
+    }
+    page.runs = runs
+    let marks: Vec<lay.Mark> = []
+    for each in page.marks {
+        if each.y >= to { continue }
+        let left = each
+        left.h = std.f32.min(each.h, to - each.y)
+        marks.push(left)
+    }
+    page.marks = marks
+    let spots: Vec<lay.Spot> = []
+    for each in move std.mem.replace(mut page.spots, []) { if each.y + each.h <= to { spots.push(each) } }
+    page.spots = spots
+}
+
+/// How far to the right the things in a page go.
+priv fn right_of(page: lay.Page) -> f32 {
+    let out: f32 = page.wide
+    for each in page.marks { out = std.f32.max(out, each.x + each.w) }
+    out
+}
+
+/// A bubble, whose right corners are tighter where another one is near.
+priv fn bubble(mut page: lay.Page, x: f32, y: f32, w: f32, tall: f32, fill: ui.Color, above: bool, below: bool) {
+    let radius = std.f32.min(ROUND, tall / 2.0)
+    page.marks.push(lay.Mark { x, y, w, h: tall, fill, radius })
+    if above { page.marks.push(lay.Mark { x: x + w - radius * 2.0, y, w: radius * 2.0, h: radius, fill, radius: TIGHT }) }
+    if below { page.marks.push(lay.Mark { x: x + w - radius * 2.0, y: y + tall - radius, w: radius * 2.0, h: radius, fill, radius: TIGHT }) }
+}
+
+// What people say.
+
+/// What a person wrote: at the right, in a bubble, with what they sent along above it.
+priv fn said(mut page: lay.Page, mut r: rule.Ruler, h: Hand, item: store.Item, p: story.Part) -> f32 needs { rule.Meter } {
+    let s = h.skin
+    let from: view str = store.text(item.raw, "createdBy")
+    if from == "agent" || from == "system" { return told(mut page, mut r, h, item, p) }
+    let y = sent_along(mut page, mut r, h, item)
+    let text = format.trimmed(format.clean(js.str(item.raw, "text"))).to_owned()
+    let left = h.wide
+    let top = y
+    if text != "" {
+        let most = std.f32.floor(h.wide * 0.8)
+        let inner = lay.Page {}
+        let tall = scribe.set(mut inner, mut r, scribe.Hand { skin: s, ink: s.text, back: s.message }, scribe.with_breaks(text), 0.0, 0.0, most - PAD * 2.0)
+        let w = std.f32.min(most, std.f32.ceil(right_of(inner)) + PAD * 2.0 + 1.0)
+        let long = tall >= LONG
+        if long {
+            w = most
+            if !p.open {
+                fold_at(mut inner, FOLDED, s.message)
+                tall = FOLDED
+            }
+        }
+        left = h.wide - w
+        let high = tall + PAD * 2.0 + (if long { 28.0 } else { 0.0 })
+        bubble(mut page, left, y, w, high, s.message, p.under || y > 0.0, p.over)
+        page.take(inner, left + PAD, y + PAD)
+        if long {
+            let word = if p.open { "Show less" } else { "Show full message" }
+            let own = button_wide(mut r, word, "", 24.0)
+            let _ = button(mut page, mut r, h, h.wide - PAD - own + 8.0, y + PAD + tall + 6.0, 24.0, word, "", .Bare, "fold", p.id)
+        }
+        y += high
+    }
+    // What can be done with it: below, or beside it where another message follows.
+    let row = if p.over { top + (y - top - 24.0) / 2.0 } else { y + 4.0 }
+    let end = if p.over { left - 8.0 } else { h.wide }
+    if text != "" {
+        let buttons: Vec<(str, str, str)> = [("fork", sign.GIT_FORK, "Fork from here, with this as your draft"), ("reuse", sign.PENCIL, "Use again in your message"), ("copy-item", sign.COPY, "Copy message")]
+        for i in 0..buttons.len() {
+            let at = buttons.len() - 1 - i
+            if !h.open && at < 2 { continue }
+            end -= 24.0
+            shy(mut page, end, row, buttons[at].0, item.id, buttons[at].1, buttons[at].2)
+            end -= 2.0
+        }
+    }
+    let time = said_at(store.time(item.raw, "startedAt"), h.now, h.local)
+    if time != "" {
+        let w = std.f32.ceil(r.width(time, 12.0, faces.TEXT))
+        page.runs.push(lay.Run { x: end - 6.0 - w, y: row, w, h: 24.0, text: time, size: 12.0, face: faces.TEXT, ink: s.muted, apart: true, shy: true })
+    }
+    if p.over { y } else { y + 28.0 }
+}
+
+/// The pictures and files of a message, above its text.
+priv fn sent_along(mut page: lay.Page, mut r: rule.Ruler, h: Hand, item: store.Item) -> f32 needs { rule.Meter } {
+    let s = h.skin
+    let y: f32 = 0.0
+    let shots: Vec<str> = []
+    let all = js.list(item.raw, "attachments")
+    for each in all { if store.text(each, "type") == "image" { shots.push(js.str(each, "id")) } }
+    let places: Vec<ui.Rect> = []
+    if shots.len() == 1 {
+        let size = h.sizes.lookup(shots[0]) ?? Size { w: 0.0, h: 0.0 }
+        let known = size.w > 0.0 && size.h > 0.0
+        let part = if known { std.f32.min(1.0, std.f32.min(192.0 / size.h, std.f32.min(320.0, h.wide * 0.8) / size.w)) } else { 1.0 }
+        let (w, tall): (f32, f32) = if known { (std.f32.max(40.0, std.f32.round(size.w * part)), std.f32.max(24.0, std.f32.round(size.h * part))) } else { (256.0, 160.0) }
+        places.push(ui.Rect.new(h.wide - w, y, w, tall))
+        y += tall + 4.0
+    } else if shots.len() > 1 {
+        // Several are one shape: two beside each other, and so on below that.
+        let wide = std.f32.min(320.0, h.wide)
+        let half = (wide - 1.0) / 2.0
+        let high: f32 = if shots.len() == 2 { 192.0 } else { 96.0 }
+        for i in 0..shots.len() {
+            let alone = i + 1 == shots.len() && i % 2 == 0
+            places.push(ui.Rect.new(h.wide - wide + (i % 2).to_f32() * (half + 1.0), y + (i / 2).to_f32() * (high + 1.0), if alone { wide } else { half }, high))
+        }
+        y += ((shots.len() + 1) / 2).to_f32() * (high + 1.0) + 3.0
+    }
+    for i in 0..places.len() {
+        let at = places[i]
+        page.marks.push(lay.Mark { x: at.x, y: at.y, w: at.w, h: at.h, fill: s.message, radius: if places.len() == 1 { ROUND } else { 4.0 } })
+        page.pics.push(lay.Pic { x: at.x, y: at.y, w: at.w, h: at.h, key: shots[i].clone(), radius: if places.len() == 1 { ROUND } else { 4.0 } })
+        page.spots.push(lay.Spot { x: at.x, y: at.y, w: at.w, h: at.h, does: "image", with: shots[i].clone(), tip: "Open the image" })
+    }
+    for each in all {
+        if store.text(each, "type") == "image" { continue }
+        let w = std.f32.min(256.0, h.wide)
+        let x = h.wide - w
+        page.marks.push(lay.Mark { x, y, w, h: 52.0, fill: s.message, radius: ROUND })
+        page.marks.push(lay.Mark { x: x + 8.0, y: y + 8.0, w: 36.0, h: 36.0, fill: skin.over(s.message, s.canvas, 0.6), radius: 8.0 })
+        page.icon(sign.FILE_TEXT, x + 18.0, y + 18.0, 16.0, s.muted)
+        let name = js.str(each, "name")
+        let _ = page.line(mut r, if name == "" { "File" } else { format.clean(name) }, TEXT, faces.MEDIUM, s.text, x + 54.0, y + 7.0, w - 66.0, 20.0)
+        let bytes = js.int(each, "sizeBytes")
+        let _ = page.line(mut r, if bytes > 0 { clip.size_of(bytes) } else { "File" }, 12.0, faces.TEXT, s.muted, x + 54.0, y + 27.0, w - 66.0, 16.0)
+        y += 56.0
+    }
+    y
+}
+
+/// A message that no person wrote here: one line with who it is from, which opens.
+priv fn told(mut page: lay.Page, mut r: rule.Ruler, h: Hand, item: store.Item, p: story.Part) -> f32 needs { rule.Meter } {
+    let s = h.skin
+    let task = store.text(item.raw, "scheduledTaskId") != ""
+    let agent = store.text(item.raw, "createdBy") == "agent"
+    let who = if task { "Automation" } else if agent { "Another thread" } else { "T3 Code" }
+    let which = if task { sign.CALENDAR_CLOCK } else if agent { sign.MESSAGES_SQUARE } else { sign.LOGO_T3 }
+    let text = format.trimmed(format.clean(js.str(item.raw, "text"))).to_owned()
+    let most = std.f32.floor(h.wide * 0.8)
+    let label = std.f32.ceil(r.width(who, TEXT, faces.MEDIUM))
+    let first = format.one_line(text)
+    let used = PAD + 16.0 + 8.0 + label + 8.0
+    let line = std.f32.ceil(r.width(first, TEXT, faces.TEXT))
+    let w = if p.open { most } else { std.f32.min(most, used + line + 8.0 + 14.0 + PAD) }
+    let x = h.wide - w
+    let tall: f32 = 36.0
+    let inner = lay.Page {}
+    if p.open { tall += scribe.set(mut inner, mut r, scribe.Hand { skin: s, ink: s.faint(0.9), back: s.message }, scribe.with_breaks(text), 0.0, 0.0, w - PAD * 2.0) + PAD }
+    bubble(mut page, x, 0.0, w, tall, s.message, p.under, p.over)
+    page.icon(which, x + PAD, 10.0, 16.0, s.muted)
+    let _ = page.line(mut r, who, TEXT, faces.MEDIUM, s.text, x + PAD + 24.0, 0.0, label + 4.0, 36.0)
+    if !p.open { let _ = page.line(mut r, first, TEXT, faces.TEXT, s.muted, x + used, 0.0, w - used - 22.0 - PAD, 36.0) }
+    page.icon(if p.open { sign.CHEVRON_DOWN } else { sign.CHEVRON_RIGHT }, x + w - PAD - 14.0, 11.0, 14.0, s.muted)
+    page.spots.push(lay.Spot { x, y: 0.0, w, h: 36.0, does: "fold", with: p.id.clone(), tip: "" })
+    page.take(inner, x + PAD, 36.0)
+    tall
+}
+
+/// What the agent said: plain text over the whole width.
+priv fn reply(mut page: lay.Page, mut r: rule.Ruler, h: Hand, item: store.Item, p: story.Part) -> f32 needs { rule.Meter } {
+    let s = h.skin
+    let text = format.trimmed(format.clean(js.str(item.raw, "text"))).to_owned()
+    let y = scribe.set(mut page, mut r, scribe.Hand { skin: s, ink: s.faint(0.9), back: s.canvas }, text, SAID, 0.0, h.wide - SAID * 2.0)
+    if !p.ends { return y }
+    y += 4.0
+    let x = SAID - 6.0
+    shy(mut page, x, y, "copy-item", item.id, sign.COPY, "Copy message")
+    x += 26.0
+    if h.open {
+        shy(mut page, x, y, "fork", item.id, sign.GIT_FORK, "Fork from this response")
+        x += 26.0
+        shy(mut page, x, y, "quote", item.id, sign.REPLY, "Quote in your message")
+        x += 26.0
+    }
+    let at = store.time(item.raw, "completedAt")
+    let time = said_at(at, h.now, h.local)
+    if time != "" {
+        let w = std.f32.ceil(r.width(time, 12.0, faces.TEXT))
+        page.runs.push(lay.Run { x: x + 6.0, y, w, h: 24.0, text: time, size: 12.0, face: faces.TEXT, ink: s.muted, apart: true, shy: true })
+    }
+    y + 24.0
+}
+
+/// A plan for the person to say yes to, in a card.
+priv fn plan(mut page: lay.Page, mut r: rule.Ruler, h: Hand, item: store.Item, p: story.Part) -> f32 needs { rule.Meter } {
+    let s = h.skin
+    let pad: f32 = if h.wide < 520.0 { 16.0 } else { 20.0 }
+    let back = skin.over(s.canvas, s.card, 0.7)
+    let text = format.trimmed(format.clean(js.str(item.raw, "markdown"))).to_owned()
+    let inner = lay.Page {}
+    let tall = scribe.set(mut inner, mut r, scribe.Hand { skin: s, ink: s.faint(0.9), back }, text, 0.0, 0.0, h.wide - pad * 2.0)
+    let long = tall > PLAN + 80.0
+    if long && !p.open {
+        fold_at(mut inner, PLAN, back)
+        tall = PLAN
+    }
+    let top = pad + 24.0 + 12.0
+    let high = top + tall + pad + (if long { 36.0 } else { 0.0 })
+    page.marks.push(lay.Mark { x: 0.0, y: 0.0, w: h.wide, h: high, fill: back, radius: ROUND, edge: s.line, edge_w: 1.0 })
+    let w = std.f32.ceil(r.width("Plan", 12.0, faces.MEDIUM)) + 14.0
+    page.marks.push(lay.Mark { x: pad, y: pad + 1.0, w, h: 22.0, fill: skin.over(back, s.text, 0.08), radius: 6.0 })
+    let _ = page.line(mut r, "Plan", 12.0, faces.MEDIUM, s.text, pad + 7.0, pad + 1.0, w, 22.0)
+    page.spots.push(lay.Spot { x: h.wide - pad - 20.0, y: pad - 2.0, w: 28.0, h: 28.0, does: "copy-item", with: item.id.clone(), tip: "Copy plan", lit: true, sign: sign.COPY, size: 14.0 })
+    page.take(inner, pad, top)
+    if long {
+        let word = if p.open { "Collapse plan" } else { "Expand plan" }
+        let own = button_wide(mut r, word, "", 28.0)
+        let _ = button(mut page, mut r, h, (h.wide - own) / 2.0, top + tall + 12.0, 28.0, word, "", .Plain, "fold", p.id)
+    }
+    high
+}
+
+/// The row that stands for a turn's work, over a line.
+priv fn head(mut page: lay.Page, mut r: rule.Ruler, h: Hand, p: story.Part) -> f32 needs { rule.Meter } {
+    let s = h.skin
+    let w = page.line(mut r, p.text, TEXT, faces.TEXT, s.muted, SAID, 2.0, h.wide - 160.0, HIGH)
+    page.icon(if p.open { sign.CHEVRON_DOWN } else { sign.CHEVRON_RIGHT }, SAID + w + 6.0, 6.5, 14.0, s.muted)
+    let time = said_at(p.from, h.now, h.local)
+    if time != "" {
+        let own = std.f32.ceil(r.width(time, 12.0, faces.TEXT))
+        page.runs.push(lay.Run { x: h.wide - SAID - own, y: 2.0, w: own, h: HIGH, text: time, size: 12.0, face: faces.TEXT, ink: s.muted, apart: true, shy: true })
+    }
+    page.marks.push(lay.Mark { x: 0.0, y: 33.0, w: h.wide, h: 1.0, fill: skin.over(s.canvas, s.line, 0.7) })
+    page.spots.push(lay.Spot { x: 0.0, y: 0.0, w: h.wide, h: 30.0, does: "fold", with: p.id.clone() })
+    34.0
+}
+
+/// The same over a turn that goes on.
+priv fn going(mut page: lay.Page, mut r: rule.Ruler, h: Hand, p: story.Part) -> f32 needs { rule.Meter } {
+    let s = h.skin
+    let word = if p.from > 0 && h.now > p.from + 999 { "Working for ${format.took(h.now - p.from)}" } else { "Working" }
+    let _ = page.line(mut r, word, TEXT, faces.TEXT, s.muted, SAID, 2.0, h.wide - SAID * 2.0, HIGH)
+    page.marks.push(lay.Mark { x: 0.0, y: 33.0, w: h.wide, h: 1.0, fill: skin.over(s.canvas, s.line, 0.7) })
+    34.0
+}
+
+/// Questions that were answered, each with its answer.
+priv fn asked(mut page: lay.Page, mut r: rule.Ruler, h: Hand, m: store.ThreadModel, item: store.Item) -> f32 needs { rule.Meter } {
+    let s = h.skin
+    let answers = if m.requests.get_view(store.text(item.raw, "requestId")) is .Some(request) { js.obj(request, "answers") } else { js.empty() }
+    let y: f32 = 0.0
+    for question in js.list(item.raw, "questions") {
+        if y > 0.0 { y += 8.0 }
+        page.icon(sign.MESSAGE_CIRCLE_QUESTION_MARK, 6.0, y + 3.5, 16.0, s.dim(0.7))
+        let text = format.clean(js.str(question, "question"))
+        y += lay.flow(mut page, mut r, [lay.Bit { text, size: TEXT, face: faces.TEXT, ink: s.muted }], LABEL, y, h.wide - LABEL - SAID, HIGH, .Line)
+        let answer = if js.at(answers, store.text(question, "id")) is .Some(found) { words_of(found) } else { "" }
+        let none = answer == ""
+        y += lay.flow(mut page, mut r, [lay.Bit { text: if none { "No answer" } else { format.clean(answer) }, size: TEXT, face: faces.TEXT, ink: if none { s.muted } else { s.faint(0.9) } }], LABEL, y, h.wide - LABEL - SAID, HIGH, .Line)
+    }
+    y
+}
+
+/// An answer, or several with commas between them.
+priv fn words_of(v: std.json.Value) -> str {
+    if v.is_str() { return js.text(v) }
+    if !v.is_array() { return if v.is_null() { "" } else { v.encode() } }
+    let out: Vec<str> = []
+    for i in 0..js.size(v) { if v.at_view(i) is .Some(each) { out.push(words_of(each)) } }
+    std.text.join(out, ", ")
+}
+
+/// What waits for a person's yes or no, in a card with a button for each answer.
+priv fn approval(mut page: lay.Page, mut r: rule.Ruler, h: Hand, item: store.Item) -> f32 needs { rule.Meter } {
+    let s = h.skin
+    let kind: view str = store.text(item.raw, "requestKind")
+    let command = kind == "command"
+    let title: str = match kind {
+        "command" => "Command approval"
+        "file-change" => "File change approval"
+        "file-read" => "File read approval"
+        "permission" | "permissions" => "App permission approval"
+        _ => "Approval"
+    }
+    page.marks.push(lay.Mark { x: 0.0, y: 4.0, w: h.wide, h: 0.0, fill: s.card, radius: 12.0, edge: s.card_line, edge_w: 1.0 })
+    let y: f32 = 4.0 + PAD
+    page.icon(sign.SHIELD_QUESTION_MARK, PAD, y + 3.0, 16.0, s.warn)
+    let w = page.line(mut r, title, TEXT, faces.MEDIUM, s.text, PAD + 24.0, y, h.wide - 80.0, 22.0)
+    let _ = page.line(mut r, format.one_line(store.text(item.raw, "appName")), TEXT, faces.TEXT, s.muted, PAD + 24.0 + w + 8.0, y, h.wide - PAD * 2.0 - 32.0 - w, 22.0)
+    y += 22.0 + 10.0
+    let prompt = format.trimmed(format.clean(js.str(item.raw, "prompt"))).to_owned()
+    if prompt != "" {
+        let at = page.marks.len()
+        page.marks.push(lay.Mark { x: PAD, y, w: h.wide - PAD * 2.0, h: 0.0, fill: s.canvas, radius: 8.0, edge: s.card_line, edge_w: 1.0 })
+        let inner = lay.Page {}
+        let room = h.wide - PAD * 2.0 - 20.0
+        let tall = if command {
+            scribe.written(mut inner, mut r, s, "bash", prompt.split("\n"), 0.0, 0.0, room)
+        } else {
+            lay.flow(mut inner, mut r, [lay.Bit { text: format.one_line(prompt), size: 13.0, face: faces.TEXT, ink: s.muted }], 0.0, 0.0, room, 20.0, .Line)
+        }
+        page.take(inner, PAD + 10.0, y + 8.0)
+        page.marks[at].h = tall + 16.0
+        y += tall + 16.0 + 10.0
+    }
+    let reason = format.one_line(store.text(item.raw, "reason"))
+    if reason != "" { y += lay.flow(mut page, mut r, [lay.Bit { text: reason, size: 12.0, face: faces.TEXT, ink: s.muted }], PAD, y, h.wide - PAD * 2.0, 17.0, .Line) + 10.0 }
+    let asks: view str = store.text(item.raw, "requestId")
+    if asks != h.asks || h.sending {
+        // They are answered one after the other, as an answer is of the request that the server is asked about.
+        let said: str = if asks == h.asks { "Sending your answer…" } else if h.asks != "" { "Waits for your other answer" } else { "" }
+        let _ = page.line(mut r, said, 12.0, faces.TEXT, s.muted, PAD, y, h.wide - PAD * 2.0, 28.0)
+        y += 28.0
+    } else {
+        y += answers(mut page, mut r, h, y, asks)
+    }
+    page.marks[0].h = y + PAD - 4.0
+    y + PAD + 4.0
+}
+
+/// The buttons of the request `asks`, from the right: the first that allows it is the strong one.
+priv fn answers(mut page: lay.Page, mut r: rule.Ruler, h: Hand, y: f32, asks: str) -> f32 needs { rule.Meter } {
+    let end = h.wide - PAD
+    let at = y
+    for i in 0..h.decisions.len() {
+        let each: view client.Decision = h.decisions[i]
+        let word = format.one_line(each.label)
+        let w = button_wide(mut r, word, "", 28.0)
+        if end - w < PAD && end < h.wide - PAD {
+            end = h.wide - PAD
+            at += 36.0
+        }
+        end -= w
+        let _ = button(mut page, mut r, h, std.f32.max(PAD, end), at, 28.0, word, "", if i == 0 { .Strong } else { .Plain }, "decide", "$i:$asks")
+        end -= 8.0
+    }
+    at + 28.0 - y
+}
+
+/// A message that waits for the turn to end.
+priv fn queued(mut page: lay.Page, mut r: rule.Ruler, h: Hand, p: story.Part) -> f32 needs { rule.Meter } {
+    let s = h.skin
+    let tall = waiting(mut page, mut r, h, p.text)
+    let run = p.id[7..].clone()
+    let y = tall + 4.0
+    let x = h.wide - 24.0
+    page.spots.push(lay.Spot { x, y, w: 24.0, h: 24.0, does: "drop-queued", with: run.clone(), tip: "Remove from the queue", lit: true, sign: sign.X, size: 12.0 })
+    x -= 26.0
+    page.spots.push(lay.Spot { x, y, w: 24.0, h: 24.0, does: "edit-queued", with: p.id.clone(), tip: "Write it again", lit: true, sign: sign.PENCIL, size: 12.0 })
+    let w = button_wide(mut r, "Send now", sign.ARROW_UP, 24.0)
+    x -= w + 2.0
+    let _ = button(mut page, mut r, h, x, y, 24.0, "Send now", sign.ARROW_UP, .Bare, "send-queued", run)
+    let own = std.f32.ceil(r.width("Queued", 12.0, faces.TEXT))
+    let _ = page.line(mut r, "Queued", 12.0, faces.TEXT, s.muted, x - own - 6.0, y, own + 4.0, 24.0)
+    tall + 28.0
+}
+
+/// A message that the server does not have yet.
+priv fn sending(mut page: lay.Page, mut r: rule.Ruler, h: Hand, p: story.Part) -> f32 needs { rule.Meter } {
+    let s = h.skin
+    let text = format.trimmed(format.clean(p.text)).to_owned()
+    let most = std.f32.floor(h.wide * 0.8)
+    let inner = lay.Page {}
+    let tall = scribe.set(mut inner, mut r, scribe.Hand { skin: s, ink: skin.over(s.message, s.text, 0.75), back: s.message }, scribe.with_breaks(text), 0.0, 0.0, most - PAD * 2.0)
+    if tall >= LONG {
+        fold_at(mut inner, FOLDED, s.message)
+        tall = FOLDED
+    }
+    let w = std.f32.min(most, std.f32.ceil(right_of(inner)) + PAD * 2.0 + 1.0)
+    bubble(mut page, h.wide - w, 0.0, w, tall + PAD * 2.0, s.message, p.under, false)
+    page.take(inner, h.wide - w + PAD, PAD)
+    let y = tall + PAD * 2.0 + 4.0
+    let own = std.f32.ceil(r.width("Sending…", 12.0, faces.TEXT))
+    let _ = page.line(mut r, "Sending…", 12.0, faces.TEXT, s.muted, h.wide - own - 4.0, y, own + 4.0, 24.0)
+    y + 24.0
+}
+
+/// The bubble of a message that waits: only its edge.
+priv fn waiting(mut page: lay.Page, mut r: rule.Ruler, h: Hand, source: str) -> f32 needs { rule.Meter } {
+    let s = h.skin
+    let text = format.trimmed(format.clean(source)).to_owned()
+    let most = std.f32.floor(h.wide * 0.8)
+    let inner = lay.Page {}
+    let tall = scribe.set(mut inner, mut r, scribe.Hand { skin: s, ink: s.muted, back: s.canvas }, scribe.with_breaks(text), 0.0, 0.0, most - PAD * 2.0)
+    if tall >= LONG {
+        fold_at(mut inner, FOLDED, s.canvas)
+        tall = FOLDED
+    }
+    let w = std.f32.min(most, std.f32.ceil(right_of(inner)) + PAD * 2.0 + 1.0)
+    page.marks.push(lay.Mark { x: h.wide - w, y: 0.0, w, h: tall + 16.0, fill: ui.Color.clear(), radius: ROUND, edge: s.dim(0.4), edge_w: 1.0 })
+    page.take(inner, h.wide - w + PAD, 8.0)
+    tall + 16.0
+}

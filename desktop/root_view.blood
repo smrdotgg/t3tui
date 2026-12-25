@@ -1,0 +1,26 @@
+/// The window: its parts side by side, and what is open over them.
+namespace root_view
+
+pub fn draw(mut v: ui.View<gui.Msg>, a: gui.App) {
+    let s = a.skin
+    // Reading the size has it drawn anew with another one.
+    let _ = v.vp()
+    let style = v.style(parts.still(ui.Style { bg: .Some(s.canvas), clip_children: true }))
+    let root = v.open_stack("window", ui.Box { w: .Fill, h: .Fill, style })
+    if a.client.session.on {
+        head_view.draw(mut v, a)
+        feed_view.draw(mut v, a)
+        compose_view.draw(mut v, a)
+        feed_view.over(mut v, a)
+        shell_view.draw(mut v, a)
+        panel_view.draw(mut v, a)
+        head_view.card(mut v, a)
+        seek_view.draw(mut v, a)
+        side_view.draw(mut v, a)
+        head_view.toggle(mut v, a)
+        paper_view.draw(mut v, a)
+    }
+    connect_view.draw(mut v, a)
+    over_view.draw(mut v, a)
+    v.end(move root)
+}

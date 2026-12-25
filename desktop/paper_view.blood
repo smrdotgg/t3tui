@@ -1,0 +1,40 @@
+/// Draws the page over the window: its frame, the strip at its top, and what the settings or the usage
+/// put in it.
+namespace paper_view
+
+pub fn draw(mut v: ui.View<gui.Msg>, a: gui.App) {
+    let r = a.paper.at
+    if r.w <= 0.0 { return }
+    over_view.sheet(mut v, a, "paper", true) { mut v =>
+        let s = a.skin
+        let whole = r.w >= a.wide
+        parts.at(mut v, "frame", 0, r, parts.still(ui.Style { bg: .Some(s.canvas), border: if whole { .None } else { .Some(if s.dark { s.input } else { s.line }) }, border_w: if whole { 0.0 } else { 1.0 }, ..parts.raised(s, if whole { 0.0 } else { 16.0 }) })) { mut v =>
+            let nav = a.paper.nav.w
+            if nav > 0.0 {
+                // Its corners at the left are those of the page.
+                parts.fill(mut v, 1.0, 1.0, nav - 1.0, r.h - 2.0, s.side, if whole { 0.0 } else { 15.0 })
+                parts.fill(mut v, nav - 18.0, 1.0, 17.0, r.h - 2.0, s.side, 0.0)
+                parts.fill(mut v, nav - 1.0, 1.0, 1.0, r.h - 2.0, s.side_line, 0.0)
+            }
+            parts.fill(mut v, nav, gui.TOP - 1.0, r.w - nav - 1.0, 1.0, s.line, 0.0)
+        }
+        if a.page is .Settings { options_view.draw(mut v, a) } else { figures_view.draw(mut v, a) }
+        let quiet = parts.Quiet { color: s.muted, over: s.text, fill: s.hover }
+        parts.sign_button(mut v, a, "leave", ui.Rect.new(r.x + r.w - 40.0, r.y + 10.0, 28.0, 28.0), sign.X, "Close", quiet, gui.msg(.Leave))
+        parts.bar(mut v, a, "paper-bar", a.paper.roll, a.paper.body.x + a.paper.body.w - 9.0, a.paper.body.y)
+    }
+}
+
+/// The part that scrolls, `tall` high. What `body` puts in it is counted from its top left corner.
+pub fn scroll(mut v: ui.View<gui.Msg>, a: gui.App, tall: f32, body: |mut ui.View<gui.Msg>| -> ()) {
+    parts.at(mut v, "page", 0, a.paper.body, parts.still(ui.Style { clip_children: true })) { mut v =>
+        let list = v.open_list("list", ui.Box { w: .Fill, h: .Fill }, ui.ListAt { first: 0, end: 1, anchor: 0, top: 0.0 - a.paper.roll.at, sticky: .None, count: 1 })
+        let cell = v.open_stack_ix(0, ui.Box { w: .Fill, h: .Fixed(std.f32.max(tall, 1.0)) })
+        body(mut v)
+        v.end(move cell)
+        v.end(move list)
+    }
+}
+
+/// Whether something from `y` on, `tall` high, is in view.
+pub fn seen(a: gui.App, y: f32, tall: f32) -> bool { y + tall > a.paper.roll.at && y < a.paper.roll.at + a.paper.body.h }

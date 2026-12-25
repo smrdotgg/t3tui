@@ -1,0 +1,385 @@
+/// Pages one below the other, as the thread is and the changes are: how far they are scrolled, what of
+/// them is under the pointer, and what is selected.
+namespace sheet
+
+/// How long a button shows that it copied something, in ns.
+pub const COPIED: u64 = 1_200_000_000
+/// How wide the part of the bar at its edge is that can be taken.
+pub const BAR: f32 = 10.0
+
+pub struct Row {
+    pub id: str
+    /// By what it was laid out: with another number it is laid out again.
+    pub key: u64 = 0
+    pub y: f32 = 0.0
+    /// How high it is, which is known before it is laid out where there are very many.
+    pub tall: f32 = 0.0
+    pub page: lay.Page = lay.Page {}
+}
+
+/// A place in the text: the row, the piece of text in it, and the byte in that. The pieces are others
+/// when the row is laid out again, and then the place is found by how many bytes that are not blank
+/// come before it, as blanks go where a line is broken.
+pub struct Grip { pub id: str = "", pub run: u64 = 0, pub byte: u64 = 0, before: u64 = 0 }
+
+/// A place of a row as it is laid out now.
+priv fn grip_in(id: str, page: lay.Page, run: u64, byte: u64) -> Grip { Grip { id: id.clone(), run, byte, before: before(page, run, byte) } }
+
+priv fn is_blank(byte: u8) -> bool { byte == ' ' || byte == '\n' || byte == '\t' }
+
+/// How many bytes that are not blank come before a place in the text of a page.
+priv fn before(page: lay.Page, run: u64, byte: u64) -> u64 {
+    let out: u64 = 0
+    for k in 0..std.num.min(run + 1, page.runs.len()) {
+        let one: view lay.Run = page.runs[k]
+        if one.apart { continue }
+        for i in 0..(if k == run { std.num.min(byte, one.text.len()) } else { one.text.len() }) { if !is_blank(one.text.byte(i)) { out += 1 } }
+    }
+    out
+}
+
+/// Whether a character begins at a byte, or the text ends there.
+priv fn begins(text: str, at: u64) -> bool { at == text.len() || at < text.len() && text.byte(at) & 0xc0 != 0x80 }
+
+/// Where a place is in its page now: the piece of text, and the byte in it. With `later` it is after the
+/// blanks that are there, as the start of a selection is.
+priv fn Grip.found(g: Grip, page: lay.Page, later: bool) -> (u64, u64) {
+    if g.run < page.runs.len() && begins(page.runs[g.run].text, g.byte) && before(page, g.run, g.byte) == g.before { return (g.run, g.byte) }
+    let left = g.before
+    let last: (u64, u64) = (0, 0)
+    for k in 0..page.runs.len() {
+        let one: view lay.Run = page.runs[k]
+        if one.apart { continue }
+        for i in 0..one.text.len() {
+            let blank = is_blank(one.text.byte(i))
+            if left == 0 && begins(one.text, i) && !(later && blank) { return (k, i) }
+            if left > 0 && !blank { left -= 1 }
+        }
+        last = (k, one.text.len())
+        if left == 0 && !later { return last }
+    }
+    last
+}
+
+/// What is behind selected text, from the top of the sheet and the left of its pages.
+@derive(Copy)
+pub struct Band { pub x: f32, pub y: f32, pub w: f32, pub h: f32 }
+
+/// A piece of text that was looked for: its row, the piece of text in that and which bytes of it, and how
+/// far it is from the left of the page.
+@derive(Copy)
+pub struct Hit {
+    pub row: u64
+    pub run: u64
+    pub from: u64
+    pub to: u64
+    pub x: f32
+    pub w: f32
+    /// Whether it is the one that is gone to.
+    pub now: bool
+}
+
+@derive(Copy, Eq)
+enum Unit { Letter, Word, Line }
+
+pub struct Sheet {
+    /// Where it is in the window, how far its pages are from the left there, and where something lies
+    /// over its end.
+    pub at: ui.Rect = gui.NOWHERE
+    pub left: f32 = 0.0
+    pub foot: f32 = 0.0
+    pub rows: Vec<Row> = []
+    /// What goes between the text of two rows when it is copied.
+    pub between: str = "\n"
+    pub roll: roll.Roll = roll.Roll {}
+    /// The row under the pointer and what can be pressed in it there, or -1.
+    pub over: i64 = -1
+    pub spot: i64 = -1
+    /// What is selected, from where the pointer went down to where it is.
+    pub from: Grip = Grip {}
+    pub to: Grip = Grip {}
+    unit: Unit = .Letter
+    pub chosen: bool = false
+    pub bands: Vec<Band> = []
+    /// What of the text on screen was looked for.
+    pub hits: Vec<Hit> = []
+    /// The buttons over a selection, and how wide the first of them is.
+    pub tools: ui.Rect = gui.NOWHERE
+    pub copies: f32 = 0.0
+    /// The button that just copied something: its row, which it is, and when.
+    copied: str = ""
+    copied_spot: i64 = -1
+    copied_at: u64 = 0
+}
+
+pub fn Sheet.named(s: Sheet, id: str) -> i64 {
+    if id == "" { return -1 }
+    for i in 0..s.rows.len() { if s.rows[i].id == id { return i.to_i64() } }
+    -1
+}
+
+/// Where each row is, for whoever looks for many of them.
+pub struct Places { at: Map<u64, u64> }
+
+priv fn mark(id: str) -> u64 { std.hash.xxh64(std.bytes.of_str(id), 11) }
+
+pub fn Sheet.places(s: Sheet) -> Places {
+    let at: Map<u64, u64> = std.Map.new()
+    for i in 0..s.rows.len() { at.insert(mark(s.rows[i].id), i) }
+    Places { at }
+}
+
+/// The place of a row, or -1.
+pub fn Places.of(p: Places, id: str) -> i64 { if p.at.get_cloned(mark(id)) is .Some(at) { at.to_i64() } else { -1 } }
+
+/// Whether a row is on screen.
+pub fn Sheet.sees(s: Sheet, at: u64) -> bool {
+    let y = s.rows[at].y - s.roll.at
+    y < s.at.h && y + s.rows[at].tall > 0.0
+}
+
+/// The first row that ends below a height, which is the number of rows where none does.
+pub fn Sheet.first_at(s: Sheet, y: f32) -> u64 {
+    let (from, to): (u64, u64) = (0, s.rows.len())
+    while from < to {
+        let mid = (from + to) / 2
+        if s.rows[mid].y + s.rows[mid].tall <= y { from = mid + 1 } else { to = mid }
+    }
+    from
+}
+
+/// Looks what is under the pointer, or that nothing is. True when that is something else than before. The
+/// room below a row belongs to it.
+pub fn Sheet.point(mut s: Sheet, x: f32, y: f32, on: bool) -> bool {
+    let (over, spot): (i64, i64) = (-1, -1)
+    if on {
+        let (left, top): (f32, f32) = (x - s.left, y - s.at.y + s.roll.at)
+        let at = s.first_at(top - 4.0)
+        if at < s.rows.len() && top >= s.rows[at].y {
+            over = at.to_i64()
+            spot = spot_at(s.rows[at].page, left, top - s.rows[at].y)
+        }
+    }
+    s.under(over, spot)
+}
+
+/// What can be pressed at a place of a page, or -1.
+pub fn spot_at(page: lay.Page, x: f32, y: f32) -> i64 {
+    let out: i64 = -1
+    for k in 0..page.spots.len() {
+        let each: view lay.Spot = page.spots[k]
+        if x >= each.x && x < each.x + each.w && y >= each.y && y < each.y + each.h { out = k.to_i64() }
+    }
+    out
+}
+
+pub fn Sheet.under(mut s: Sheet, over: i64, spot: i64) -> bool {
+    if over == s.over && spot == s.spot { return false }
+    s.over = over
+    s.spot = spot
+    true
+}
+
+// What is selected.
+
+/// The place in the text that is nearest to a place in the window.
+fn Sheet.grip_at(mut s: Sheet, mut r: rule.Ruler, x: f32, y: f32) -> Option<Grip> needs { rule.Meter } {
+    let (left, top): (f32, f32) = (x - s.left, y - s.at.y + s.roll.at)
+    let best: f32 = 1.0e12
+    let (row, run): (i64, u64) = (-1, 0)
+    for i in s.first_at(top - s.at.h)..s.rows.len() {
+        let each: view Row = s.rows[i]
+        if each.y > top + s.at.h { break }
+        for k in 0..each.page.runs.len() {
+            let one: view lay.Run = each.page.runs[k]
+            if one.apart { continue }
+            let from = each.y + one.y
+            let down = if top < from { from - top } else if top >= from + one.h { top - from - one.h + 0.1 } else { 0.0 }
+            let aside = if left < one.x { one.x - left } else if left > one.x + one.w { left - one.x - one.w } else { 0.0 }
+            let far = down * 10_000.0 + aside
+            if far < best {
+                best = far
+                row = i.to_i64()
+                run = k
+            }
+        }
+    }
+    if row < 0 { return .None }
+    let at = row.to_u64()
+    let (size, face, from): (f32, u8, f32) = (s.rows[at].page.runs[run].size, s.rows[at].page.runs[run].face, s.rows[at].page.runs[run].x)
+    let byte = r.byte_at(s.rows[at].page.runs[run].text, size, face, left - from)
+    .Some(grip_in(s.rows[at].id, s.rows[at].page, run, byte))
+}
+
+/// Begins a selection with a press. False where there is no text for one.
+pub fn Sheet.press(mut s: Sheet, mut r: rule.Ruler, x: f32, y: f32, shift: bool, clicks: i64) -> bool needs { rule.Meter } {
+    let had = s.chosen
+    let .Some(grip) = s.grip_at(mut r, x, y) else { return had }
+    if !shift || !had {
+        s.from = grip.clone()
+        s.unit = if clicks % 3 == 2 { .Word } else if clicks > 2 && clicks % 3 == 0 { .Line } else { .Letter }
+    }
+    s.to = grip
+    s.chosen = shift && had
+    if s.unit != .Letter && !s.chosen { s.widen() }
+    true
+}
+
+/// Takes the end of the selection to the pointer.
+pub fn Sheet.drag(mut s: Sheet, mut r: rule.Ruler, x: f32, y: f32) needs { rule.Meter } {
+    let .Some(grip) = s.grip_at(mut r, x, y) else { return }
+    if s.unit is .Letter {
+        let at = s.named(s.from.id)
+        s.chosen = s.from.id != grip.id || at < 0 || s.from.found(s.rows[at.to_u64()].page, true) != (grip.run, grip.byte)
+    }
+    s.to = grip
+}
+
+/// Moves on while a selection is drawn past an edge. True when it did.
+pub fn Sheet.pull(mut s: Sheet, y: f32) -> bool {
+    let past = if y < s.at.y + 12.0 { y - s.at.y - 12.0 } else if y > s.foot - 12.0 { y - s.foot + 12.0 } else { return false }
+    let to = s.roll.to + lay.within(past * 0.4, -28.0, 28.0)
+    s.roll.jump(to)
+    true
+}
+
+/// Whether text that can be selected is at a place in the window.
+pub fn Sheet.has_words(s: Sheet, x: f32, y: f32) -> bool {
+    if s.over < 0 || s.spot >= 0 || s.over >= s.rows.len().to_i64() { return false }
+    let row: view Row = s.rows[s.over.to_u64()]
+    let (left, top): (f32, f32) = (x - s.left, y - s.at.y + s.roll.at - row.y)
+    for run in row.page.runs { if !run.apart && left >= run.x - 2.0 && left < run.x + run.w + 2.0 && top >= run.y && top < run.y + run.h { return true } }
+    false
+}
+
+/// Makes the selection as large as the word or the line it is in.
+priv fn Sheet.widen(mut s: Sheet) {
+    let at = s.named(s.from.id)
+    if at < 0 { return }
+    let page: view lay.Page = s.rows[at.to_u64()].page
+    let run = s.from.run
+    if s.unit is .Word {
+        let text: view str = page.runs[run].text
+        let (from, to): (u64, u64) = ui.edit_run(std.bytes.of_str(text), 0, text.len(), std.num.min(s.from.byte, text.len()))
+        let ends = (grip_in(s.from.id, page, run, from), grip_in(s.from.id, page, run, to))
+        s.from = ends.0
+        s.to = ends.1
+    } else {
+        // From one line break to the next, however often it is broken to fit.
+        let first = run
+        while first > 0 && page.runs[first].before != .Line { first -= 1 }
+        let last = run
+        while last + 1 < page.runs.len() && page.runs[last + 1].before != .Line { last += 1 }
+        let ends = (grip_in(s.from.id, page, first, 0), grip_in(s.from.id, page, last, page.runs[last].text.len()))
+        s.from = ends.0
+        s.to = ends.1
+    }
+    s.chosen = true
+}
+
+/// The ends of the selection from top to bottom, each as its row, its piece of text and the byte in
+/// that, or `.None`.
+pub fn Sheet.ends(s: Sheet) -> Option<((u64, u64, u64), (u64, u64, u64))> {
+    if !s.chosen { return .None }
+    let (one, other): (i64, i64) = (s.named(s.from.id), s.named(s.to.id))
+    if one < 0 || other < 0 { return .None }
+    let turned = one > other || one == other && (s.from.before > s.to.before || s.from.before == s.to.before && (s.from.run, s.from.byte) > (s.to.run, s.to.byte))
+    let (first, last): (u64, u64) = (std.num.min(one, other).to_u64(), std.num.max(one, other).to_u64())
+    let from = (if turned { s.to.clone() } else { s.from.clone() }).found(s.rows[first].page, true)
+    let to = (if turned { s.from.clone() } else { s.to.clone() }).found(s.rows[last].page, false)
+    .Some(((first, from.0, from.1), (last, to.0, to.1)))
+}
+
+/// The part of a piece of text that is selected: from and to which byte.
+priv fn part_of(row: u64, run: u64, size: u64, from: (u64, u64, u64), to: (u64, u64, u64)) -> (u64, u64) {
+    let after = row > from.0 || (row == from.0 && run >= from.1)
+    let before = row < to.0 || (row == to.0 && run <= to.1)
+    if !after || !before { return (0, 0) }
+    let first = if row == from.0 && run == from.1 { std.num.min(from.2, size) } else { 0 }
+    let last = if row == to.0 && run == to.1 { std.num.min(to.2, size) } else { size }
+    (first, std.num.max(first, last))
+}
+
+/// Works out what is behind the selected text that is on screen.
+pub fn Sheet.lay_bands(mut s: Sheet, mut r: rule.Ruler) needs { rule.Meter } {
+    s.bands = []
+    let .Some((from, to)) = s.ends() else { return }
+    let bands: Vec<Band> = []
+    for i in std.num.max(from.0, s.first_at(s.roll.at))..to.0 + 1 {
+        let y = s.rows[i].y
+        if y > s.roll.at + s.at.h { break }
+        for k in 0..s.rows[i].page.runs.len() {
+            let run: view lay.Run = s.rows[i].page.runs[k]
+            if run.apart { continue }
+            let (first, last): (u64, u64) = part_of(i, k, run.text.len(), from, to)
+            if last <= first { continue }
+            let left = run.x + (if first == 0 { 0.0 } else { r.width(run.text[..first], run.size, run.face) })
+            let right = if last == run.text.len() { run.x + run.w } else { run.x + r.width(run.text[..last], run.size, run.face) }
+            let count = bands.len()
+            // Goes on over the space between two pieces of one line.
+            if first == 0 && count > 0 && bands[count - 1].y == y + run.y && bands[count - 1].x < left {
+                bands[count - 1].w = right - bands[count - 1].x
+            } else {
+                bands.push(Band { x: left, y: y + run.y, w: right - left, h: run.h })
+            }
+        }
+    }
+    s.bands = bands
+}
+
+/// Places the buttons over a selection: to copy it, and with `quotes` to write about it.
+pub fn Sheet.lay_tools(mut s: Sheet, mut r: rule.Ruler, quotes: bool, room: ui.Rect) needs { rule.Meter } {
+    s.tools = gui.NOWHERE
+    if !s.chosen || s.bands.len() == 0 { return }
+    let first = s.bands[0]
+    s.copies = 37.0 + std.f32.ceil(r.width("Copy", 12.0, faces.MEDIUM))
+    let w = s.copies + 8.0 + (if quotes { 39.0 + std.f32.ceil(r.width("Quote", 12.0, faces.MEDIUM)) } else { 0.0 })
+    let y = s.at.y + first.y - s.roll.at - 38.0
+    if y + 38.0 > s.at.y && y < s.foot - 40.0 {
+        s.tools = ui.Rect.new(lay.within(std.f32.floor(s.left + first.x), room.x + 8.0, room.x + room.w - w - 8.0), std.f32.max(s.at.y + 6.0, std.f32.floor(y)), w, 32.0)
+    }
+}
+
+/// The text that is selected.
+pub fn Sheet.text(s: Sheet) -> str {
+    let out: str = ""
+    let .Some((from, to)) = s.ends() else { return out }
+    for i in from.0..to.0 + 1 {
+        if i > from.0 && out != "" && s.rows[i].page.runs.len() > 0 { out.push(s.between) }
+        let page: view lay.Page = s.rows[i].page
+        let begun = false
+        for k in 0..page.runs.len() {
+            let run: view lay.Run = page.runs[k]
+            if run.apart { continue }
+            let (first, last): (u64, u64) = part_of(i, k, run.text.len(), from, to)
+            let within_ends = (i > from.0 || k >= from.1) && (i < to.0 || k <= to.1)
+            if !within_ends { continue }
+            // A row before it ended the line already.
+            if begun {
+                match run.before {
+                    .Line => out.push("\n")
+                    .Space => out.push(" ")
+                    .Tab => out.push("\t")
+                    .Nothing => {}
+                }
+            }
+            begun = true
+            out.push(run.text[first..last])
+        }
+    }
+    out
+}
+
+// What was copied.
+
+pub fn Sheet.show_copied(mut s: Sheet, row: str, n: i64, now: u64) {
+    s.copied = row.clone()
+    s.copied_spot = n
+    s.copied_at = now
+}
+
+/// Whether a button says that it just copied something.
+pub fn Sheet.has_copied(s: Sheet, row: str, n: i64, now: u64) -> bool { s.copied_spot == n && s.copied == row && now < s.copied_at + COPIED }
+
+/// When a button stops saying so, or 0.
+pub fn Sheet.forgets_at(s: Sheet, now: u64) -> u64 { if s.copied_spot >= 0 && now < s.copied_at + COPIED { s.copied_at + COPIED } else { 0 } }

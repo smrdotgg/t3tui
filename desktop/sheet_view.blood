@@ -1,0 +1,177 @@
+/// Draws a sheet: see `sheet.Sheet`. The text is painted piece by piece in one part, and what can be
+/// pressed lies over it as controls without a look of their own.
+namespace sheet_view
+
+/// How wide the light is that moves over what goes on.
+const LIGHT: f32 = 72.0
+
+/// Draws the rows that are on screen, into the part that is where the sheet is. A press on something in
+/// them sends `does`, with the row and which of its spots it was.
+pub fn draw(mut v: ui.View<gui.Msg>, a: gui.App, f: sheet.Sheet, does: gui.Do) {
+    let left = f.left - f.at.x
+    let first = f.first_at(f.roll.at)
+    let end = first
+    while end < f.rows.len() && f.sees(end) { end += 1 }
+    for i in first..end { row(mut v, a, f, i, left, f.rows[i].y - f.roll.at) }
+    for i in first..end { controls(mut v, a, f, does, i, left, f.rows[i].y - f.roll.at) }
+}
+
+/// Draws one row somewhere else than in its place.
+pub fn one(mut v: ui.View<gui.Msg>, a: gui.App, f: sheet.Sheet, does: gui.Do, at: u64, left: f32, y: f32) {
+    row(mut v, a, f, at, left, y)
+    controls(mut v, a, f, does, at, left, y)
+}
+
+/// The buttons over what is selected, at `r`, of which the first is `copies` wide. `n` says what they are
+/// for: the thread, the panel or the terminal.
+pub fn tools(mut v: ui.View<gui.Msg>, a: gui.App, r: ui.Rect, copies: f32, n: i64) {
+    if r.w <= 0.0 { return }
+    parts.at(mut v, "tools", n.to_u64(), r, parts.raised(a.skin, 8.0)) { _v => }
+    tool(mut v, a, "copy-chosen", r.x + 4.0, r.y + 4.0, copies, sign.COPY, "Copy", gui.at(.CopyChosen, n))
+    let left = r.w - copies - 10.0
+    if left > 0.0 { tool(mut v, a, "quote-chosen", r.x + copies + 6.0, r.y + 4.0, left, sign.QUOTE, "Quote", gui.at(.QuoteChosen, n)) }
+}
+
+priv fn tool(mut v: ui.View<gui.Msg>, a: gui.App, key: str, x: f32, y: f32, w: f32, which: str, word: str, move send: gui.Msg) {
+    let s = a.skin
+    parts.control(mut v, key, 0, ui.Rect.new(x, y, w, 24.0), parts.lit(.None, s.card_hover, 5.0), word, true, send) { mut v =>
+        parts.icon(mut v, a, which, 8.0, 5.0, 14.0, s.muted)
+        parts.text(mut v, a, word, 28.0, 0.0, w - 28.0, 24.0, parts.ink(12.0, faces.MEDIUM, s.text))
+    }
+}
+
+/// Paints a row: what is behind its text, what is selected in it, and the text.
+priv fn row(mut v: ui.View<gui.Msg>, a: gui.App, f: sheet.Sheet, at: u64, left: f32, y: f32) {
+    let s = a.skin
+    let page: view lay.Page = f.rows[at].page
+    let over = f.over == at.to_i64()
+    let room = f.at.h
+    for each in page.marks {
+        let top = y + each.y
+        if top > room || top + each.h < 0.0 { continue }
+        if each.edge_w > 0.0 {
+            let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(left + each.x, top, each.w, each.h), fill: each.fill, radius: each.radius, border_w: each.edge_w, border_color: each.edge })
+        } else {
+            parts.fill(mut v, left + each.x, top, each.w, each.h, each.fill, each.radius)
+        }
+    }
+    if over && f.spot >= 0 && f.spot.to_u64() < page.spots.len() {
+        let each: view lay.Spot = page.spots[f.spot.to_u64()]
+        if each.lit { parts.fill(mut v, left + each.x, y + each.y, each.w, each.h, s.text.with_alpha(if s.dark { 0.022 } else { 0.08 }), each.radius) }
+    }
+    for band in f.bands {
+        let top = band.y - f.roll.at
+        if band.y < f.rows[at].y || band.y >= f.rows[at].y + page.tall || top > room || top + band.h < 0.0 { continue }
+        parts.fill(mut v, left + band.x, top, band.w, band.h, s.selection, 2.0)
+    }
+    let link: str = if over && f.spot >= 0 && f.spot.to_u64() < page.spots.len() && page.spots[f.spot.to_u64()].does == "link" { page.spots[f.spot.to_u64()].with.clone() } else { "" }
+    for k in 0..page.runs.len() {
+        let run: view lay.Run = page.runs[k]
+        let top = y + run.y
+        if top > room || top + run.h < 0.0 || (run.shy && !over) || run.text == "" { continue }
+        if run.face == faces.SIGNS {
+            parts.icon(mut v, a, run.text, left + run.x, top, run.size, run.ink)
+        } else if run.stops.len() > 0 && a.client.focused {
+            lit(mut v, a, run, left + run.x, top)
+        } else if f.hits.len() > 0 {
+            marked(mut v, a, f, at, k, left, top)
+        } else {
+            parts.text(mut v, a, run.text, left + run.x, top, run.w + 6.0, run.h, parts.ink(run.size, run.face, run.ink))
+        }
+        if link != "" && run.url == link { parts.fill(mut v, left + run.x, top + run.h / 2.0 + run.size * 0.55, run.w, 1.0, run.ink, 0.0) }
+    }
+    for i in 0..page.spots.len() {
+        let each: view lay.Spot = page.spots[i]
+        if each.sign == "" || (each.shy && !over) { continue }
+        let copied = f.has_copied(f.rows[at].id, i.to_i64(), a.now)
+        let ink = if copied { s.good_text } else if over && f.spot == i.to_i64() { s.text } else { s.muted }
+        parts.icon(mut v, a, if copied { sign.CHECK } else { each.sign }, left + each.x + (each.w - each.size) / 2.0, y + each.y + (each.h - each.size) / 2.0, each.size, ink)
+    }
+}
+
+/// A piece of text, of which some can be what was looked for. That has colors of its own, so the rest is
+/// painted around it: whatever is filled in a part is under all of its text.
+priv fn marked(mut v: ui.View<gui.Msg>, a: gui.App, f: sheet.Sheet, at: u64, k: u64, left: f32, top: f32) {
+    let s = a.skin
+    let run: view lay.Run = f.rows[at].page.runs[k]
+    let (from, x): (u64, f32) = (0, run.x)
+    for each in f.hits {
+        if each.row != at || each.run != k { continue }
+        if each.from > from { parts.text(mut v, a, run.text[from..each.from], left + x, top, each.x - x + 6.0, run.h, parts.ink(run.size, run.face, run.ink)) }
+        let high = std.f32.ceil(run.size * 1.36)
+        parts.fill(mut v, left + each.x, top + std.f32.floor((run.h - high) / 2.0), each.w, high, if each.now { s.found_now } else { s.found }, 2.0)
+        parts.text(mut v, a, run.text[each.from..each.to], left + each.x, top, each.w + 6.0, run.h, parts.ink(run.size, run.face, if each.now { s.found_now_text } else { s.found_text }))
+        from = each.to
+        x = each.x + each.w
+    }
+    if from < run.text.len() { parts.text(mut v, a, run.text[from..], left + x, top, run.x + run.w - x + 6.0, run.h, parts.ink(run.size, run.face, run.ink)) }
+}
+
+/// A text with a light that moves over it.
+priv fn lit(mut v: ui.View<gui.Msg>, a: gui.App, run: lay.Run, x: f32, y: f32) {
+    let s = a.skin
+    let part = (a.now % gui.SWEEP).to_f32() / gui.SWEEP.to_f32()
+    let mid = part * (run.w + LIGHT * 2.0) - LIGHT
+    let from: u64 = 0
+    let at: u64 = 0
+    // What is dark before the light, then each letter in it, and the rest.
+    let begun = false
+    for i in 0..run.stops.len() {
+        let next = glyph.after(run.text, at)
+        let away = std.f32.abs(run.stops[i] + run.size * 0.3 - mid) / (LIGHT / 2.0)
+        if away < 1.0 {
+            if !begun && at > 0 { parts.text(mut v, a, run.text[..at], x, y, run.stops[i] + 4.0, run.h, parts.ink(run.size, run.face, run.ink)) }
+            begun = true
+            let end = if i + 1 < run.stops.len() { run.stops[i + 1] } else { run.w }
+            parts.text(mut v, a, run.text[at..next], x + run.stops[i], y, end - run.stops[i] + 6.0, run.h, parts.ink(run.size, run.face, skin.over(run.ink, s.text, 1.0 - away * away)))
+            from = next
+        } else if begun {
+            parts.text(mut v, a, run.text[at..], x + run.stops[i], y, run.w - run.stops[i] + 6.0, run.h, parts.ink(run.size, run.face, run.ink))
+            return
+        }
+        at = next
+    }
+    if !begun { parts.text(mut v, a, run.text, x, y, run.w + 6.0, run.h, parts.ink(run.size, run.face, run.ink)) }
+    let _ = from
+}
+
+/// The pictures of a row, and what can be pressed in it.
+priv fn controls(mut v: ui.View<gui.Msg>, a: gui.App, f: sheet.Sheet, does: gui.Do, at: u64, left: f32, y: f32) {
+    let row: view sheet.Row = f.rows[at]
+    let name = std.hash.xxh64(std.bytes.of_str(row.id), 3)
+    for i in 0..row.page.pics.len() {
+        let each: view lay.Pic = row.page.pics[i]
+        picture(mut v, a, f.at.h, name.wrapping_add(i), each.key, ui.Rect.new(left + each.x, y + each.y, each.w, each.h), each.radius)
+    }
+    for i in 0..row.page.spots.len() {
+        let each: view lay.Spot = row.page.spots[i]
+        let top = std.f32.max(0.0, y + each.y)
+        let foot = std.f32.min(f.at.h, y + each.y + each.h)
+        if foot - top < 2.0 { continue }
+        let said = if each.tip != "" { each.tip.clone() } else { label_of(row.page, each) }
+        parts.control(mut v, "spot", name.wrapping_add(i), ui.Rect.new(left + each.x, top, each.w, foot - top), ui.Style { radius: each.radius }, said, each.tip == "", gui.Msg.Do { what: does, with: row.id.clone(), n: i.to_i64() }) { _v => }
+    }
+}
+
+/// What a row that can be pressed says, for a screen reader.
+priv fn label_of(page: lay.Page, spot: lay.Spot) -> str {
+    let out: str = ""
+    for run in page.runs {
+        if run.face == faces.SIGNS || run.y < spot.y - 4.0 || run.y >= spot.y + spot.h || run.x < spot.x { continue }
+        if out != "" { out.push(" ") }
+        out.push(format.trimmed(run.text))
+        if out.len() > 160 { break }
+    }
+    out
+}
+
+/// A picture in its place, cut where that is over the edge of what is seen.
+priv fn picture(mut v: ui.View<gui.Msg>, a: gui.App, room: f32, n: u64, key: str, r: ui.Rect, radius: f32) {
+    if r.y >= room || r.y + r.h <= 0.0 { return }
+    if r.y >= 0.0 {
+        parts.at(mut v, "picture", n, r, parts.still(ui.Style { clip_children: true, radius })) { mut v => compose_view.covered(mut v, a, key, r.w, r.h) }
+        return
+    }
+    // One that begins above the edge is moved up in a part that begins at it.
+    parts.at(mut v, "picture", n, ui.Rect.new(r.x, 0.0, r.w, r.y + r.h), parts.still(ui.Style { clip_children: true, radius })) { mut v => compose_view.lifted(mut v, a, key, r.w, r.h, 0.0 - r.y) }
+}

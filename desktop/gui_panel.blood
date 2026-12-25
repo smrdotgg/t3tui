@@ -1,0 +1,481 @@
+/// The panel on the right: the changes of a thread, file below file, and the agents it started.
+namespace gui
+
+/// The strip under the tabs, with what can be done with all of it.
+pub const PANEL_HEAD: f32 = 40.0
+/// The head of a file, and the room above the next one.
+pub const LEAF: f32 = 32.0
+const LEAF_GAP: f32 = 8.0
+/// How many lines are laid out at once: only those near what is on screen are.
+const CHUNK: u64 = 40
+/// With more lines than this in all, or in one file, files are closed at first.
+const ALL_LINES: u64 = 2_000
+const FILE_LINES: u64 = 800
+/// How high the row of an agent is.
+const AGENT: f32 = 48.0
+
+/// The changes of one file: which lines they are.
+pub struct Leaf {
+    pub name: str
+    pub added: i64 = 0
+    pub removed: i64 = 0
+    pub from: u64
+    pub to: u64
+    /// The greatest number of a line.
+    pub most: i64 = 1
+    /// Whether it is open, and whether it is when nobody touched it.
+    pub open: bool = true
+    pub begins: bool = true
+    /// Its row.
+    pub row: u64 = 0
+}
+
+/// Which lines a row has: of the file `leaf`, from and to. The head of a file has none.
+@derive(Copy)
+priv struct Lines { leaf: u64, from: u64 = 0, to: u64 = 0 }
+
+pub struct Book {
+    pub sheet: sheet.Sheet = sheet.Sheet {}
+    pub leaves: Vec<Leaf> = []
+    lines: Vec<Lines> = []
+    /// The files that are not as they were at first, and how often one was turned.
+    turned: Vec<str> = []
+    turns: i64 = 0
+    rev: i64 = -1
+    stamp: u64 = 0
+    /// The head that stays in sight while its file goes by, and how far it is from the top.
+    pub pinned: i64 = -1
+    pub pinned_y: f32 = 0.0
+    /// The row that was pressed, which stays where it was at.
+    fixed: str = ""
+    fixed_y: f32 = 0.0
+    /// Whether something in it has a light on it.
+    shines: bool = false
+    /// How wide its tabs are, the button for whose changes they are, and the number of files.
+    pub tab_wide: [f32; 2] = [0.0, 0.0]
+    pub scope_wide: f32 = 0.0
+    pub files_wide: f32 = 0.0
+    /// Whether an agent was at work when it was last looked at, and what Git said then.
+    worked: bool = false
+    said: u64 = 0
+}
+
+/// Whether a file is one that nobody writes by hand.
+priv fn is_made(name: str) -> bool {
+    let base = format.base_name(name)
+    base.ends_with(".lock") || base.ends_with("-lock.json") || base.ends_with("-lock.yaml") || base.ends_with(".lockb") || base == "go.sum" || base.ends_with(".min.js") || base.ends_with(".min.css") || base.ends_with(".snap") || base.ends_with(".map")
+}
+
+priv fn read_leaves(d: changes.Diff) -> Vec<Leaf> {
+    let out: Vec<Leaf> = []
+    let all = d.lines.len()
+    if all == 0 { return out }
+    let small = all <= ALL_LINES
+    if d.files.len() == 0 {
+        out.push(Leaf { name: "", from: 0, to: all, most: leaf.most(d.lines, 0, all) })
+        return out
+    }
+    for i in 0..d.files.len() {
+        let file: view changes.FileDiff = d.files[i]
+        let from = file.row.to_u64() + 1
+        let to = if i + 1 < d.files.len() { d.files[i + 1].row.to_u64() } else { all }
+        // What parts two files is no line of either.
+        while to > from && d.lines[to - 1].kind is .Note && d.lines[to - 1].text == "" { to -= 1 }
+        let begins = small && to - from <= FILE_LINES && !is_made(file.name)
+        out.push(Leaf { name: file.name.clone(), added: file.added, removed: file.removed, from, to, most: leaf.most(d.lines, from, to), begins })
+    }
+    out
+}
+
+/// Lays out what the panel shows.
+fn App.lay_panel(mut a: App) needs { rule.Meter } {
+    let p = a.plan.panel
+    a.book.sheet.at = NOWHERE
+    a.book.sheet.tools = NOWHERE
+    a.book.pinned = -1
+    a.book.shines = false
+    if p.w < 120.0 { return }
+    a.heed_changes()
+    a.lay_tabs()
+    let top = a.strip + (if a.tab is .Agent { 0.0 } else { PANEL_HEAD })
+    let at = ui.Rect.new(p.x + 1.0, top, p.w - 1.0, a.tall - top)
+    a.book.sheet.at = at
+    a.book.sheet.left = p.x + 8.0
+    a.book.sheet.foot = at.y + at.h
+    if a.tab is .Agent { a.lay_agents(p.w - 16.0) } else { a.lay_changes(p.w - 16.0) }
+    a.book.sheet.lay_bands(mut a.ruler)
+    if a.grab is .Diff { return }
+    let quotes = a.tab is .Changes && !a.client.read_only()
+    a.book.sheet.lay_tools(mut a.ruler, quotes, p)
+}
+
+fn App.lay_tabs(mut a: App) needs { rule.Meter } {
+    let agents = around.agents(a.client).len()
+    let word: str = match a.client.viewer.what {
+        .Thread => "This thread"
+        .Turn => "Last turn"
+        .Files => "Uncommitted"
+    }
+    a.book.tab_wide = [
+        38.0 + std.f32.ceil(a.ruler.width("Changes", 12.0, faces.MEDIUM))
+        38.0 + std.f32.ceil(a.ruler.width(if agents > 0 { "Agents  $agents" } else { "Agents" }, 12.0, faces.MEDIUM))
+    ]
+    a.book.scope_wide = 38.0 + std.f32.ceil(a.ruler.width(word, 12.0, faces.MEDIUM))
+    a.book.files_wide = std.f32.ceil(a.ruler.width(format.plural(a.book.leaves.len().to_i64(), "file"), 12.0, faces.TEXT))
+}
+
+/// Reads the changes again when there can be other ones: an agent is done, or Git says so.
+fn App.heed_changes(mut a: App) {
+    if !(a.tab is .Changes) || !a.client.online() { return }
+    let works = a.client.at_work()
+    let git: view around.Git = a.client.around.git
+    let said = mixed(mixed(mixed(1, git.files.to_u64()), git.added.to_u64()), git.removed.to_u64())
+    let done = a.book.worked && !works
+    let other = said != a.book.said && a.client.viewer.what is .Files
+    a.book.worked = works
+    a.book.said = said
+    if (done || other) && a.client.viewer.loaded { a.client.reread() }
+}
+
+fn App.lay_changes(mut a: App, wide: f32) needs { rule.Meter } {
+    if a.client.viewer.rev != a.book.rev {
+        a.book.rev = a.client.viewer.rev
+        a.book.leaves = read_leaves(a.client.viewer.diff)
+        a.book.sheet.chosen = false
+        a.book.stamp = 0
+    }
+    let stamp = mixed(mixed(mixed(3, a.book.rev.to_u64()), a.book.turns.to_u64()), wide.to_u64() * 2 + (if a.skin.dark { 1 } else { 0 }))
+    if stamp != a.book.stamp {
+        a.book.stamp = stamp
+        a.lay_leaves(wide)
+    }
+    let count = a.book.sheet.rows.len()
+    let full = if count == 0 { 0.0 } else { a.book.sheet.rows[count - 1].y + a.book.sheet.rows[count - 1].tall + 24.0 }
+    let room = a.book.sheet.at.h
+    if a.book.fixed != "" {
+        let at = a.book.sheet.named(a.book.fixed)
+        a.book.sheet.roll.full = full
+        a.book.sheet.roll.room = room
+        if at >= 0 {
+            let to = a.book.sheet.rows[at.to_u64()].y - a.book.fixed_y
+            a.book.sheet.roll.jump(to)
+        }
+        a.book.fixed = ""
+    }
+    a.book.sheet.roll.fit(room, full)
+    let roll = a.book.sheet.roll.at
+    let first = a.book.sheet.first_at(roll - 200.0)
+    let end = first
+    while end < count && a.book.sheet.rows[end].y < roll + room + 200.0 { end += 1 }
+    a.fill_leaves(first, end, wide)
+    a.pin_leaf(roll, wide)
+}
+
+/// Puts the rows below one another. What they say is laid out when they come near.
+fn App.lay_leaves(mut a: App, wide: f32) needs { rule.Meter } {
+    let lines: view Vec<changes.DiffLine> = a.client.viewer.diff.lines
+    let rows: Vec<sheet.Row> = []
+    let own: Vec<Lines> = []
+    let y: f32 = 4.0
+    for i in 0..a.book.leaves.len() {
+        let open = a.book.leaves[i].begins != a.book.turned.contains(a.book.leaves[i].name)
+        a.book.leaves[i].open = open
+        a.book.leaves[i].row = rows.len()
+        let (from, to, most, name): (u64, u64, i64, str) = (a.book.leaves[i].from, a.book.leaves[i].to, a.book.leaves[i].most, a.book.leaves[i].name.clone())
+        if name != "" {
+            rows.push(sheet.Row { id: "file:$name", y, tall: LEAF })
+            own.push(Lines { leaf: i })
+            y += LEAF
+        }
+        if open {
+            let at = from
+            while at < to {
+                let next = std.num.min(at + CHUNK, to)
+                let tall = leaf.high(mut a.ruler, lines, at, next, most, wide)
+                rows.push(sheet.Row { id: "lines:$at", y, tall })
+                own.push(Lines { leaf: i, from: at, to: next })
+                y += tall
+                at = next
+            }
+        }
+        y += LEAF_GAP
+    }
+    a.book.sheet.rows = rows
+    a.book.lines = own
+}
+
+/// Lays out what these rows say, where that was not done yet.
+fn App.fill_leaves(mut a: App, from: u64, to: u64, wide: f32) needs { rule.Meter } {
+    for i in from..to {
+        if a.book.sheet.rows[i].page.tall > 0.0 { continue }
+        let part = a.book.lines[i]
+        let page = lay.Page { wide, tall: a.book.sheet.rows[i].tall }
+        if part.to == 0 {
+            head_of_leaf(mut page, mut a.ruler, a.skin, a.book.leaves[part.leaf], wide)
+        } else {
+            let file: view Leaf = a.book.leaves[part.leaf]
+            let hand = leaf.Hand { skin: a.skin, back: a.skin.canvas, language: scribe.language_of(file.name), most: file.most }
+            let _ = leaf.set(mut page, mut a.ruler, hand, a.client.viewer.diff.lines, part.from, part.to, 0.0, 0.0, wide)
+        }
+        a.book.sheet.rows[i].page = page
+    }
+}
+
+/// The head of a file: its folder and name, and how much of it changed.
+priv fn head_of_leaf(mut page: lay.Page, mut r: rule.Ruler, s: skin.Skin, file: Leaf, wide: f32) needs { rule.Meter } {
+    page.marks.push(lay.Mark { x: 0.0, y: 0.0, w: wide, h: LEAF, fill: skin.over(s.canvas, s.text, if s.dark { 0.09 } else { 0.055 }), radius: 8.0 })
+    page.icon(if file.open { sign.CHEVRON_DOWN } else { sign.CHEVRON_RIGHT }, 8.0, 8.0, 16.0, s.muted)
+    page.icon(sign.FILE, 29.0, 9.0, 14.0, s.muted)
+    let end = wide - 10.0
+    for (said, ink) in [("−${file.removed}", s.bad_text), ("+${file.added}", s.good_text)] {
+        let w = std.f32.ceil(r.width(said, 11.0, faces.CODE))
+        let _ = page.line(mut r, said, 11.0, faces.CODE, ink, end - w, 0.0, w + 4.0, LEAF)
+        end -= w + 6.0
+    }
+    end -= 56.0
+    let name = format.base_name(file.name)
+    let folder = file.name[..file.name.len() - name.len()].clone()
+    let x: f32 = 49.0
+    let name_w = r.width(name, 12.0, faces.MEDIUM)
+    let left = end - x - name_w - 4.0
+    if folder != "" && left > 24.0 {
+        let shown = lay.cut_front(folder, mut r, 12.0, faces.TEXT, left)
+        x += page.line(mut r, shown, 12.0, faces.TEXT, s.muted, x, 0.0, left + 4.0, LEAF)
+    }
+    let _ = page.line(mut r, name, 12.0, faces.MEDIUM, s.text, x, 0.0, end - x + 4.0, LEAF)
+    page.spots.push(lay.Spot { x: 0.0, y: 0.0, w: wide, h: LEAF, does: "fold", with: file.name.clone(), lit: true, radius: 8.0 })
+    page.spots.push(lay.Spot { x: end + 4.0, y: 4.0, w: 24.0, h: 24.0, does: "copy", with: file.name.clone(), tip: "Copy the path", lit: true, sign: sign.COPY, size: 13.0, shy: true })
+    page.spots.push(lay.Spot { x: end + 28.0, y: 4.0, w: 24.0, h: 24.0, does: "link", with: file.name.clone(), tip: "Open in the editor", lit: true, sign: sign.SQUARE_ARROW_OUT_UP_RIGHT, size: 13.0, shy: true })
+}
+
+/// Keeps the head of the file at the top in sight, until the next one takes its place.
+fn App.pin_leaf(mut a: App, roll: f32, wide: f32) needs { rule.Meter } {
+    let found: i64 = -1
+    let next: f32 = 1.0e12
+    for i in 0..a.book.leaves.len() {
+        if a.book.leaves[i].name == "" { continue }
+        let y = a.book.sheet.rows[a.book.leaves[i].row].y
+        if y > roll {
+            next = y
+            break
+        }
+        found = i.to_i64()
+    }
+    if found < 0 || !a.book.leaves[found.to_u64()].open { return }
+    let row = a.book.leaves[found.to_u64()].row
+    a.fill_leaves(row, row + 1, wide)
+    a.book.pinned = row.to_i64()
+    a.book.pinned_y = std.f32.min(0.0, next - LEAF_GAP - LEAF - roll)
+}
+
+/// The agents of the thread, in the order it started them, those that work first.
+fn App.lay_agents(mut a: App, wide: f32) needs { rule.Meter } {
+    a.book.rev = -1
+    a.book.stamp = 0
+    let all = around.agents(a.client)
+    let rows: Vec<sheet.Row> = []
+    let y: f32 = 4.0
+    for each in all {
+        let page = lay.Page { wide, tall: AGENT }
+        let works = each.active()
+        a.agent_row(mut page, each, wide)
+        if works { a.book.shines = true }
+        rows.push(sheet.Row { id: "agent:${each.id}", y, tall: AGENT, page })
+        y += AGENT + 2.0
+    }
+    a.book.sheet.rows = rows
+    let room = a.book.sheet.at.h
+    a.book.sheet.roll.fit(room, y + 16.0)
+}
+
+fn App.agent_row(mut a: App, mut page: lay.Page, agent: store.Agent, wide: f32) needs { rule.Meter } {
+    let s = a.skin
+    let works = agent.active()
+    let bad = agent.status == "failed"
+    page.icon(if bad { sign.CIRCLE_ALERT } else { sign.BOT }, 12.0, 8.0, 16.0, if bad { s.bad } else if works { s.info } else { s.muted })
+    let end = wide - 12.0
+    let from = if works { a.client.now } else { agent.ended_at }
+    let time = if works { if agent.started_at > 0 { format.took(a.client.now - agent.started_at) } else { "" } } else if from > 0 { format.ago(from, a.client.now) } else { "" }
+    if time != "" {
+        let w = std.f32.ceil(a.ruler.width(time, 12.0, faces.TEXT))
+        let _ = page.line(mut a.ruler, time, 12.0, faces.TEXT, if works { s.info_text } else { s.muted }, end - w, 4.0, w + 4.0, 22.0)
+        end -= w + 12.0
+    }
+    let _ = page.line(mut a.ruler, format.one_line(agent.title), 14.0, faces.MEDIUM, s.text, 40.0, 4.0, end - 40.0, 22.0)
+    let said: Vec<str> = []
+    if !works { said.push(match agent.status { "failed" => "Failed", "interrupted" | "cancelled" | "stopped" => "Stopped", _ => "Done" }) }
+    if agent.model != "" { said.push(a.client.model_name(agent.model)) }
+    if works && agent.progress != "" { said.push(format.one_line(agent.progress)) }
+    let _ = page.line(mut a.ruler, std.text.join(said, "  ·  "), 12.0, faces.TEXT, if bad { s.bad_text } else { s.muted }, 40.0, 24.0, wide - 52.0 - 28.0, 18.0)
+    page.spots.push(lay.Spot { x: 0.0, y: 0.0, w: wide, h: AGENT, does: "agent", with: agent.id.clone(), lit: true, radius: 8.0 })
+    if works && (agent.thread_id != "" || agent.run_id != "") { page.spots.push(lay.Spot { x: wide - 34.0, y: 22.0, w: 24.0, h: 24.0, does: "stop-agent", with: agent.id.clone(), tip: "Stop this agent", lit: true, sign: sign.SQUARE, size: 12.0, shy: true }) }
+}
+
+// The pointer.
+
+fn App.on_book(a: App, x: f32, y: f32) -> bool { a.book.sheet.at.w > 0.0 && within(a.book.sheet.at, x, y) && !within(a.book.sheet.tools, x, y) && !a.under() }
+
+fn App.point_book(mut a: App) {
+    let on = a.on_book(a.x, a.y) && (a.grab is .Nothing)
+    let (x, y): (f32, f32) = (a.x, a.y)
+    let down = y - a.book.sheet.at.y - a.book.pinned_y
+    let other = if on && a.book.pinned >= 0 && down >= 0.0 && down < LEAF {
+        let spot = sheet.spot_at(a.book.sheet.rows[a.book.pinned.to_u64()].page, x - a.book.sheet.left, down)
+        a.book.sheet.under(a.book.pinned, spot)
+    } else {
+        a.book.sheet.point(x, y, on)
+    }
+    if other { a.redraw() }
+}
+
+/// Begins a selection in the panel, unless something there takes the press itself.
+fn App.press_book(mut a: App, x: f32, y: f32, shift: bool) -> bool needs { rule.Meter } {
+    if !a.on_book(x, y) { return false }
+    a.point_book()
+    if a.book.sheet.spot >= 0 || x >= a.book.sheet.at.x + a.book.sheet.at.w - sheet.BAR { return false }
+    let clicks = a.pressed.clicks
+    if !a.book.sheet.press(mut a.ruler, x, y, shift, clicks) { return false }
+    a.grab = .Diff
+    true
+}
+
+/// Lays out all that is selected, as it can go farther than what was on screen.
+fn App.fill_chosen(mut a: App) needs { rule.Meter } {
+    if a.book.sheet.ends() is .Some((from, to)) {
+        let wide = a.plan.panel.w - 16.0
+        if a.tab is .Changes { a.fill_leaves(from.0, to.0 + 1, wide) }
+    }
+}
+
+fn App.copy_book(mut a: App) needs { rule.Meter } {
+    a.fill_chosen()
+    let text = a.book.sheet.text()
+    if text != "" { a.out.push(.Copy(text)) }
+    a.book.sheet.chosen = false
+}
+
+/// The number of the line that a place of the selection is in, or 0.
+priv fn number_near(page: lay.Page, run: u64) -> i64 {
+    let at = std.num.min(run.to_i64(), page.runs.len().to_i64() - 1)
+    while at >= 0 {
+        let each: view lay.Run = page.runs[at.to_u64()]
+        if each.apart && each.face == faces.CODE {
+            let number = std.num.parse_i64(each.text) catch { _ => 0 }
+            if number > 0 { return number }
+        }
+        at -= 1
+    }
+    0
+}
+
+/// Writes the selected lines into the message, with where they are from.
+fn App.quote_book(mut a: App) needs { rule.Meter } {
+    a.fill_chosen()
+    let .Some((from, to)) = a.book.sheet.ends() else { return }
+    let text = a.book.sheet.text()
+    let name = a.book.leaves[a.book.lines[from.0].leaf].name.clone()
+    let (first, last): (i64, i64) = (number_near(a.book.sheet.rows[from.0].page, from.1), number_near(a.book.sheet.rows[to.0].page, to.1))
+    a.book.sheet.chosen = false
+    if format.trimmed(text) == "" { return }
+    let place = if first <= 0 || a.book.lines[from.0].leaf != a.book.lines[to.0].leaf { "" } else if last > first { ":$first-$last" } else { ":$first" }
+    let before = if a.message.text == "" || a.message.text.ends_with("\n") { "" } else { "\n\n" }
+    a.message.end()
+    a.message.write("$before`$name$place`\n```${scribe.language_of(name)}\n${text}\n```\n", a.now)
+    a.typed(.Message)
+    a.place = .Message
+}
+
+/// Does what was pressed in the panel.
+fn App.press_leaf(mut a: App, id: str, n: i64) {
+    let at = a.book.sheet.named(id)
+    if at < 0 || n < 0 || n >= a.book.sheet.rows[at.to_u64()].page.spots.len().to_i64() { return }
+    let does = a.book.sheet.rows[at.to_u64()].page.spots[n.to_u64()].does.clone()
+    let with = a.book.sheet.rows[at.to_u64()].page.spots[n.to_u64()].with.clone()
+    let now = a.now
+    match does {
+        "fold" => {
+            a.book.fixed = id.clone()
+            a.book.fixed_y = if at == a.book.pinned { a.book.pinned_y } else { a.book.sheet.rows[at.to_u64()].y - a.book.sheet.roll.at }
+            a.turn_leaf(with)
+        }
+        "copy" => {
+            a.out.push(.Copy(with))
+            a.book.sheet.show_copied(id, n, now)
+        }
+        "link" => around.visit(mut a.client, with)
+        "agent" | "stop-agent" => {
+            for agent in around.agents(a.client) {
+                if agent.id != with { continue }
+                let about = act.Args { a: agent.id.clone(), b: agent.run_id.clone(), c: agent.thread_id.clone(), on: agent.own, json: js.s(format.one_line(agent.title)) }
+                if does == "agent" { around.open_agent(mut a.client, about) } else { around.stop_agent(mut a.client, about) }
+                break
+            }
+        }
+        _ => {}
+    }
+}
+
+fn App.turn_leaf(mut a: App, name: str) {
+    let at: i64 = -1
+    for i in 0..a.book.turned.len() { if a.book.turned[i] == name { at = i.to_i64() } }
+    if at < 0 { a.book.turned.push(name.clone()) } else { let _ = a.book.turned.try_remove(at.to_u64()) }
+    a.book.turns += 1
+}
+
+/// Whether any file is open, so that the button for all of them closes them.
+pub fn App.any_leaf(a: App) -> bool {
+    for each in a.book.leaves { if each.open && each.name != "" { return true } }
+    false
+}
+
+/// Opens all files, or closes them.
+fn App.turn_leaves(mut a: App) {
+    let open = !a.any_leaf()
+    let turned: Vec<str> = []
+    for each in a.book.leaves { if each.begins != open { turned.push(each.name.clone()) } }
+    a.book.turned = turned
+    a.book.turns += 1
+}
+
+/// What was added and removed in all files.
+pub fn App.leaf_sums(a: App) -> (i64, i64) {
+    let (added, removed): (i64, i64) = (0, 0)
+    for each in a.book.leaves {
+        added += each.added
+        removed += each.removed
+    }
+    (added, removed)
+}
+
+/// The menu of whose changes are shown.
+fn App.scope_menu(mut a: App) {
+    let items: Vec<Item> = []
+    let kinds: Vec<(client.Changes, str, str)> = [(.Thread, "This thread", "0"), (.Turn, "Last turn", "1"), (.Files, "Uncommitted", "2")]
+    for (kind, label, n) in kinds { items.push(Item { label: label.clone(), chosen: a.client.viewer.what == kind, run: act.own("changes-of", n) }) }
+    a.menu = Menu { on: true, x: a.plan.panel.x + 10.0, y: a.strip + PANEL_HEAD - 4.0, wide: 176.0, items, from: .Scope }
+}
+
+/// Whether no turn of the thread is done. The server compares what turns left behind, so until then only
+/// what is not committed can be shown.
+pub fn App.early(a: App) -> bool {
+    let slot = a.client.kept()
+    slot >= 0 && a.client.session.kept[slot.to_u64()].loaded && a.client.session.kept[slot.to_u64()].turns < 1
+}
+
+/// Shows changes in the panel: those that were looked at last, where there can be any.
+fn App.show_changes(mut a: App) {
+    let again = a.client.viewer.thread_id == a.client.thread && a.client.viewer.on
+    let slot = a.client.kept()
+    a.guessed = !again && slot >= 0 && !a.client.session.kept[slot.to_u64()].loaded
+    let what: client.Changes = if again { a.client.viewer.what } else if a.early() { .Files } else { a.scope }
+    a.tab = .Changes
+    a.client.show_diff(what)
+}
+
+/// Shows other changes where a thread that is only now here has none of those that were asked for before.
+fn App.choose_again(mut a: App) {
+    let slot = a.client.kept()
+    if !a.guessed || slot < 0 || !a.client.session.kept[slot.to_u64()].loaded { return }
+    a.guessed = false
+    if a.early() && a.client.viewer.on && !(a.client.viewer.what is .Files) { a.client.show_diff(.Files) }
+}

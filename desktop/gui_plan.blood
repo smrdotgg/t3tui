@@ -1,0 +1,363 @@
+/// Where everything is. It is worked out before each time the window is drawn, so that the pointer and
+/// the pictures go by the same numbers.
+namespace gui
+
+/// The widest a thread's text gets, and the room at its sides.
+pub const LANE: f32 = 736.0
+const SIDES: f32 = 48.0
+/// The card of details: its width, its distance to the edges, and what it keeps clear of the text.
+pub const CARD: f32 = 280.0
+const CARD_AWAY: f32 = 12.0
+const CARD_CLEAR: f32 = 32.0
+/// The least width the thread keeps beside the card, and beside the panel.
+const CARD_ROOM: f32 = 640.0
+const LEAST_MAIN: f32 = 360.0
+
+/// The heights of the sidebar's rows, with the room around them.
+pub const TILE: f32 = 64.0
+pub const SLIM: f32 = 36.0
+pub const SHELF: f32 = 32.0
+/// The strip with the search above the list, and the one with the buttons below it.
+pub const SEARCH: f32 = 48.0
+pub const FOOT: f32 = 44.0
+
+@derive(Copy)
+pub struct Plan {
+    /// The sidebar, and the part of it that scrolls. Its width is 0 where it is closed.
+    pub side: ui.Rect = NOWHERE
+    pub list: ui.Rect = NOWHERE
+    /// Where the thread is: with the strip at its top, and without.
+    pub main: ui.Rect = NOWHERE
+    pub body: ui.Rect = NOWHERE
+    /// The text of the thread, from side to side.
+    pub lane: ui.Rect = NOWHERE
+    /// Whether the card is beside the thread.
+    pub card: bool = false
+    pub panel: ui.Rect = NOWHERE
+    pub drawer: ui.Rect = NOWHERE
+    pub composer: ui.Rect = NOWHERE
+    /// Where the composer begins with what comes out over it: the thread ends above that.
+    pub dock: f32 = 0.0
+    /// The card of details, wherever it is.
+    pub over_card: ui.Rect = NOWHERE
+    /// The open list, and the part of it that scrolls.
+    pub over: ui.Rect = NOWHERE
+    pub rows: ui.Rect = NOWHERE
+    pub menu: ui.Rect = NOWHERE
+    pub toast: ui.Rect = NOWHERE
+    pub tip: ui.Rect = NOWHERE
+}
+
+pub const NOWHERE: ui.Rect = ui.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
+
+/// Whether a place is in a rectangle.
+pub fn within(r: ui.Rect, x: f32, y: f32) -> bool { x >= r.x && y >= r.y && x < r.x + r.w && y < r.y + r.h }
+
+// The sidebar.
+
+@derive(Copy, Eq, Show)
+pub enum Look { Tile, Slim, Shelf, Found }
+
+/// A line of the sidebar: a thread, or the head of a shelf.
+pub struct Line {
+    pub look: Look
+    pub section: store.Section
+    /// The thread, and its place in `Shell.threads`.
+    pub id: str = ""
+    pub row: u64 = 0
+    pub y: f32 = 0.0
+    pub tall: f32 = 0.0
+    /// What it says at its end, how wide that is, and in which tone.
+    pub said: str = ""
+    pub said_w: f32 = 0.0
+    pub mark: str = ""
+    pub tone: Tone = .Quiet
+    /// How many are on this shelf, and whether it is open.
+    pub count: i64 = 0
+    pub open: bool = false
+}
+
+pub struct Side {
+    pub roll: roll.Roll = roll.Roll {}
+    pub lines: Vec<Line> = []
+    /// How many of the lines are threads that wait for nobody to open a shelf: 0 where the list is empty.
+    pub threads: i64 = 0
+    /// The thread to bring into view with the next drawing, or "".
+    pub reveal: str = ""
+    /// The line under the pointer, or -1, and whether a row says how long it has worked.
+    pub over: i64 = -1
+    pub works: bool = false
+    /// The row the keys are on in what was searched.
+    pub at: i64 = 0
+    /// The thread that is carried, and the line it would go before.
+    pub carried: str = ""
+    pub from_y: f32 = 0.0
+    pub to: i64 = -1
+}
+
+priv fn Side.add(mut s: Side, mut y: f32, look: Look, section: store.Section, shell: store.Shell, row: i64) {
+    let tall = if look is .Tile { TILE } else { SLIM }
+    let at = row.to_u64()
+    s.lines.push(Line { look, section, id: shell.threads[at].id().to_owned(), row: at, y, tall })
+    y += tall + 1.0
+}
+
+/// The threads that match what is searched, the best first.
+priv fn searched(shell: store.Shell, query: str) -> Vec<i64> {
+    let found: Vec<(i64, i64, i64)> = []
+    for i in 0..shell.threads.len() {
+        let row: view store.ThreadRow = shell.threads[i]
+        if !row.listed() { continue }
+        let score = format.score(query, row.title())
+        if score >= 0 { found.push((score, row.activity(), i.to_i64())) }
+    }
+    found.sort_by(|left, right| if left.0 != right.0 { right.0.cmp(left.0) } else { right.1.cmp(left.1) })
+    let out: Vec<i64> = []
+    for each in found { out.push(each.2) }
+    out
+}
+
+fn App.lay_side(mut a: App, room: f32) {
+    let now = a.client.now
+    a.client.session.shell.note(now)
+    a.side.lines = []
+    a.side.threads = 0
+    a.side.works = false
+    let shell: view store.Shell = a.client.session.shell
+    let query = format.trimmed(a.search.text).to_owned()
+    let y: f32 = 0.0
+    if query != "" {
+        for at in searched(shell, query) { a.side.add(mut y, .Found, .Active, shell, at) }
+        a.side.threads = a.side.lines.len().to_i64()
+        a.side.at = std.num.max(0, std.num.min(a.side.at, a.side.threads - 1))
+        a.side.roll.fit(room, y)
+        return
+    }
+    for each in shell.section(.Pinned, now) { a.side.add(mut y, .Tile, .Pinned, shell, each) }
+    for each in shell.section(.Active, now) { a.side.add(mut y, .Tile, .Active, shell, each) }
+    a.side.threads = a.side.lines.len().to_i64()
+    let above = a.side.lines.len()
+    let shelves: Vec<(store.Section, bool)> = [(.Working, a.prefs.shelves.working), (.Snoozed, a.prefs.shelves.snoozed), (.Settled, a.prefs.shelves.settled)]
+    for (section, open) in shelves {
+        let rows = shell.section(section, now)
+        if rows.len() == 0 { continue }
+        a.side.lines.push(Line { look: .Shelf, section, y, tall: SHELF, count: rows.len().to_i64(), open })
+        y += SHELF + 1.0
+        for each in rows {
+            // The thread on screen is there even where its shelf is closed.
+            if open || shell.threads[each.to_u64()].id() == a.client.thread { a.side.add(mut y, if section is .Working { .Tile } else { .Slim }, section, shell, each) }
+        }
+    }
+    // The shelves are at the bottom where the list is short.
+    let left = room - y
+    if left > 0.0 {
+        for i in above..a.side.lines.len() { a.side.lines[i].y += left }
+        y = room
+    }
+    a.side.roll.fit(room, y)
+}
+
+/// Works out what each thread says at the end of its line: what it wants, or how long ago something was.
+fn App.say_states(mut a: App) needs { rule.Meter } {
+    let now = a.client.now
+    for i in 0..a.side.lines.len() {
+        if a.side.lines[i].look is .Shelf { continue }
+        let row: view store.ThreadRow = a.client.session.shell.threads[a.side.lines[i].row]
+        let what = row.attention()
+        let (y, tile): (f32, bool) = (a.side.lines[i].y - a.side.roll.at, a.side.lines[i].look is .Tile)
+        let seen = y < a.plan.list.h && y + a.side.lines[i].tall > 0.0
+        if !seen { continue }
+        let until = row.snoozed_until()
+        let said = if until > now {
+            snooze.wakes_in(until, now)
+        } else if !tile {
+            format.ago(if a.side.lines[i].section is .Settled { row.since(.Settled) } else { row.activity() }, now)
+        } else {
+            match what {
+                .Approval => "Approval"
+                .Input => if row.needs_person() { "Needs you" } else { "Input" }
+                .Working => {
+                    let began = row.since(.Working)
+                    if began > 0 && now > began { "Working ${format.took(now - began)}" } else { "Working" }
+                }
+                .Waiting => "Waiting"
+                .Failed => "Failed"
+                .Done => "Done"
+                .Idle => format.ago(row.activity(), now)
+            }
+        }
+        if tile && what is .Working { a.side.works = true }
+        a.side.lines[i].said_w = a.ruler.width(said, 12.0, if tile && !(what is .Idle) { faces.MEDIUM } else { faces.TEXT })
+        a.side.lines[i].said = said
+        a.side.lines[i].mark = if a.side.lines[i].section is .Settled { "" } else { signs.of_attention(what) }
+        a.side.lines[i].tone = if until > now { .Accent } else { tone_of(what) }
+    }
+}
+
+/// Brings the thread on screen into view in the sidebar, once.
+fn App.reveal_side(mut a: App) {
+    if a.side.reveal == "" { return }
+    for i in 0..a.side.lines.len() {
+        if a.side.lines[i].id != a.side.reveal { continue }
+        let y = a.side.lines[i].y
+        let foot = y + a.side.lines[i].tall
+        a.side.roll.reveal(y, foot, 8.0)
+        a.side.reveal = ""
+        return
+    }
+}
+
+// The window.
+
+fn App.lay_parts(mut a: App) {
+    let p = Plan {}
+    let side = if a.prefs.side { std.f32.min(a.prefs.side_wide.to_f32(), std.f32.max(0.0, a.wide - LEAST_MAIN)) } else { 0.0 }
+    if side < prefs.LEAST_SIDE.to_f32() { side = 0.0 }
+    p.side = ui.Rect.new(0.0, 0.0, side, a.tall)
+    p.list = ui.Rect.new(8.0, a.strip + SEARCH, std.f32.max(0.0, side - 16.0), std.f32.max(0.0, a.tall - a.strip - SEARCH - FOOT))
+    let room = a.wide - side
+    let panel: f32 = 0.0
+    if a.panel {
+        panel = if a.widened { room } else { std.f32.min(a.prefs.panel_wide.to_f32(), std.f32.max(room - LEAST_MAIN, room / 2.0)) }
+    }
+    p.panel = ui.Rect.new(a.wide - panel, 0.0, panel, a.tall)
+    let wide = room - panel
+    let drawer: f32 = 0.0
+    if a.client.terminal.on { drawer = a.drawer_high() }
+    p.drawer = ui.Rect.new(side, a.tall - drawer, wide, drawer)
+    p.main = ui.Rect.new(side, 0.0, wide, a.tall - drawer)
+    p.body = ui.Rect.new(side, a.strip, wide, a.tall - drawer - a.strip)
+    let sides: f32 = if wide < 640.0 { 12.0 } else { SIDES }
+    let widest = match a.prefs.lane {
+        .Even => LANE
+        .Wide => 960.0
+        .Full => wide
+    }
+    let lane = std.f32.max(0.0, std.f32.min(widest, wide - sides * 2.0))
+    p.card = a.prefs.details && a.client.thread != "" && p.body.h >= 260.0 && wide - CARD - CARD_AWAY - CARD_CLEAR - sides >= CARD_ROOM - sides
+    let x = side + (wide - lane) / 2.0
+    if p.card {
+        // The text goes to the left as far as the card needs, and is narrower where that is not enough.
+        let end = side + wide - CARD - CARD_AWAY - CARD_CLEAR
+        if x + lane > end { x = std.f32.max(side + sides, end - lane) }
+        lane = std.f32.min(lane, end - x)
+    }
+    p.lane = ui.Rect.new(std.f32.floor(x), a.strip, std.f32.floor(lane), p.body.h)
+    a.plan = p
+}
+
+/// Works out where everything is, for what is shown now. `win` calls it before each drawing, and before a
+/// click is taken where something changed since.
+pub fn App.prepare(mut a: App) needs { rule.Meter } {
+    a.fields = []
+    a.spins = false
+    a.drawn = a.now
+    a.lay_parts()
+    a.client.usage.glanced = a.page is .Usage
+    a.client.around.shown = (a.plan.card || a.popped || a.panel)
+    around.follow(mut a.client)
+    let room = a.plan.list.h
+    a.lay_side(room)
+    a.reveal_side()
+    a.say_states()
+    if a.plan.side.w > 0.0 {
+        let x: f32 = 16.0 + 16.0 + 8.0
+        a.field(.Search, ui.Rect.new(8.0, a.strip + 8.0, a.plan.side.w - 16.0 - 32.0, 32.0), x, a.strip + 8.0 + 6.0, a.plan.side.w - 16.0 - 32.0 - 32.0 - 28.0, 14.0, faces.MEDIUM, 20.0)
+    }
+    a.lay_head()
+    a.ask_for_files()
+    a.lay_composer()
+    a.place_seek()
+    a.lay_card()
+    a.lay_feed()
+    a.lay_panel()
+    a.lay_shell()
+    a.lay_paper()
+    a.lay_over()
+    // Whatever had the pointer's attention can be elsewhere now.
+    a.point_at()
+}
+
+/// Lays out a field's text, and keeps where it is for the pointer.
+fn App.field(mut a: App, place: Place, at: ui.Rect, x: f32, y: f32, wide: f32, size: f32, face: u8, high: f32) needs { rule.Meter } {
+    match place {
+        .Message => a.message.lay(mut a.ruler, size, face, wide)
+        .Search => a.search.lay(mut a.ruler, size, face, wide)
+        .Query => a.query.lay(mut a.ruler, size, face, wide)
+        .Path => a.path.lay(mut a.ruler, size, face, wide)
+        .Link => a.link.lay(mut a.ruler, size, face, wide)
+        .Name => a.name.lay(mut a.ruler, size, face, wide)
+        .Answer => a.answer.lay(mut a.ruler, size, face, wide)
+        .Seek => a.sought.lay(mut a.ruler, size, face, wide)
+        .Find => a.find.lay(mut a.ruler, size, face, wide)
+        _ => {}
+    }
+    a.fields.push(Field { place, at, x, y, size, face, high })
+}
+
+/// The field with a name, for whoever draws it.
+pub fn App.pen(a: App, place: Place) -> view pen.Pen {
+    match place {
+        .Search => a.search
+        .Query => a.query
+        .Path => a.path
+        .Link => a.link
+        .Name => a.name
+        .Answer => a.answer
+        .Find => a.find
+        .Seek => a.sought
+        _ => a.message
+    }
+}
+
+pub fn App.field_at(a: App, place: Place) -> Option<Field> {
+    for each in a.fields {
+        if each.place == place { return .Some(each) }
+    }
+    .None
+}
+
+/// Whether anything moves by itself now, so that the next drawing is due at once.
+pub fn App.gliding(a: App) -> bool {
+    for each in [a.side.roll, a.list, a.card, a.asking, a.offers, a.feed.sheet.roll, a.book.sheet.roll, a.paper.roll] {
+        if each.stepped != 0 || each.at != each.to { return true }
+    }
+    false
+}
+
+/// Moves on what glides.
+pub fn App.glide(mut a: App) {
+    let now = a.now
+    if a.side.roll.step(now) { a.redraw() }
+    if a.list.step(now) { a.redraw() }
+    if a.card.step(now) { a.redraw() }
+    if a.asking.step(now) { a.redraw() }
+    if a.offers.step(now) { a.redraw() }
+    if a.paper.roll.step(now) { a.redraw() }
+    if a.grab is .Feed {
+        let y = a.y
+        if a.feed.sheet.pull(y) {
+            a.scrolled()
+            a.redraw()
+        }
+    }
+    if a.feed.sheet.roll.step(now) { a.redraw() }
+    if a.grab is .Diff {
+        let y = a.y
+        if a.book.sheet.pull(y) { a.redraw() }
+    }
+    if a.book.sheet.roll.step(now) { a.redraw() }
+    a.creep_shell()
+}
+
+/// The line of the sidebar at a place, or -1.
+pub fn App.line_at(a: App, x: f32, y: f32) -> i64 {
+    let list = a.plan.list
+    if a.plan.side.w <= 0.0 || !within(list, x, y) { return -1 }
+    let at = y - list.y + a.side.roll.at
+    for i in 0..a.side.lines.len() {
+        let line: view Line = a.side.lines[i]
+        if at >= line.y && at < line.y + line.tall { return i.to_i64() }
+    }
+    -1
+}

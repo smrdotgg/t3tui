@@ -1,0 +1,277 @@
+/// What is open over the window: the palette and the other lists, the folder browser, the menus, and
+/// what is said for a while. Here is where they go; `over_view` draws them.
+namespace gui
+
+pub const ROW: f32 = 32.0
+pub const HEAD: f32 = 28.0
+/// The part of a list that is typed in, and the one at its foot.
+const ASK: f32 = 44.0
+/// A list from a control with no more lines than this has no field, until something is typed.
+const SHORT: u64 = 6
+pub const HINTS: f32 = 38.0
+const MOST: f32 = 420.0
+/// The room above and below the rows of a list.
+const INSET: f32 = 8.0
+/// The height of a menu's line, with and without a second line of text, and of a heading.
+pub const ENTRY: f32 = 28.0
+pub const ENTRY_TWO: f32 = 44.0
+
+/// A row of the open list: where it is in the part that scrolls, and the heading above it, or "".
+pub struct Slot {
+    pub y: f32
+    pub head: str = ""
+    /// How wide its label is, and what it says at its end.
+    pub label_w: f32 = 0.0
+    pub end_w: f32 = 0.0
+}
+
+/// The heading above a row of the palette, where another kind of rows begins.
+priv fn head_of(all: Vec<client.Choice>, at: u64) -> str {
+    let kind = all[at].kind == "thread"
+    if at > 0 && (all[at - 1].kind == "thread") == kind { return "" }
+    if kind { "Threads" } else { "Commands" }
+}
+
+fn App.lay_over(mut a: App) needs { rule.Meter } {
+    a.slots = []
+    a.choices = []
+    a.plan.over = NOWHERE
+    a.plan.rows = NOWHERE
+    if a.client.connect.on { a.lay_connect() }
+    if a.client.browser.on && !a.client.picker.on { a.lay_browser() }
+    if a.client.picker.on { a.lay_picker() } else { a.anchor = .None }
+    a.lay_menu()
+    a.lay_toast()
+    a.lay_tip()
+}
+
+/// Where a list goes that no control opened: in the middle, a quarter down.
+fn App.middle(a: App, wide: f32, tall: f32) -> ui.Rect {
+    let w = std.f32.min(wide, a.wide - 24.0)
+    let top = std.f32.max(std.f32.min(a.tall * 0.25, a.tall * 0.9 - MOST), std.f32.max(a.tall * 0.1, a.strip + 8.0))
+    ui.Rect.new(std.f32.floor((a.wide - w) / 2.0), std.f32.floor(std.f32.min(top, std.f32.max(8.0, a.tall - tall - 8.0))), w, tall)
+}
+
+fn App.lay_picker(mut a: App) needs { rule.Meter } {
+    a.choices = a.client.picked()
+    let count = a.choices.len()
+    a.client.picker.at = std.num.max(0, std.num.min(a.client.picker.at, count.to_i64() - 1))
+    if a.client.picker.lists.len() == 0 {
+        // Only a text is asked for.
+        a.plan.over = a.middle(440.0, 148.0)
+        let r = a.plan.over
+        a.field(.Query, ui.Rect.new(r.x + 16.0, r.y + 52.0, r.w - 32.0, 34.0), r.x + 28.0, r.y + 59.0, r.w - 56.0, 14.0, faces.TEXT, 20.0)
+        return
+    }
+    let headed = a.client.picker.title == "" && format.trimmed(a.client.picker.typed) == ""
+    let y: f32 = INSET
+    for i in 0..count {
+        let head = if headed { head_of(a.choices, i) } else { "" }
+        if head != "" { y += HEAD }
+        let label_w = a.ruler.width(format.one_line(a.choices[i].label), 14.0, faces.TEXT)
+        let end_w = if a.choices[i].end == "" { 0.0 } else { a.ruler.width(a.choices[i].end, 12.0, faces.MEDIUM) }
+        a.slots.push(Slot { y, head, label_w, end_w })
+        y += ROW
+    }
+    if count == 0 { y += ROW }
+    y += INSET
+    a.place_list(y, if a.anchor is .Some(_) { 340.0 } else { 576.0 })
+    let at = a.client.picker.at
+    a.follow_row(at)
+}
+
+/// Puts the frame of a list around rows of a height, and its field above them.
+fn App.place_list(mut a: App, full: f32, wide: f32) needs { rule.Meter } {
+    let tall: f32 = 0.0
+    let foot: f32 = 0.0
+    a.ask = if (a.anchor is .Some(_)) && a.client.picker.typed == "" && a.client.picker.submit.len() == 0 && a.choices.len() <= SHORT { 0.0 } else { ASK }
+    let ask = a.ask
+    if a.anchor is .Some(from) {
+        tall = std.f32.min(ask + full, std.f32.min(MOST, from.y - a.strip - 8.0))
+        let x = std.f32.max(8.0, std.f32.min(from.x + from.wide - wide, a.wide - wide - 8.0))
+        a.plan.over = ui.Rect.new(std.f32.floor(x), std.f32.floor(from.y - 6.0 - tall), wide, tall)
+    } else {
+        foot = HINTS
+        tall = std.f32.min(ask + full + foot, std.f32.min(MOST, a.tall - 24.0))
+        // It keeps its height, so that nothing jumps while something is typed.
+        if a.client.picker.title == "" { tall = std.f32.min(MOST, a.tall - 24.0) }
+        a.plan.over = a.middle(wide, tall)
+    }
+    let r = a.plan.over
+    a.plan.rows = ui.Rect.new(r.x, r.y + ask, r.w, r.h - ask - foot)
+    a.list.fit(a.plan.rows.h, full)
+    let place: Place = if a.client.picker.on { .Query } else { .Path }
+    a.field(place, ui.Rect.new(r.x, r.y, r.w, ask), r.x + 44.0, r.y + 12.0, r.w - 60.0, 14.0, faces.TEXT, 20.0)
+}
+
+/// Brings the row the keys are on into view, when it became another one.
+fn App.follow_row(mut a: App, at: i64) {
+    if at == a.list_at || at < 0 || at >= a.slots.len().to_i64() { return }
+    let first = a.list_at < 0
+    a.list_at = at
+    let y = a.slots[at.to_u64()].y
+    // The heading of the first row is seen with it.
+    let above = if a.slots[at.to_u64()].head != "" { HEAD } else { 0.0 }
+    a.list.reveal(y - above, y + ROW, INSET)
+    if first {
+        let to = a.list.to
+        a.list.jump(to)
+    }
+}
+
+fn App.lay_browser(mut a: App) needs { rule.Meter } {
+    let count = a.client.browser.rows.len()
+    let y: f32 = INSET
+    for i in 0..count {
+        let label_w = a.ruler.width(a.folder_label(i), 14.0, faces.MEDIUM)
+        a.slots.push(Slot { y, label_w })
+        y += ROW
+    }
+    if a.client.browser.note() != "" { y += ROW }
+    // It keeps its height, so that nothing jumps from folder to folder.
+    a.place_list(std.f32.max(y + INSET, MOST), 576.0)
+    a.list.fit(a.plan.rows.h, y + INSET)
+    let at = a.client.browser.at
+    a.follow_row(at)
+}
+
+/// What a row of the folder browser says.
+pub fn App.folder_label(a: App, at: u64) -> str {
+    let row: view browse.Row = a.client.browser.rows[at]
+    if row.kind != "add" && row.kind != "create" { return row.label.clone() }
+    let known = if row.kind == "add" { a.client.project_at(row.path) } else { "" }
+    if known != "" { return "New thread in ${a.client.project_name(known)}" }
+    if row.kind == "create" { "Create ${format.base_name(row.path)}" } else { "Add ${format.base_name(row.path)}" }
+}
+
+/// Where the part under the field of the connect page begins, and how many known servers it offers.
+pub const LINK_FOOT: f32 = 150.0
+pub const KNOWN: u64 = 5
+
+/// Asks for a server: over the window where there is one already, and else in its middle.
+fn App.lay_connect(mut a: App) needs { rule.Meter } {
+    let w = std.f32.min(460.0, a.wide - 32.0)
+    a.error_rows = if a.client.connect.error == "" { [] } else { lay.rows(a.client.connect.error, mut a.ruler, 13.0, faces.TEXT, w - 48.0) }
+    let tall: f32 = LINK_FOOT + a.error_rows.len().to_f32() * 18.0 + 14.0 + 32.0 + 24.0
+    let known = std.num.min(a.client.config.servers.len(), KNOWN).to_f32()
+    if known > 0.0 { tall += 24.0 + known * 40.0 + 4.0 }
+    a.plan.over = ui.Rect.new(std.f32.floor((a.wide - w) / 2.0), std.f32.floor(std.f32.max(a.strip, (a.tall - tall) * 0.42)), w, tall)
+    let r = a.plan.over
+    a.field(.Link, ui.Rect.new(r.x + 24.0, r.y + 108.0, r.w - 48.0, 36.0), r.x + 36.0, r.y + 116.0, r.w - 72.0, 14.0, faces.TEXT, 20.0)
+}
+
+/// What is said for a while, at the top of the thread.
+fn App.lay_toast(mut a: App) needs { rule.Meter } {
+    a.plan.toast = NOWHERE
+    if !a.client.toast.on { return }
+    let w = std.f32.min(360.0, a.wide - 32.0)
+    a.toast_rows = lay.rows(a.client.toast.text, mut a.ruler, 14.0, faces.TEXT, w - 40.0 - 40.0)
+    if a.toast_rows.len() > 6 { a.toast_rows.truncate(6) }
+    a.plan.toast = ui.Rect.new(a.wide - w - 16.0, a.strip + 12.0, w, a.toast_rows.len().to_f32() * 20.0 + 24.0)
+}
+
+/// What is said of the control that the pointer rests on: over it, or under it at the top of the window.
+fn App.lay_tip(mut a: App) needs { rule.Meter } {
+    a.plan.tip = NOWHERE
+    if !a.tip.open || a.tip.text == "" || a.menu.on { return }
+    let w = std.f32.min(a.wide - 16.0, a.ruler.width(a.tip.text, 12.0, faces.TEXT) + 18.0)
+    let of = a.tip.at
+    let x = std.f32.max(8.0, std.f32.min(of.x + (of.w - w) / 2.0, a.wide - w - 8.0))
+    let y = if of.y < 60.0 { of.y + of.h + 4.0 } else { of.y - 4.0 - 26.0 }
+    a.plan.tip = ui.Rect.new(std.f32.floor(x), std.f32.floor(y), std.f32.ceil(w), 26.0)
+}
+
+/// How high a line of a menu is.
+pub fn Item.tall(i: Item) -> f32 { (if i.detail == "" { ENTRY } else { ENTRY_TWO }) + (if i.apart { 9.0 } else { 0.0 }) }
+
+fn App.lay_menu(mut a: App) {
+    if !a.menu.on { return }
+    let tall: f32 = 8.0
+    for each in a.menu.items { tall += each.tall() }
+    let wide = std.f32.min(a.menu.wide, a.wide - 16.0)
+    let x = if a.menu.left { a.menu.x - wide } else { a.menu.x }
+    let y = if a.menu.up { a.menu.y - tall } else { a.menu.y }
+    // It stays inside the window.
+    if !a.menu.up && y + tall > a.tall - 8.0 { y = std.f32.max(8.0, a.tall - 8.0 - tall) }
+    x = std.f32.max(8.0, std.f32.min(x, a.wide - wide - 8.0))
+    a.plan.menu = ui.Rect.new(std.f32.floor(x), std.f32.floor(std.f32.max(8.0, y)), wide, tall)
+}
+
+/// The next line of the menu that can be picked, from one on.
+fn App.menu_step(mut a: App, by: i64) {
+    let count = a.menu.items.len().to_i64()
+    if count == 0 { return }
+    let at = if a.menu.at < 0 && by < 0 { count } else { a.menu.at }
+    for _ in 0..count {
+        at = (at + by + count) % count
+        if !a.menu.items[at.to_u64()].head { break }
+    }
+    a.menu.at = at
+}
+
+// The strip at the top of the thread.
+
+/// Where the names in the strip are.
+pub struct Head {
+    pub project: str = ""
+    pub project_id: str = ""
+    pub parent: str = ""
+    pub title: str = ""
+    /// Where each begins, and how wide it is.
+    pub project_x: f32 = 0.0
+    pub project_w: f32 = 0.0
+    pub parent_x: f32 = 0.0
+    pub parent_w: f32 = 0.0
+    pub title_x: f32 = 0.0
+    pub title_w: f32 = 0.0
+    /// Where the room for them ends.
+    pub end: f32 = 0.0
+}
+
+/// The room for a "/" between two names.
+pub const SLASH: f32 = 22.0
+/// How far from the left the button for the sidebar is, and how wide.
+pub const TOGGLE: f32 = 10.0
+pub const BUTTON: f32 = 28.0
+
+pub fn App.title_x(a: App) -> f32 { a.head.title_x }
+
+fn App.lay_head(mut a: App) needs { rule.Meter } {
+    let h = Head {}
+    let main = a.plan.main
+    let from = main.x + 20.0
+    if a.plan.side.w == 0.0 { from = a.lights + TOGGLE + BUTTON + 12.0 }
+    h.end = main.x + main.w - (if a.plan.panel.w > 0.0 { 48.0 } else { 112.0 })
+    if !a.client.session.on {
+        a.head = h
+        return
+    }
+    let project = a.client.project_id()
+    h.project_id = project.clone()
+    h.project = if project == "" { "No project" } else { format.one_line(a.client.project_name(project)) }
+    let parent = a.client.parent()
+    if parent != "" {
+        h.parent = format.one_line(a.client.title_of(parent))
+        if h.parent == "" { h.parent = "Main thread" }
+    }
+    h.title = if a.client.thread == "" { "New thread" } else { format.one_line(a.client.thread_title()) }
+    if h.title == "" { h.title = "Untitled" }
+    let room = std.f32.max(0.0, h.end - from)
+    let x = from
+    h.project_x = x
+    // A folder's sign comes before the name.
+    h.project_w = std.f32.min(a.ruler.width(h.project, 14.0, faces.MEDIUM) + 22.0, std.f32.max(60.0, room * 0.32))
+    x += h.project_w + SLASH
+    if h.parent != "" {
+        h.parent_x = x
+        h.parent_w = std.f32.min(a.ruler.width(h.parent, 14.0, faces.MEDIUM) + 2.0, std.f32.max(40.0, room * 0.25))
+        x += h.parent_w + SLASH
+    }
+    h.title_x = x
+    h.title_w = std.f32.max(0.0, std.f32.min(a.ruler.width(h.title, 14.0, faces.MEDIUM) + 2.0, h.end - x - 24.0))
+    a.head = h
+    if a.renaming != "" {
+        let wide = std.f32.max(40.0, std.f32.min(420.0, a.head.end - x))
+        a.field(.Name, ui.Rect.new(x - 8.0, (a.strip - 28.0) / 2.0, wide, 28.0), x, (a.strip - 20.0) / 2.0, wide - 16.0, 14.0, faces.MEDIUM, 20.0)
+    }
+}

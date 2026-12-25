@@ -1,0 +1,261 @@
+/// The colors of T3 Code's own theme, light and dark, and the sizes it uses for text and corners.
+///
+/// Where T3 Code lays a color over another in part, these are what comes out: the windows mix colors in
+/// another way than a browser does, so a color with an alpha would not look the same.
+namespace skin
+
+/// A color as it is written on the web.
+pub fn rgb(value: u32) -> ui.Color { ui.Color.from_rgb(value, 1.0) }
+
+/// `front` over `back`, `part` of it from 0 to 1.
+pub fn over(back: ui.Color, front: ui.Color, part: f32) -> ui.Color { ui.Color.over_srgb(back, front, part) }
+
+@derive(Copy)
+pub struct Skin {
+    pub dark: bool
+    /// Behind the thread, and what is written there.
+    pub canvas: ui.Color
+    pub text: ui.Color
+    pub muted: ui.Color
+    /// Lines on the canvas, and around what can be written in.
+    pub line: ui.Color
+    pub input: ui.Color
+    /// A quiet fill on the canvas, and the one under the pointer.
+    pub quiet: ui.Color
+    pub hover: ui.Color
+    /// Raised things: menus, the composer, dialogs, and the same on them.
+    pub card: ui.Color
+    pub card_line: ui.Color
+    pub card_input: ui.Color
+    pub card_hover: ui.Color
+    pub primary: ui.Color
+    pub primary_hover: ui.Color
+    pub on_primary: ui.Color
+    /// What the person wrote.
+    pub message: ui.Color
+    pub good: ui.Color
+    pub good_text: ui.Color
+    pub bad: ui.Color
+    pub bad_text: ui.Color
+    pub bad_fill: ui.Color
+    pub warn: ui.Color
+    pub warn_text: ui.Color
+    pub warn_fill: ui.Color
+    pub info: ui.Color
+    pub info_text: ui.Color
+    /// Someone who came with a link, and a question of the agent.
+    pub guest_text: ui.Color
+    pub ask_text: ui.Color
+    /// The sidebar has colors of its own.
+    pub side: ui.Color
+    pub side_text: ui.Color
+    pub side_muted: ui.Color
+    pub side_label: ui.Color
+    pub side_line: ui.Color
+    pub side_hover: ui.Color
+    pub side_active: ui.Color
+    pub cursor: ui.Color
+    pub selection: ui.Color
+    /// Behind words that were looked for, and those words: all of them, and the one that is gone to.
+    pub found: ui.Color
+    pub found_text: ui.Color
+    pub found_now: ui.Color
+    pub found_now_text: ui.Color
+    /// Colors of code.
+    pub code: Code
+}
+
+/// What code is written in.
+@derive(Copy)
+pub struct Code {
+    pub text: ui.Color
+    pub comment: ui.Color
+    pub string: ui.Color
+    pub number: ui.Color
+    pub keyword: ui.Color
+    pub function: ui.Color
+    pub kind: ui.Color
+    pub name: ui.Color
+    pub sign: ui.Color
+    pub dim: ui.Color
+}
+
+/// The text and the canvas as numbers, for a program in a terminal that asks for them.
+pub fn plain_colors(dark: bool) -> (u32, u32) { if dark { (0xf5f5f5, 0x000000) } else { (0x18181b, 0xfcfcfc) } }
+
+/// The first 16 colors of a terminal.
+const NIGHT_SHELL: [u32; 16] = [
+    0x000000, 0xcd3131, 0x0dbc79, 0xe5e510, 0x2472c8, 0xbc3fbc, 0x11a8cd, 0xe5e5e5
+    0x666666, 0xf14c4c, 0x23d18b, 0xf5f543, 0x3b8eea, 0xd670d6, 0x29b8db, 0xe5e5e5
+]
+const DAY_SHELL: [u32; 16] = [
+    0x000000, 0xcd3131, 0x107c10, 0x949800, 0x0451a5, 0xbc05bc, 0x0598bc, 0x555555
+    0x666666, 0xcd3131, 0x14ce14, 0xb5ba00, 0x0451a5, 0xbc05bc, 0x0598bc, 0xa5a5a5
+]
+
+/// A color of a terminal by its number: the first 16, a cube of 6 steps of each color, and grays.
+pub fn shell_color(dark: bool, n: u8) -> ui.Color {
+    let at = n.to_u64()
+    if at < 16 { return rgb(if dark { NIGHT_SHELL[at] } else { DAY_SHELL[at] }) }
+    if at >= 232 {
+        let gray = 8 + (at - 232).to_u32() * 10
+        return rgb(gray * 0x10101)
+    }
+    let steps: [u32; 6] = [0, 95, 135, 175, 215, 255]
+    let cube = at - 16
+    rgb(steps[cube / 36] * 0x10000 + steps[cube / 6 % 6] * 0x100 + steps[cube % 6])
+}
+
+pub fn of(dark: bool) -> Skin { if dark { night() } else { day() } }
+
+priv fn night() -> Skin {
+    let white = rgb(0xffffff)
+    let canvas = rgb(0x000000)
+    let text = rgb(0xf5f5f5)
+    let card = rgb(0x111111)
+    let bad = rgb(0xfb414a)
+    let warn = rgb(0xfe9a00)
+    let primary = rgb(0x346bf1)
+    let side = rgb(0x000000)
+    let side_text = rgb(0xf1f3f7)
+    Skin {
+        dark: true
+        canvas
+        text
+        muted: rgb(0xa1a1a1)
+        line: over(canvas, white, 0.08)
+        input: over(canvas, white, 0.11)
+        quiet: rgb(0x0b0b0b)
+        hover: rgb(0x161616)
+        card
+        card_line: over(card, white, 0.08)
+        card_input: over(card, white, 0.11)
+        card_hover: over(card, white, 0.06)
+        primary
+        primary_hover: rgb(0x2f60d9)
+        on_primary: white
+        message: rgb(0x1e1e1e)
+        good: rgb(0x00bc7d)
+        good_text: rgb(0x00d492)
+        bad
+        bad_text: rgb(0xff6467)
+        bad_fill: over(canvas, bad, 0.16)
+        warn
+        warn_text: rgb(0xffb900)
+        warn_fill: over(canvas, warn, 0.16)
+        info: rgb(0x2b7fff)
+        info_text: rgb(0x51a2ff)
+        guest_text: rgb(0xf4a8ff)
+        ask_text: rgb(0xa3b3ff)
+        side
+        side_text
+        side_muted: rgb(0xa3a3a3)
+        side_label: rgb(0x8f8f8f)
+        side_line: over(side, white, 0.08)
+        side_hover: over(side, side_text, 0.08)
+        side_active: over(side, side_text, 0.11)
+        cursor: rgb(0xb4cbff)
+        selection: rgb(0x2d3340)
+        found: rgb(0x8c6c1f)
+        found_text: rgb(0xf5f5f5)
+        found_now: rgb(0xeea52b)
+        found_now_text: rgb(0x21180a)
+        code: Code {
+            text: rgb(0xfafafa)
+            comment: rgb(0x737373)
+            string: rgb(0x5ecc71)
+            number: rgb(0x68cdf2)
+            keyword: rgb(0xff678d)
+            function: rgb(0x9d6afb)
+            kind: rgb(0xd568ea)
+            name: rgb(0xffa359)
+            sign: rgb(0x08c0ef)
+            dim: rgb(0x838383)
+        }
+    }
+}
+
+priv fn day() -> Skin {
+    let canvas = rgb(0xfcfcfc)
+    let text = rgb(0x18181b)
+    let card = rgb(0xffffff)
+    let bad = rgb(0xfb2c36)
+    let warn = rgb(0xfe9a00)
+    let primary = rgb(0x1b4ed8)
+    Skin {
+        dark: false
+        canvas
+        text
+        muted: rgb(0x71717b)
+        line: rgb(0xe4e4e7)
+        input: rgb(0xd4d4d8)
+        quiet: rgb(0xf6f6f7)
+        hover: rgb(0xf0f0f1)
+        card
+        card_line: rgb(0xe4e4e7)
+        card_input: rgb(0xd4d4d8)
+        card_hover: rgb(0xf4f4f5)
+        primary
+        primary_hover: rgb(0x3160db)
+        on_primary: rgb(0xffffff)
+        message: rgb(0xebebed)
+        good: rgb(0x00bc7d)
+        good_text: rgb(0x007a55)
+        bad
+        bad_text: rgb(0xc10007)
+        bad_fill: over(canvas, bad, 0.08)
+        warn
+        warn_text: rgb(0xbb4d00)
+        warn_fill: over(canvas, warn, 0.08)
+        info: rgb(0x2b7fff)
+        info_text: rgb(0x1447e6)
+        guest_text: rgb(0xc800de)
+        ask_text: rgb(0x4f39f6)
+        side: rgb(0xfafafa)
+        side_text: text
+        side_muted: rgb(0x71717b)
+        side_label: rgb(0x71717b)
+        side_line: rgb(0xe4e4e7)
+        side_hover: rgb(0xf1f1f3)
+        side_active: rgb(0xffffff)
+        cursor: rgb(0x26384e)
+        selection: rgb(0xd1d6de)
+        found: rgb(0xffde8b)
+        found_text: rgb(0x21180a)
+        found_now: rgb(0xeea52b)
+        found_now_text: rgb(0x21180a)
+        code: Code {
+            text: rgb(0x0a0a0a)
+            comment: rgb(0x5c5c5c)
+            string: rgb(0x106a2b)
+            number: rgb(0x0b5267)
+            keyword: rgb(0xb12251)
+            function: rgb(0x693acf)
+            kind: rgb(0x912ba7)
+            name: rgb(0x8f4e17)
+            sign: rgb(0x006781)
+            dim: rgb(0x4b4b4b)
+        }
+    }
+}
+
+/// The colors of the agents, in the order of `usage.AGENTS`: those that T3 Code gives them.
+pub fn Skin.agent(s: Skin, index: u64) -> ui.Color {
+    match index {
+        0 => if s.dark { rgb(0xffffff) } else { rgb(0x000000) }
+        1 => rgb(0xd97757)
+        2 => rgb(0x5b9bbd)
+        3 => rgb(0x8b8b8b)
+        4 => rgb(0x8c7bd1)
+        5 => s.faint(0.72)
+        6 => rgb(0x4d9f8a)
+        7 => rgb(0x0866ff)
+        _ => s.faint(0.36)
+    }
+}
+
+/// The text a little nearer to the canvas: T3 Code's "foreground/80" and the like.
+pub fn Skin.faint(s: Skin, part: f32) -> ui.Color { over(s.canvas, s.text, part) }
+
+/// The quiet text nearer still.
+pub fn Skin.dim(s: Skin, part: f32) -> ui.Color { over(s.canvas, s.muted, part) }

@@ -1,0 +1,356 @@
+/// Draws the composer: see `gui.Composer`.
+namespace compose_view
+
+/// The line around the card and what comes out from under it.
+priv fn edge(s: skin.Skin) -> ui.Color { if s.dark { skin.over(s.card, skin.rgb(0xffffff), 0.07) } else { skin.over(s.card, skin.rgb(0x000000), 0.1) } }
+
+pub fn draw(mut v: ui.View<gui.Msg>, a: gui.App) {
+    if !a.composer.on { return }
+    let s = a.skin
+    let r = a.plan.composer
+    let main = a.plan.main
+    if a.client.draft.on {
+        headline(mut v, a, r)
+    } else {
+        // What the thread says ends behind the card.
+        let top = r.y + 20.0
+        parts.at(mut v, "behind", 0, ui.Rect.new(main.x, top, main.w - 10.0, main.y + main.h - top), parts.plain(s.canvas, 0.0)) { _v => }
+    }
+    if a.composer.drawer.w > 0.0 { drawer(mut v, a) }
+    let look = ui.Style {
+        bg: .Some(s.card), border: .Some(edge(s)), border_w: 1.0, radius: 16.0
+        shadow_blur: if s.dark { 28.0 } else { 6.0 }, shadow_dy: if s.dark { 12.0 } else { 1.0 }, shadow_alpha: if s.dark { 0.6 } else { 0.07 }
+    }
+    parts.at(mut v, "composer", 0, r, look) { _v => }
+    if a.composer.open {
+        for each in a.composer.files { file(mut v, a, each) }
+        parts.field(mut v, a, if a.asked_here() { .Answer } else { .Message }, a.composer.hint, s.text, s.muted)
+        controls(mut v, a)
+        if a.client.draft.on { settings(mut v, a, r) }
+    } else {
+        closed(mut v, a, r)
+    }
+    below(mut v, a, r)
+}
+
+/// What stands in the place of the composer where the thread takes no messages.
+priv fn closed(mut v: ui.View<gui.Msg>, a: gui.App, r: ui.Rect) {
+    let s = a.skin
+    let inner = ui.Rect.new(r.x, r.y, r.w - 120.0, r.h)
+    parts.at(mut v, "closed", 0, inner, ui.Style {}) { mut v =>
+        let which = signs.of_driver(a.composer.driver)
+        parts.icon(mut v, a, if which == "" { sign.BOT } else { which }, 14.0, 14.0, 16.0, s.muted)
+        let said = if a.composer.model == "" { "This agent is run by its provider" } else { "${a.composer.model} works here by itself, and takes no messages" }
+        parts.text(mut v, a, said, 38.0, 0.0, inner.w - 44.0, inner.h, parts.ink(14.0, faces.TEXT, s.muted))
+    }
+    parts.button(mut v, a, "parent", ui.Rect.new(r.x + r.w - 118.0, r.y + 8.0, 110.0, 28.0), "Open parent", .Ghost, true, gui.msg(.Parent))
+}
+
+priv fn below(mut v: ui.View<gui.Msg>, a: gui.App, r: ui.Rect) {
+    let c: view gui.Composer = a.composer
+    if c.below == "" { return }
+    let s = a.skin
+    let y = r.y + r.h + 3.0
+    parts.at(mut v, "below", 0, ui.Rect.new(r.x + 8.0, y, c.below_w + 16.0, 24.0), ui.Style {}) { mut v => parts.text(mut v, a, c.below, 8.0, 0.0, c.below_w + 4.0, 24.0, parts.ink(12.0, faces.TEXT, s.muted)) }
+    let what: gui.Do = if c.below_word == "Wake now" { .Wake } else { .Settle }
+    parts.control(mut v, "below-do", 0, ui.Rect.new(r.x + 8.0 + c.below_w + 14.0, y, c.below_word_w + 16.0, 24.0), parts.lit(.None, s.hover, 6.0), c.below_word, true, gui.about(what, a.client.thread)) { mut v =>
+        parts.text(mut v, a, c.below_word, 8.0, 0.0, c.below_word_w + 4.0, 24.0, parts.ink(12.0, faces.MEDIUM, s.faint(0.85)))
+    }
+}
+
+/// The question above the card of a new thread.
+priv fn headline(mut v: ui.View<gui.Msg>, a: gui.App, r: ui.Rect) {
+    let s = a.skin
+    let c: view gui.Composer = a.composer
+    let size: f32 = if r.w < 520.0 { 22.0 } else { 30.0 }
+    let room = c.project_w + 34.0
+    let one = c.title_w + room <= r.w
+    let high: f32 = 40.0
+    let foot = (if a.composer.drawer.w > 0.0 { a.composer.drawer.y } else { r.y }) - 18.0
+    let top = foot - (if one { high } else { high * 2.0 })
+    if top < a.plan.body.y { return }
+    let x = if one { r.x + (r.w - c.title_w - room) / 2.0 } else { r.x + (r.w - c.title_w) / 2.0 }
+    parts.at(mut v, "headline", 0, ui.Rect.new(x, top, c.title_w + 8.0, high), ui.Style {}) { mut v => parts.text(mut v, a, c.title, 0.0, 0.0, c.title_w + 8.0, high, parts.ink(size, faces.STRONG, s.text)) }
+    let wide = std.f32.min(room, r.w)
+    let at = if one { ui.Rect.new(x + c.title_w - 4.0, top, wide, high) } else { ui.Rect.new(r.x + (r.w - wide) / 2.0, top + high, wide, high) }
+    parts.control(mut v, "project", 0, at, parts.lit(.None, s.hover, 8.0), "Choose the project", false, gui.msg(.PickProject)) { mut v =>
+        parts.text(mut v, a, c.project, 4.0, 0.0, at.w - 28.0, high, parts.ink(size, faces.STRONG, s.muted))
+        parts.icon(mut v, a, sign.CHEVRON_DOWN, at.w - 24.0, (high - 18.0) / 2.0 + 2.0, 18.0, s.muted)
+    }
+}
+
+/// How a new thread will be set up, below its card.
+priv fn settings(mut v: ui.View<gui.Msg>, a: gui.App, r: ui.Rect) {
+    let s = a.skin
+    let c: view gui.Composer = a.composer
+    let y = r.y + r.h + 8.0
+    let ink = parts.ink(12.0, faces.TEXT, if s.dark { s.muted } else { s.faint(0.7) })
+    let x = r.x + 8.0
+    let one = ui.Rect.new(x, y, c.server_w + 34.0, 24.0)
+    parts.control(mut v, "server", 0, one, parts.lit(.None, s.hover, 6.0), "The server it runs on", false, gui.msg(.PickServer)) { mut v =>
+        parts.icon(mut v, a, sign.MONITOR, 7.0, 5.0, 14.0, s.muted)
+        parts.text(mut v, a, a.client.session.server.name, 27.0, 0.0, c.server_w + 4.0, 24.0, ink)
+    }
+    x += one.w + 4.0
+    parts.at(mut v, "apart", 0, ui.Rect.new(x, y + 5.0, 1.0, 14.0), parts.plain(s.line, 0.0)) { _v => }
+    x += 5.0
+    let two = ui.Rect.new(x, y, c.tree_w + 34.0, 24.0)
+    let tree = a.client.draft.worktree
+    parts.control(mut v, "tree", 0, two, parts.lit(.None, s.hover, 6.0), if tree { "It works in a copy of its own. Press to use the current checkout" } else { "It works in the folder as it is. Press for a copy of its own" }, false, gui.msg(.Worktree)) { mut v =>
+        parts.icon(mut v, a, if tree { sign.FOLDER_GIT_2 } else { sign.FOLDER }, 7.0, 5.0, 14.0, s.muted)
+        parts.text(mut v, a, gui.tree_word(tree), 27.0, 0.0, c.tree_w + 4.0, 24.0, ink)
+    }
+    x += two.w + 4.0
+    let left = r.x + r.w - 8.0 - x
+    if left < 60.0 { return }
+    parts.control(mut v, "allowed", 0, ui.Rect.new(x, y, std.f32.min(left, 170.0), 24.0), parts.lit(.None, s.hover, 6.0), "What the agent may do without asking", false, gui.msg(.Mode)) { mut v =>
+        parts.icon(mut v, a, signs.of_mode(c.mode_id), 7.0, 5.0, 14.0, s.muted)
+        parts.text(mut v, a, c.mode, 27.0, 0.0, 130.0, 24.0, ink)
+    }
+}
+
+/// A file that goes with the message.
+priv fn file(mut v: ui.View<gui.Msg>, a: gui.App, each: gui.Going) {
+    let s = a.skin
+    let slot = a.client.files_at()
+    if slot < 0 { return }
+    let file: view clip.Attached = a.client.attached[slot.to_u64()].files[each.at]
+    let r = each.r
+    let quiet = parts.Quiet { color: s.muted, over: s.text, fill: s.card_hover, size: 14.0, radius: 6.0 }
+    if !each.picture {
+        parts.at(mut v, "file", each.at, r, ui.Style {}) { mut v =>
+            parts.icon(mut v, a, sign.FILE, 0.0, 5.0, 16.0, s.muted)
+            parts.text(mut v, a, file.name, 24.0, 0.0, r.w - 24.0 - 110.0, r.h, parts.ink(14.0, faces.TEXT, s.text))
+            parts.text(mut v, a, clip.size_of(file.bytes.len().to_i64()), r.w - 110.0, 0.0, 78.0, r.h, parts.ink(12.0, faces.TEXT, s.muted).at_end())
+        }
+        parts.sign_button(mut v, a, "drop-${each.at}", ui.Rect.new(r.x + r.w - 24.0, r.y + 1.0, 24.0, 24.0), sign.X, "Remove ${file.name}", quiet, gui.at(.Detach, each.at.to_i64()))
+        return
+    }
+    parts.at(mut v, "picture", each.at, r, ui.Style { clip_children: true, radius: 8.0, bg: .Some(s.card_hover), border: .Some(s.card_line), border_w: 1.0 }) { mut v => covered(mut v, a, gui.key_of_file(file.id), r.w, r.h) }
+    let over = parts.Quiet { color: skin.rgb(0xffffff), over: skin.rgb(0xffffff), fill: skin.rgb(0x3a3a3a), size: 12.0, radius: 9.0, on: false }
+    parts.at(mut v, "drop-back", each.at, ui.Rect.new(r.x + r.w - 22.0, r.y + 4.0, 18.0, 18.0), parts.plain(skin.rgb(0x1c1c1c), 9.0)) { _v => }
+    parts.sign_button(mut v, a, "drop-${each.at}", ui.Rect.new(r.x + r.w - 22.0, r.y + 4.0, 18.0, 18.0), sign.X, "Remove ${file.name}", over, gui.at(.Detach, each.at.to_i64()))
+}
+
+/// A picture that fills a rectangle, whose edges are cut where it has another shape.
+pub fn covered(mut v: ui.View<gui.Msg>, a: gui.App, key: str, w: f32, h: f32) { lifted(mut v, a, key, w, h, 0.0) }
+
+/// The same, without the first points of it from above.
+pub fn lifted(mut v: ui.View<gui.Msg>, a: gui.App, key: str, w: f32, h: f32, up: f32) {
+    let .Some(p) = a.picture(key) else { return }
+    match p.state {
+        .Asked => {}
+        .Broken => parts.icon(mut v, a, sign.FILE_IMAGE, w / 2.0 - 10.0, h / 2.0 - 10.0 - up, 20.0, a.skin.muted)
+        .Here => {
+            let part = std.f32.max(w / p.w, h / p.h)
+            let (wide, tall): (f32, f32) = (p.w * part, p.h * part)
+            // What is moved out of the frame goes to its left and above, which a part cannot begin with.
+            parts.picture(mut v, "image", p.image, (w - wide) / 2.0, (h - tall) / 2.0 - up, wide, tall)
+        }
+    }
+}
+
+priv fn controls(mut v: ui.View<gui.Msg>, a: gui.App) {
+    let s = a.skin
+    let c: view gui.Composer = a.composer
+    let quiet = parts.Quiet { color: s.muted, over: s.text, fill: s.card_hover }
+    if !a.asked_here() { parts.sign_button(mut v, a, "attach", c.attach_at, sign.PAPERCLIP, "Attach files", quiet, gui.msg(.Attach)) }
+    if c.plan_at.w > 0.0 && !a.asked_here() {
+        parts.control(mut v, "planning", 0, c.plan_at, parts.lit(.None, s.card_hover, 8.0), "The agent plans first. Press to have it build at once", false, gui.msg(.Plan)) { mut v =>
+            parts.icon(mut v, a, sign.LIST_TODO, 8.0, 6.0, 16.0, s.info_text)
+            parts.text(mut v, a, "Plan", 30.0, 0.0, c.plan_at.w - 34.0, c.plan_at.h, parts.ink(14.0, faces.MEDIUM, s.info_text))
+        }
+    }
+    model(mut v, a)
+    effort(mut v, a)
+    mode(mut v, a)
+    if c.back_at.w > 0.0 { parts.button(mut v, a, "previous", c.back_at, "Previous", .Ghost, true, gui.msg(.Previous)) }
+    if c.stop_at.w > 0.0 { stop(mut v, a, c.stop_at) }
+    send(mut v, a)
+}
+
+priv fn model(mut v: ui.View<gui.Msg>, a: gui.App) {
+    let r = a.composer.model_at
+    if r.w <= 0.0 { return }
+    let soft = skin.over(a.skin.card, a.skin.text, 0.8)
+    parts.control(mut v, "model", 0, r, lit_while(a, "Model"), "Change the model (${gui.key_of("model")})", false, gui.msg(.Model)) { mut v =>
+        let which = signs.of_driver(a.composer.driver)
+        parts.icon(mut v, a, if which == "" { sign.BOT } else { which }, 8.0, 6.0, 16.0, soft)
+        parts.text(mut v, a, a.composer.model, 30.0, 0.0, r.w - 34.0, r.h, parts.ink(14.0, faces.MEDIUM, soft))
+    }
+}
+
+priv fn effort(mut v: ui.View<gui.Msg>, a: gui.App) {
+    let r = a.composer.effort_at
+    if r.w <= 0.0 { return }
+    parts.control(mut v, "effort", 0, r, lit_while(a, a.composer.effort_name), "How hard it thinks (${gui.key_of("options")})", false, gui.msg(.Options)) { mut v =>
+        parts.text(mut v, a, a.composer.effort, 8.0, 0.0, r.w - 10.0, r.h, parts.ink(14.0, faces.MEDIUM, a.skin.muted))
+    }
+}
+
+priv fn mode(mut v: ui.View<gui.Msg>, a: gui.App) {
+    let r = a.composer.mode_at
+    if r.w <= 0.0 { return }
+    parts.control(mut v, "mode", 0, r, lit_while(a, "Permissions"), "Permissions: ${a.composer.mode} (${gui.key_of("mode")})", false, gui.msg(.Mode)) { mut v =>
+        parts.icon(mut v, a, signs.of_mode(a.composer.mode_id), 8.0, 6.0, 16.0, a.skin.muted)
+        if r.w > 40.0 { parts.text(mut v, a, a.composer.mode, 30.0, 0.0, r.w - 34.0, r.h, parts.ink(14.0, faces.MEDIUM, skin.over(a.skin.card, a.skin.text, 0.8))) }
+    }
+}
+
+/// The look of a control whose list is open.
+priv fn lit_while(a: gui.App, title: str) -> ui.Style {
+    let on = a.client.picker.on && a.client.picker.title == title
+    parts.lit(if on { .Some(a.skin.card_hover) } else { .None }, a.skin.card_hover, 8.0)
+}
+
+priv fn stop(mut v: ui.View<gui.Msg>, a: gui.App, r: ui.Rect) {
+    let s = a.skin
+    parts.control(mut v, "stop", 0, r, parts.lit(.Some(s.bad), skin.over(s.bad, s.text, 0.12), r.w / 2.0), "Stop the agent (Esc)", false, gui.msg(.Stop)) { mut v =>
+        parts.fill(mut v, r.w / 2.0 - 4.0, r.h / 2.0 - 4.0, 8.0, 8.0, skin.rgb(0xffffff), 1.5)
+    }
+}
+
+priv fn send(mut v: ui.View<gui.Msg>, a: gui.App) {
+    let s = a.skin
+    let c: view gui.Composer = a.composer
+    let r = c.send_at
+    if c.goes is .Stop {
+        stop(mut v, a, r)
+        return
+    }
+    if c.word != "" {
+        parts.button(mut v, a, "send", r, c.word, .Primary, !a.client.panel.sending, gui.msg(if c.goes is .Answer { .Answer } else { .Send }))
+        return
+    }
+    let on = !(c.goes is .Nothing)
+    let rest = if on { s.primary } else { skin.over(s.card, s.text, 0.12) }
+    let which = match c.goes {
+        .Steer => sign.CORNER_UP_RIGHT
+        .Run => sign.TERMINAL
+        _ => sign.ARROW_UP
+    }
+    parts.control(mut v, "send", 0, r, parts.lit(.Some(rest), if on { s.primary_hover } else { rest }, r.w / 2.0), c.why, false, gui.msg(.Send)) { mut v =>
+        if !on { v.describe(ui.DISABLED, c.why) }
+        parts.icon(mut v, a, which, r.w / 2.0 - 8.0, r.h / 2.0 - 8.0, 16.0, if on { s.on_primary } else { s.muted })
+    }
+}
+
+// What comes out from under the card.
+
+priv fn drawer(mut v: ui.View<gui.Msg>, a: gui.App) {
+    let s = a.skin
+    let c: view gui.Composer = a.composer
+    let r = c.drawer
+    parts.at(mut v, "drawer", 0, r, ui.Style { bg: .Some(s.card), border: .Some(edge(s)), border_w: 1.0, radius: 16.0, shadow_blur: 8.0, shadow_dy: 1.0, shadow_alpha: if s.dark { 0.4 } else { 0.05 } }) { _v => }
+    for i in 0..c.notes.len() { note(mut v, a, c.notes[i], i, ui.Rect.new(r.x, c.notes_y + i.to_f32() * gui.NOTE, r.w, gui.NOTE)) }
+    if a.asked.on { asked(mut v, a) }
+    if c.offers_at.h > 0.0 { offers(mut v, a) }
+}
+
+priv fn note(mut v: ui.View<gui.Msg>, a: gui.App, each: gui.Note, n: u64, r: ui.Rect) {
+    let s = a.skin
+    parts.at(mut v, "note", n, r, ui.Style {}) { mut v =>
+        parts.icon(mut v, a, each.sign, 14.0, 11.0, 12.0, head_view.toned(s, each.tone))
+        let end = r.w - each.word_w - 32.0
+        let own = std.f32.min(each.title_w + 3.0, end - 34.0)
+        parts.text(mut v, a, each.title, 34.0, 0.0, own, r.h, parts.ink(12.0, faces.MEDIUM, s.text))
+        if each.detail != "" && end - 40.0 - own > 30.0 { parts.text(mut v, a, each.detail, 40.0 + own, 0.0, end - 40.0 - own, r.h, parts.ink(12.0, faces.TEXT, s.muted)) }
+    }
+    if each.word == "" { return }
+    parts.control(mut v, "note-do", n, ui.Rect.new(r.x + r.w - each.word_w - 26.0, r.y + 5.0, each.word_w + 18.0, 24.0), parts.lit(.None, s.card_hover, 6.0), each.word, true, gui.at(.Note, n.to_i64())) { mut v =>
+        parts.text(mut v, a, each.word, 9.0, 0.0, each.word_w + 6.0, 24.0, parts.ink(12.0, faces.MEDIUM, s.text))
+    }
+}
+
+/// The question of the agent, and the answers it offers.
+priv fn asked(mut v: ui.View<gui.Msg>, a: gui.App) {
+    let s = a.skin
+    let q: view gui.Asked = a.asked
+    let r = q.r
+    let high = r.h - gui.ASK_HEAD
+    parts.at(mut v, "question", 0, ui.Rect.new(r.x, r.y, r.w, gui.ASK_HEAD), ui.Style {}) { mut v =>
+        parts.icon(mut v, a, sign.MESSAGE_CIRCLE_QUESTION_MARK, 16.0, 11.0, 14.0, s.ask_text)
+        parts.text(mut v, a, q.head, 38.0, 0.0, r.w - 130.0, gui.ASK_HEAD, parts.ink(12.0, faces.MEDIUM, s.muted))
+        parts.text(mut v, a, q.count, r.w - 90.0, 0.0, 46.0, gui.ASK_HEAD, parts.ink(12.0, faces.TEXT, s.muted).at_end())
+    }
+    let quiet = parts.Quiet { color: s.muted, over: s.text, fill: s.card_hover, size: 14.0, radius: 6.0 }
+    parts.sign_button(mut v, a, "dismiss", ui.Rect.new(r.x + r.w - 34.0, r.y + 5.0, 24.0, 24.0), sign.X, "Dismiss without an answer", quiet, gui.msg(.Dismiss))
+    let at = a.asking.at
+    parts.at(mut v, "answers", 0, ui.Rect.new(r.x + 1.0, r.y + gui.ASK_HEAD, r.w - 2.0, high), ui.Style { clip_children: true }) { mut v =>
+        parts.lines(mut v, a, q.text, q.rows, 15.0, 0.0 - at, 20.0, parts.ink(14.0, faces.TEXT, skin.over(s.card, s.text, 0.88)))
+        for i in 0..q.offers.len() {
+            let y = q.offers[i].y - at
+            if y + q.offers[i].tall > 0.0 && y < high { offer(mut v, a, q.offers[i], i, y, r.w - 2.0, high) }
+        }
+    }
+    parts.bar(mut v, a, "ask-bar", a.asking, r.x + r.w - 9.0, r.y + gui.ASK_HEAD)
+}
+
+priv fn offer(mut v: ui.View<gui.Msg>, a: gui.App, each: gui.Offer, n: u64, y: f32, wide: f32, high: f32) {
+    let s = a.skin
+    // A part that begins above the edge begins at the edge, with its text moved up.
+    let up = std.f32.min(0.0, y)
+    let shown = std.f32.min(each.tall + up, high - y)
+    parts.control(mut v, "offer", n, ui.Rect.new(8.0, y - up, wide - 16.0, shown), ui.Style { clip_children: true, ..parts.lit(.None, s.card_hover, 8.0) }, each.label, true, gui.at(.Option, n.to_i64())) { mut v =>
+        v.describe(if each.on { ui.CHECKED | ui.SELECTABLE } else { ui.SELECTABLE }, each.label)
+        let edge = skin.over(s.card, s.text, 0.45)
+        let round: f32 = if a.asked.multi { 4.0 } else { 8.0 }
+        if each.on {
+            parts.fill(mut v, 8.0, 8.0 + up, 16.0, 16.0, s.primary, round)
+            if a.asked.multi { parts.icon(mut v, a, sign.CHECK, 10.0, 10.0 + up, 12.0, s.on_primary) } else { parts.fill(mut v, 13.0, 13.0 + up, 6.0, 6.0, s.on_primary, 3.0) }
+        } else {
+            parts.frame(mut v, 8.0, 8.0 + up, 16.0, 16.0, s.card, round, edge)
+        }
+        let strong = if each.on { s.text } else { skin.over(s.card, s.text, 0.78) }
+        parts.text(mut v, a, each.label, 34.0, 6.0 + up, wide - 34.0 - 80.0, 20.0, parts.ink(14.0, faces.MEDIUM, strong))
+        parts.lines(mut v, a, each.detail, each.rows, 34.0, 26.0 + up, 16.0, parts.ink(12.0, faces.TEXT, s.muted))
+        if each.key != "" {
+            let w = std.f32.max(20.0, each.key.len().to_f32() * 6.6 + 8.0)
+            parts.keycap(mut v, a, each.key, wide - 16.0 - 8.0, 6.0 + up, w, s.card)
+        }
+    }
+}
+
+/// What the word at the cursor could be.
+priv fn offers(mut v: ui.View<gui.Msg>, a: gui.App) {
+    let s = a.skin
+    let r = a.composer.offers_at
+    let all: view Vec<client.Completion> = a.client.completions
+    let at = a.offers.at
+    let first = std.f32.floor(std.f32.max(0.0, at - 4.0) / gui.OFFER).to_u64()
+    let end = std.num.min(all.len(), std.f32.ceil((at + r.h) / gui.OFFER).to_u64())
+    parts.at(mut v, "offers", 0, ui.Rect.new(r.x + 1.0, r.y + 1.0, r.w - 2.0, r.h - 1.0), ui.Style { clip_children: true, radius: 15.0 }) { mut v =>
+        for i in first..end {
+            let y = 4.0 + i.to_f32() * gui.OFFER - at
+            let up = std.f32.min(0.0, y)
+            let on = a.client.completion_at == i.to_i64()
+            let wide = r.w - 10.0
+            let fill = skin.over(s.card, s.text, 0.08)
+            parts.control(mut v, "word", i, ui.Rect.new(4.0, y - up, wide, gui.OFFER + up), ui.Style { clip_children: true, ..parts.lit(if on { .Some(fill) } else { .None }, fill, 10.0) }, all[i].label, true, gui.at(.Complete, i.to_i64())) { mut v =>
+                word(mut v, a, all[i], up, wide)
+            }
+        }
+    }
+    parts.bar(mut v, a, "offer-bar", a.offers, r.x + r.w - 9.0, r.y)
+}
+
+priv fn word(mut v: ui.View<gui.Msg>, a: gui.App, each: client.Completion, up: f32, wide: f32) {
+    let s = a.skin
+    let row = gui.OFFER
+    let command = each.label.starts_with("/") || each.label.starts_with("$$")
+    if command {
+        let room = std.f32.max(110.0, glyph.width(each.label).to_f32() * 7.2 + 14.0)
+        parts.text(mut v, a, each.label, 12.0, up, room, row, parts.ink(13.0, faces.MEDIUM, s.text))
+        parts.text(mut v, a, format.one_line(each.detail), 12.0 + room, up, wide - room - 24.0, row, parts.ink(12.0, faces.TEXT, s.muted))
+        return
+    }
+    // A file: its name, and then the folder it is in.
+    let folder = each.label.ends_with("/")
+    let whole: view str = if folder { each.label[..each.label.len() - 1] } else { each.label }
+    let slash = whole.rfind("/") ?? 0
+    let name: view str = if slash > 0 { whole[slash + 1..] } else { whole }
+    parts.icon(mut v, a, if folder { sign.FOLDER } else { sign.FILE }, 11.0, 8.0 + up, 14.0, s.muted)
+    let room = std.f32.min(wide * 0.6, glyph.width(name).to_f32() * 7.4 + 14.0)
+    parts.text(mut v, a, name, 32.0, up, room, row, parts.ink(13.0, faces.MEDIUM, s.text))
+    if slash > 0 { parts.text(mut v, a, whole[..slash], 32.0 + room, up, wide - room - 44.0, row, parts.ink(12.0, faces.TEXT, s.muted)) }
+}

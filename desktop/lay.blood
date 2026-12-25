@@ -1,0 +1,423 @@
+/// Sets text: breaks it into lines of a width, and says where each piece of it goes. `ui` can show one
+/// style in a text, and the thread needs many, so the thread's text is laid out here and then painted
+/// piece by piece.
+namespace lay
+
+/// A piece of text in one style, before it is laid out.
+pub struct Bit {
+    pub text: str
+    pub size: f32
+    pub face: u8
+    pub ink: ui.Color
+    /// Where it leads, or "".
+    pub url: str = ""
+    /// What is behind it, as inline code has.
+    pub fill: Option<ui.Color> = .None
+    pub struck: bool = false
+}
+
+/// A piece of text in its place. Its line's top is `y`, and `h` how high that is.
+pub struct Run {
+    pub x: f32
+    pub y: f32
+    pub w: f32
+    pub h: f32
+    pub text: str
+    pub size: f32
+    pub face: u8
+    pub ink: ui.Color
+    pub url: str = ""
+    /// What to put before it when it is copied.
+    pub before: Join = .Nothing
+    /// Not to be selected, as a number of a line is not.
+    pub apart: bool = false
+    /// Shows only with the pointer over its page.
+    pub shy: bool = false
+    /// Where each of its letters begins, for a text that a light moves over. Else it is empty.
+    pub stops: Vec<f32> = []
+}
+
+@derive(Copy, Eq, Show)
+pub enum Join { Nothing, Space, Tab, Line }
+
+/// A rectangle, behind the text.
+@derive(Copy)
+pub struct Mark {
+    pub x: f32
+    pub y: f32
+    pub w: f32
+    pub h: f32
+    pub fill: ui.Color
+    pub radius: f32 = 0.0
+    pub edge: ui.Color = ui.Color.clear()
+    pub edge_w: f32 = 0.0
+}
+
+/// Something in a page that can be pressed.
+pub struct Spot {
+    pub x: f32
+    pub y: f32
+    pub w: f32
+    pub h: f32
+    /// What it does, by a name of whoever made the page, and to what.
+    pub does: str
+    pub with: str = ""
+    /// What to say of it under the pointer, or "".
+    pub tip: str = ""
+    /// Whether it is lit under the pointer, and how round it is then.
+    pub lit: bool = false
+    pub radius: f32 = 6.0
+    /// An icon in the middle of it, or "", and its size.
+    pub sign: str = ""
+    pub size: f32 = 16.0
+    /// Shows only with the pointer over its page.
+    pub shy: bool = false
+}
+
+/// A picture, by the name the window knows it by.
+pub struct Pic {
+    pub x: f32
+    pub y: f32
+    pub w: f32
+    pub h: f32
+    pub key: str
+    pub radius: f32 = 8.0
+}
+
+/// What was laid out.
+pub struct Page {
+    pub wide: f32 = 0.0
+    pub tall: f32 = 0.0
+    pub runs: Vec<Run> = []
+    pub marks: Vec<Mark> = []
+    pub spots: Vec<Spot> = []
+    pub pics: Vec<Pic> = []
+}
+
+/// Puts all of another page into this one, that far from its corner.
+pub fn Page.take(mut p: Page, move from: Page, x: f32, y: f32) {
+    let Page { runs, marks, spots, pics, .. } = move from
+    for each in move runs {
+        each.x += x
+        each.y += y
+        p.runs.push(each)
+    }
+    for each in move marks {
+        each.x += x
+        each.y += y
+        p.marks.push(each)
+    }
+    for each in move spots {
+        each.x += x
+        each.y += y
+        p.spots.push(each)
+    }
+    for each in move pics {
+        each.x += x
+        each.y += y
+        p.pics.push(each)
+    }
+}
+
+/// Puts one line of text in a page, cut where it is wider than `wide`. Gives how wide it is.
+pub fn Page.line(mut p: Page, mut r: rule.Ruler, text: str, size: f32, face: u8, ink: ui.Color, x: f32, y: f32, wide: f32, high: f32) -> f32 needs { rule.Meter } {
+    if text == "" || wide <= 0.0 { return 0.0 }
+    let shown = cut(text, mut r, size, face, wide)
+    let w = r.width(shown, size, face)
+    p.runs.push(Run { x, y, w, h: high, text: shown, size, face, ink, apart: true })
+    w
+}
+
+/// Puts an icon in a page, in a square.
+pub fn Page.icon(mut p: Page, which: str, x: f32, y: f32, size: f32, ink: ui.Color) {
+    if which != "" { p.runs.push(Run { x, y, w: size, h: size, text: which.clone(), size, face: faces.SIGNS, ink, apart: true }) }
+}
+
+/// The room on both sides of what has a fill behind it.
+const CHIP: f32 = 4.0
+
+/// A part of a word, in one bit.
+@derive(Copy)
+priv struct Part { bit: u64, from: u64, to: u64, w: f32 }
+
+/// What a line cannot be broken in, and the spaces after it.
+priv struct Word {
+    parts: Vec<Part> = []
+    w: f32 = 0.0
+    /// The bit the spaces are in, and how wide they are.
+    space: f32 = 0.0
+}
+
+/// The words of some bits, where a line can be broken after each.
+priv fn words_of(bits: Vec<Bit>, mut r: rule.Ruler) -> Vec<Word> needs { rule.Meter } {
+    let out: Vec<Word> = []
+    let word = Word {}
+    for i in 0..bits.len() {
+        let bit: view Bit = bits[i]
+        let text: view str = bit.text
+        let chip: f32 = if bit.fill is .Some(_) { CHIP } else { 0.0 }
+        let at: u64 = 0
+        while at < text.len() {
+            let from = at
+            // The code points before this one, or 0.
+            let last: u32 = 0
+            while at < text.len() && !glyph.is_break(text.byte(at)) {
+                let next = glyph.step(text, at).end
+                if last != 0 && glyph.breaks_between(last, last, glyph.point_of(text, at)) { break }
+                last = glyph.point_before(text, next)
+                at = next
+            }
+            if at > from {
+                // The room around a fill belongs to its first and last part.
+                let w = r.width(text[from..at], bit.size, bit.face) + (if from == 0 { chip } else { 0.0 }) + (if at == text.len() { chip } else { 0.0 })
+                word.parts.push(Part { bit: i, from, to: at, w })
+                word.w += w
+                if at < text.len() && !glyph.is_break(text.byte(at)) {
+                    out.push(std.mem.replace(mut word, Word {}))
+                    continue
+                }
+            }
+            let spaces = at
+            while at < text.len() && glyph.is_break(text.byte(at)) { at += 1 }
+            if at > spaces {
+                word.space += r.width(" ", bit.size, bit.face) * (at - spaces).to_f32()
+                out.push(std.mem.replace(mut word, Word {}))
+            }
+        }
+    }
+    if word.parts.len() > 0 { out.push(word) }
+    out
+}
+
+/// Lays bits out in lines of `high`, from `x` and `y` on, at most `wide` wide. Gives how high they are
+/// together. `join` goes before the first of them when they are copied.
+pub fn flow(mut page: Page, mut r: rule.Ruler, bits: Vec<Bit>, x: f32, y: f32, wide: f32, high: f32, join: Join) -> f32 needs { rule.Meter } {
+    let words = words_of(bits, mut r)
+    let line_y = y
+    let used: f32 = 0.0
+    let gap: f32 = 0.0
+    let before = join
+    let tail = Tail {}
+    // Whether something is in this line yet.
+    let begun = false
+    for word in words {
+        if begun && used + gap + word.w > wide {
+            line_y += high
+            used = 0.0
+            gap = 0.0
+            begun = false
+            before = .Space
+        }
+        if gap > 0.0 { before = .Space }
+        used += gap
+        gap = 0.0
+        for part in word.parts {
+            let bit: view Bit = bits[part.bit]
+            if used + part.w > wide && part.w > wide {
+                // Longer than a line: broken where it has to be.
+                let from = part.from
+                while from < part.to {
+                    let room = wide - used
+                    let to = from + r.byte_at(bit.text[from..part.to], bit.size, bit.face, room)
+                    if to > from && r.width(bit.text[from..to], bit.size, bit.face) > room { to = glyph.before(bit.text, to) }
+                    if to <= from {
+                        if used > 0.0 {
+                            line_y += high
+                            used = 0.0
+                            continue
+                        }
+                        to = glyph.after(bit.text, from)
+                    }
+                    let w = r.width(bit.text[from..to], bit.size, bit.face)
+                    place(mut page, mut tail, bit, part.bit, from, to, x + used, line_y, w, high, before)
+                    before = .Nothing
+                    used += w
+                    from = to
+                    if from < part.to {
+                        line_y += high
+                        used = 0.0
+                    }
+                }
+                begun = true
+                continue
+            }
+            let left: f32 = if bit.fill is .Some(_) && part.from == 0 { CHIP } else { 0.0 }
+            let right: f32 = if bit.fill is .Some(_) && part.to == bit.text.len() { CHIP } else { 0.0 }
+            if left > 0.0 || right > 0.0 || bit.fill is .Some(_) { chip(mut page, bit, x + used, line_y, part.w, high, before is .Space && part.from > 0) }
+            place(mut page, mut tail, bit, part.bit, part.from, part.to, x + used + left, line_y, part.w - left - right, high, before)
+            before = .Nothing
+            used += part.w
+            begun = true
+        }
+        gap = word.space
+        page.wide = std.f32.max(page.wide, x + used)
+    }
+    line_y + high - y
+}
+
+/// The fill behind a part of a bit. It goes on from the part before it over the space between them.
+priv fn chip(mut page: Page, bit: Bit, x: f32, y: f32, w: f32, high: f32, goes_on: bool) {
+    let .Some(fill) = bit.fill else { return }
+    let tall = bit.size + 6.0
+    let top = y + (high - tall) / 2.0
+    if goes_on && page.marks.len() > 0 {
+        let last = page.marks.len() - 1
+        let m = page.marks[last]
+        if m.y == top && m.x + m.w < x && x - (m.x + m.w) < bit.size {
+            page.marks[last].w = x + w - m.x
+            return
+        }
+    }
+    page.marks.push(Mark { x, y: top, w, h: tall, fill, radius: 5.0 })
+}
+
+/// The run that was placed last: of which bit it is, and from which byte on.
+@derive(Copy)
+priv struct Tail { bit: i64 = -1, from: u64 = 0, y: f32 = 0.0 }
+
+/// Puts a part of a bit in its place, together with the one before it where they are of one bit and line.
+priv fn place(mut page: Page, mut tail: Tail, bit: Bit, at: u64, from: u64, to: u64, x: f32, y: f32, w: f32, high: f32, before: Join) {
+    if bit.struck { page.marks.push(Mark { x, y: y + high / 2.0 + bit.size * 0.06, w, h: 1.0, fill: bit.ink }) }
+    if tail.bit == at.to_i64() && tail.y == y && page.runs.len() > 0 {
+        let last = page.runs.len() - 1
+        page.runs[last].text = bit.text[tail.from..to].clone()
+        page.runs[last].w = x + w - page.runs[last].x
+        return
+    }
+    tail = Tail { bit: at.to_i64(), from, y }
+    page.runs.push(Run { x, y, w, h: high, text: bit.text[from..to].clone(), size: bit.size, face: bit.face, ink: bit.ink, url: bit.url.clone(), before })
+}
+
+/// Where a row of plain text begins and ends.
+@derive(Copy, Eq, Show)
+pub struct Row { pub from: u64, pub to: u64, pub w: f32 }
+
+/// Breaks plain text into rows at most `wide` wide. Its own line breaks start new rows, and the spaces at
+/// the end of a row stay with it, so that a cursor can be anywhere. There is always one row.
+pub fn rows(text: str, mut r: rule.Ruler, size: f32, face: u8, wide: f32) -> Vec<Row> needs { rule.Meter } {
+    mend([], "", text, mut r, size, face, wide)
+}
+
+/// The rows of a text that had these rows as it was before an edit. Only what is around the edit is laid
+/// out: a message can be as long as a log, and is written letter by letter.
+pub fn mend(had: Vec<Row>, was: str, text: str, mut r: rule.Ruler, size: f32, face: u8, wide: f32) -> Vec<Row> needs { rule.Meter } {
+    let out: Vec<Row> = []
+    let start: u64 = 0
+    // From here on the text is what it was.
+    let again = text.len() + 1
+    if had.len() > 0 {
+        let (front, back): (u64, u64) = alike(was, text)
+        again = text.len() - back
+        // Where a row ends has to do with the word after it, so a few before the edit are laid out too.
+        let at = row_of(had, front)
+        for i in 0..std.num.max(at, 3) - 3 { out.push(had[i]) }
+        if out.len() > 0 { start = had[out.len()].from }
+    }
+    let stop = text.find_from("\n", start) ?? text.len()
+    let next: u64 = 0
+    loop {
+        if start >= again {
+            // A row that begins where one began goes on as it did.
+            let there = start + was.len() - text.len()
+            while next < had.len() && had[next].from < there { next += 1 }
+            if next < had.len() && had[next].from == there {
+                for i in next..had.len() { out.push(Row { from: had[i].from + text.len() - was.len(), to: had[i].to + text.len() - was.len(), w: had[i].w }) }
+                return out
+            }
+        }
+        let row = row_from(text, start, stop, mut r, size, face, wide)
+        out.push(row)
+        start = row.to
+        if row.to < stop { continue }
+        if stop >= text.len() { return out }
+        start = stop + 1
+        stop = text.find_from("\n", start) ?? text.len()
+    }
+}
+
+/// How many bytes two texts have in common at their start, and how many of the others at their end.
+priv fn alike(a: str, b: str) -> (u64, u64) {
+    let (a, b): ([u8], [u8]) = (std.bytes.of_str(a), std.bytes.of_str(b))
+    let least = std.num.min(a.len(), b.len())
+    let front: u64 = 0
+    while front + 256 <= least && a[front..front + 256].eq(b[front..front + 256]) { front += 256 }
+    while front < least && a[front] == b[front] { front += 1 }
+    let most = least - front
+    let back: u64 = 0
+    while back + 256 <= most && a[a.len() - back - 256..a.len() - back].eq(b[b.len() - back - 256..b.len() - back]) { back += 256 }
+    while back < most && a[a.len() - back - 1] == b[b.len() - back - 1] { back += 1 }
+    (front, back)
+}
+
+/// One row, from a byte on: up to where it is full, or to `stop`, where the line ends.
+priv fn row_from(text: str, start: u64, stop: u64, mut r: rule.Ruler, size: f32, face: u8, wide: f32) -> Row needs { rule.Meter } {
+    let used: f32 = 0.0
+    let at = start
+    while at < stop {
+        // A word, and then the spaces after it.
+        let word = at
+        let last: u32 = 0
+        let enough = at + 128
+        while at < stop && !glyph.is_break(text.byte(at)) {
+            let next = std.num.min(stop, glyph.step(text, at).end)
+            if last != 0 && glyph.breaks_between(last, last, glyph.point_of(text, at)) { break }
+            last = glyph.point_before(text, next)
+            at = next
+            // No more of it is looked at than fills a row: a word can be as long as a file.
+            if at >= enough {
+                if r.width(text[word..at], size, face) > wide { break }
+                enough = at + 128
+            }
+        }
+        let w = r.width(text[word..at], size, face)
+        if used + w > wide && word > start { return Row { from: start, to: word, w: used } }
+        if w > wide {
+            // A word that is longer than a row is broken where the row is full.
+            let to = r.byte_at(text[start..at], size, face, wide)
+            if to > 0 && r.width(text[start..start + to], size, face) > wide { to = glyph.before(text[start..at], to) }
+            to = start + (if to == 0 { glyph.after(text[start..at], 0) } else { to })
+            if to < at { return Row { from: start, to, w: r.width(text[start..to], size, face) } }
+        }
+        used += w
+        let spaces = at
+        while at < stop && glyph.is_break(text.byte(at)) { at += 1 }
+        if at > spaces { used += r.width(" ", size, face) * (at - spaces).to_f32() }
+    }
+    Row { from: start, to: stop, w: used }
+}
+
+/// The row a byte is in. At the place of a break that is the row after it.
+pub fn row_of(rows: Vec<Row>, at: u64) -> u64 {
+    let out: u64 = 0
+    for i in 0..rows.len() {
+        if rows[i].from <= at { out = i }
+    }
+    out
+}
+
+/// A number that is not under one bound and not over another. In a window with no room for something the
+/// bounds can cross, and then the lower one counts: `std.f32.clamp` stops the program there.
+@inline
+pub fn within(at: f32, least: f32, most: f32) -> f32 { std.f32.max(least, std.f32.min(at, most)) }
+
+/// Text cut to fit, with … at the start where anything was cut: for a folder, of which the end says more.
+pub fn cut_front(text: str, mut r: rule.Ruler, size: f32, face: u8, wide: f32) -> str needs { rule.Meter } {
+    let all = r.width(text, size, face)
+    if all <= wide { return text.clone() }
+    let room = wide - r.width("…", size, face)
+    if room <= 0.0 { return "" }
+    let from = r.byte_at(text, size, face, all - room)
+    if all - r.width(text[..from], size, face) > room { from = glyph.after(text, from) }
+    "…${text[from..]}"
+}
+
+/// Text cut to fit, with … at the end where anything was cut.
+pub fn cut(text: str, mut r: rule.Ruler, size: f32, face: u8, wide: f32) -> str needs { rule.Meter } {
+    if r.width(text, size, face) <= wide { return text.clone() }
+    let room = wide - r.width("…", size, face)
+    if room <= 0.0 { return "" }
+    let to = r.byte_at(text, size, face, room)
+    if r.width(text[..to], size, face) > room { to = glyph.before(text, to) }
+    "${text[..glyph.end_trimmed(text[..to])]}…"
+}
+

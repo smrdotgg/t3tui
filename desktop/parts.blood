@@ -1,0 +1,320 @@
+/// What the views draw with: text, icons and fills at a place, and the controls. All places are in points
+/// from the corner of the part that is open. Nothing here knows what the app does: a control sends the
+/// message it was given.
+namespace parts
+
+/// How a text looks.
+@derive(Copy)
+pub struct Ink {
+    pub size: f32
+    pub face: u8
+    pub color: ui.Color
+    pub align: ui.TextAlign = .Left
+}
+
+pub fn ink(size: f32, face: u8, color: ui.Color) -> Ink { Ink { size, face, color } }
+
+/// The same, set in the middle, or at the end.
+pub fn Ink.centered(i: Ink) -> Ink { Ink { align: .Center, ..i } }
+pub fn Ink.at_end(i: Ink) -> Ink { Ink { align: .Right, ..i } }
+
+/// Writes one line of text in the middle of a rectangle's height. It ends in … where it does not fit.
+pub fn text(mut v: ui.View<gui.Msg>, a: gui.App, said: str, x: f32, y: f32, w: f32, h: f32, how: Ink) {
+    if said == "" || w <= 0.0 { return }
+    if faces.is_mixed(said) {
+        mixed(mut v, a, said, x, y, w, h, how)
+        return
+    }
+    let font = ui.Font.aligned(how.size, a.faces.slot(how.face), how.align)
+    // `ui` breaks a text into lines where there is room for more than one.
+    let tall = std.f32.min(h, std.f32.ceil(how.size * 1.6))
+    let top = y + (h - tall) / 2.0 - a.faces.lift(how.face, how.size)
+    let _ = v.paint_text(said, ui.PaintText { at: ui.Rect.new(x, top, w, tall), color: how.color, font })
+}
+
+/// Writes a line that takes more than one font, part after part.
+priv fn mixed(mut v: ui.View<gui.Msg>, a: gui.App, said: str, x: f32, y: f32, w: f32, h: f32, how: Ink) {
+    let each = faces.split(said, how.face)
+    let wide: Vec<f32> = []
+    let all: f32 = 0.0
+    for part in each {
+        let one = v.measure_text(said[part.from..part.to], ui.Font.sized(faces.size_of(part.face, how.size), a.faces.slot(part.face)))
+        wide.push(one)
+        all += one
+    }
+    let left = std.f32.max(0.0, w - all)
+    let at: f32 = match how.align {
+        .Center => left / 2.0
+        .Right => left
+        _ => 0.0
+    }
+    for i in 0..each.len() {
+        if at >= w { break }
+        let size = faces.size_of(each[i].face, how.size)
+        let tall = std.f32.min(h, std.f32.ceil(how.size * 1.6))
+        let top = y + (h - tall) / 2.0 - a.faces.lift(each[i].face, size)
+        // The last part has the room that is left, and ends in … where that is too little.
+        let room = if at + wide[i] > w { w - at } else if i + 1 == each.len() { w - at } else { wide[i] + 4.0 }
+        let _ = v.paint_text(said[each[i].from..each[i].to], ui.PaintText { at: ui.Rect.new(x + at, top, room, tall), color: how.color, font: ui.Font.sized(size, a.faces.slot(each[i].face)) })
+        at += wide[i]
+    }
+}
+
+/// Writes text in as many lines as it needs, each `high` high.
+pub fn lines(mut v: ui.View<gui.Msg>, a: gui.App, said: str, rows: Vec<lay.Row>, x: f32, y: f32, high: f32, how: Ink) {
+    for i in 0..rows.len() {
+        let row = rows[i]
+        text(mut v, a, said[row.from..row.to], x, y + i.to_f32() * high, row.w + 4.0, high, how)
+    }
+}
+
+/// Draws an icon in a square of `size`.
+pub fn icon(mut v: ui.View<gui.Msg>, a: gui.App, which: str, x: f32, y: f32, size: f32, color: ui.Color) {
+    if which == "" { return }
+    text(mut v, a, which, x - 4.0, y - 4.0, size + 8.0, size + 8.0, Ink { size, face: faces.SIGNS, color, align: .Center })
+}
+
+pub fn fill(mut v: ui.View<gui.Msg>, x: f32, y: f32, w: f32, h: f32, color: ui.Color, radius: f32) {
+    let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x, y, w, h), fill: color, radius })
+}
+
+/// A fill with a line of one point around it, inside its edge.
+pub fn frame(mut v: ui.View<gui.Msg>, x: f32, y: f32, w: f32, h: f32, color: ui.Color, radius: f32, edge: ui.Color) {
+    let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x, y, w, h), fill: color, radius, border_w: 1.0, border_color: edge })
+}
+
+/// The name of a row in a list that can change under the pointer: a press begins and ends on the row of one
+/// name, so it does nothing where another took its place. `had` has the names before it in this list, as a
+/// name can be there only once.
+pub fn named(mut had: Vec<str>, name: str) -> str {
+    let out = name.clone()
+    while had.contains(out) { out.push("'") }
+    had.push(out.clone())
+    out
+}
+
+/// A part of the window that is open.
+priv struct Part { outer: ui.Group, inner: ui.Group }
+
+priv fn open(mut v: ui.View<gui.Msg>, key: str, n: u64, r: ui.Rect, look: ui.Style) -> Part {
+    let outer = v.open_col_at(key, n, ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: std.f32.max(0.0, r.x), top: std.f32.max(0.0, r.y), right: 0.0, bottom: 0.0 } })
+    let style = v.style(look)
+    let inner = v.open_stack("in", ui.Box { w: .Fixed(std.f32.max(0.0, r.w)), h: .Fixed(std.f32.max(0.0, r.h)), style })
+    Part { outer, inner }
+}
+
+priv fn close(mut v: ui.View<gui.Msg>, move p: Part) {
+    let Part { outer, inner } = move p
+    v.end(move inner)
+    v.end(move outer)
+}
+
+/// A part of the window at a place. It has nothing but what `body` puts in it.
+pub fn at(mut v: ui.View<gui.Msg>, key: str, n: u64, r: ui.Rect, look: ui.Style, body: |mut ui.View<gui.Msg>| -> ()) {
+    let p = open(mut v, key, n, r, look)
+    body(mut v)
+    close(mut v, move p)
+}
+
+/// A place that can be pressed. `said` is what a screen reader calls it. It is said under the pointer too,
+/// unless it is `quiet`, as a row is that shows its own name.
+pub fn control(mut v: ui.View<gui.Msg>, key: str, n: u64, r: ui.Rect, look: ui.Style, said: str, quiet: bool, move send: gui.Msg, body: |mut ui.View<gui.Msg>| -> ()) {
+    let p = open(mut v, key, n, r, still(look))
+    v.on_click(move send)
+    v.describe(if quiet { ui.SELECTABLE } else { 0u8 }, said)
+    body(mut v)
+    close(mut v, move p)
+}
+
+/// Without the moves that `ui` would make up for it.
+pub fn still(look: ui.Style) -> ui.Style { ui.Style { transition: .Snap, ..look } }
+
+/// Filled with one color, and with another under the pointer.
+pub fn lit(rest: Option<ui.Color>, over: ui.Color, radius: f32) -> ui.Style {
+    ui.Style { bg: rest, hover_bg: .Some(over), pressed_bg: .Some(over), radius }
+}
+
+pub fn plain(color: ui.Color, radius: f32) -> ui.Style { ui.Style { bg: .Some(color), radius } }
+
+/// What floats over the rest: with a line around it, and a shadow.
+pub fn raised(s: skin.Skin, radius: f32) -> ui.Style {
+    ui.Style {
+        bg: .Some(s.card), border: .Some(if s.dark { s.card_line } else { s.line }), border_w: 1.0, radius
+        shadow_blur: 32.0, shadow_dy: 12.0, shadow_alpha: if s.dark { 0.6 } else { 0.16 }
+    }
+}
+
+/// How a button that shows only an icon looks.
+@derive(Copy)
+pub struct Quiet {
+    pub color: ui.Color
+    /// The icon under the pointer, and what is behind it then.
+    pub over: ui.Color
+    pub fill: ui.Color
+    /// Whether what it opens is open.
+    pub on: bool = false
+    pub size: f32 = 16.0
+    pub radius: f32 = 8.0
+}
+
+/// A button of an icon alone.
+pub fn sign_button(mut v: ui.View<gui.Msg>, a: gui.App, key: str, r: ui.Rect, which: str, said: str, how: Quiet, move send: gui.Msg) {
+    let look = lit(if how.on { .Some(how.fill) } else { .None }, how.fill, how.radius)
+    control(mut v, key, 0, r, look, said, false, send) { mut v => lit_icon(mut v, a, which, r.w, r.h, how.size, if how.on { how.over } else { how.color }, how.over) }
+}
+
+/// An icon in the middle of a control, which changes its color with the pointer over that.
+pub fn lit_icon(mut v: ui.View<gui.Msg>, a: gui.App, which: str, w: f32, h: f32, size: f32, color: ui.Color, over: ui.Color) {
+    let font = ui.Font.aligned(size, a.faces.slot(faces.SIGNS), .Center)
+    let style = v.style(ui.Style { font, color: .Some(color), hover_color: .Some(over), pressed_color: .Some(over), inherit_hover: true, transition: .Snap })
+    v.text_box("icon", which, .Fixed(w), .Fixed(h), style)
+    v.decorative()
+}
+
+/// A text in a control, which changes its color with the pointer over that. `x` is where it begins.
+pub fn lit_text(mut v: ui.View<gui.Msg>, a: gui.App, key: str, said: str, x: f32, w: f32, h: f32, how: Ink, over: ui.Color) {
+    if w <= 0.0 { return }
+    if faces.is_mixed(said) {
+        // Only a text of one font can change its color by itself.
+        text(mut v, a, said, x, 0.0, w, h, how)
+        return
+    }
+    let font = ui.Font.aligned(how.size, a.faces.slot(how.face), how.align)
+    let style = v.style(ui.Style { font, color: .Some(how.color), hover_color: .Some(over), pressed_color: .Some(over), inherit_hover: true, transition: .Snap })
+    let row = v.open_row(key, ui.Box { w: .Fill, h: .Fixed(h), pad: ui.Insets { left: x, top: 0.0, right: 0.0, bottom: 0.0 } })
+    v.text_box("text", said, .Fixed(w), .Fixed(h), style)
+    v.decorative()
+    v.end(move row)
+}
+
+@derive(Copy, Eq, Show)
+pub enum Tone { Plain, Primary, Danger, Ghost }
+
+/// A button with a word in it. Its place is worked out by whoever lays out.
+pub fn button(mut v: ui.View<gui.Msg>, a: gui.App, key: str, r: ui.Rect, said: str, tone: Tone, on: bool, move send: gui.Msg) {
+    let s = a.skin
+    let (rest, over, word): (ui.Color, ui.Color, ui.Color) = match tone {
+        .Primary => (s.primary, s.primary_hover, s.on_primary)
+        .Danger => (s.bad, skin.over(s.bad, s.canvas, 0.12), s.on_primary)
+        .Plain => (s.card, s.card_hover, s.text)
+        .Ghost => (s.card, s.card_hover, s.text)
+    }
+    let filled = tone is .Primary | .Danger
+    // One that can't be pressed is half as strong, and its word still shows on it.
+    let fill = if on || !filled { rest } else { skin.over(s.card, rest, 0.5) }
+    let color = if on { word } else { skin.over(fill, word, if filled { 0.85 } else { 0.5 }) }
+    let look = ui.Style {
+        border: if tone is .Plain { .Some(s.card_input) } else { .None }, border_w: if tone is .Plain { 1.0 } else { 0.0 }
+        ..lit(if tone is .Ghost { .None } else { .Some(fill) }, if on { over } else { fill }, 8.0)
+    }
+    control(mut v, key, 0, r, look, said, true, send) { mut v =>
+        if !on { v.describe(ui.DISABLED, said) }
+        text(mut v, a, said, 4.0, 0.0, r.w - 8.0, r.h, ink(14.0, faces.MEDIUM, color).centered())
+    }
+}
+
+/// The keys of a command, in a small box. Gives how wide it is.
+pub fn keycap(mut v: ui.View<gui.Msg>, a: gui.App, said: str, right: f32, y: f32, w: f32, back: ui.Color) {
+    if said == "" { return }
+    let s = a.skin
+    fill(mut v, right - w, y, w, 20.0, skin.over(back, s.text, 0.07), 4.0)
+    text(mut v, a, said, right - w, y, w, 20.0, ink(12.0, faces.MEDIUM, s.muted).centered())
+}
+
+/// Choices side by side, of which the one at `on` is taken. Each sends `what` with its number.
+pub fn cuts(mut v: ui.View<gui.Msg>, a: gui.App, key: str, c: gui.Cuts, x: f32, y: f32, labels: Vec<str>, on: i64, what: gui.Do, back: ui.Color) {
+    if c.at.w <= 0.0 { return }
+    let s = a.skin
+    at(mut v, key, 0, ui.Rect.new(x, y, c.at.w, c.at.h), plain(skin.over(back, s.text, 0.06), 8.0)) { mut v =>
+        for i in 0..std.num.min(labels.len(), c.each.len()) {
+            let n = i.to_i64()
+            let (from, w): (f32, f32) = c.each[i]
+            let taken = n == on
+            let fill = if s.dark { skin.over(back, s.text, 0.17) } else { s.card }
+            control(mut v, "cut", i, ui.Rect.new(from, 2.0, w, c.at.h - 4.0), if taken { plain(fill, 6.0) } else { lit(.None, skin.over(back, s.text, 0.1), 6.0) }, labels[i], true, gui.at(what, n)) { mut v =>
+                v.describe(if taken { ui.SELECTED | ui.SELECTABLE } else { ui.SELECTABLE }, labels[i])
+                text(mut v, a, labels[i], 0.0, 0.0, w, c.at.h - 4.0, ink(13.0, faces.MEDIUM, if taken { s.text } else { s.muted }).centered())
+            }
+        }
+    }
+}
+
+/// A switch: on or off.
+pub fn switch(mut v: ui.View<gui.Msg>, a: gui.App, key: str, n: u64, x: f32, y: f32, on: bool, said: str, move send: gui.Msg) {
+    let s = a.skin
+    control(mut v, key, n, ui.Rect.new(x, y, 30.0, 18.0), ui.Style {}, said, true, send) { mut v =>
+        v.describe(if on { ui.CHECKED | ui.SELECTABLE } else { ui.SELECTABLE }, said)
+        fill(mut v, 0.0, 0.0, 30.0, 18.0, if on { s.primary } else { s.card_input }, 9.0)
+        fill(mut v, if on { 14.0 } else { 2.0 }, 2.0, 14.0, 14.0, skin.rgb(0xffffff), 7.0)
+    }
+}
+
+/// The bar of a part that scrolls, at its right edge. It shows while that moves, or with the pointer near it.
+pub fn bar(mut v: ui.View<gui.Msg>, a: gui.App, key: str, r: roll.Roll, x: f32, y: f32) {
+    let (top, high): (f32, f32) = r.thumb()
+    if high <= 0.0 { return }
+    let near = a.x >= x - 8.0 && a.x < x + 10.0 && a.y >= y && a.y < y + r.room
+    let shown = if near { 1.0 } else { r.bar(a.now) }
+    if shown <= 0.0 { return }
+    let back = a.skin.canvas
+    let full = skin.over(back, a.skin.text, if near || r.held >= 0.0 { 0.42 } else { 0.32 })
+    at(mut v, key, 0, ui.Rect.new(x, y + top, 6.0, high), still(ui.Style { bg: .Some(full), radius: 3.0, opacity: shown })) { _v => }
+}
+
+/// The text of a field, with what is selected in it and its cursor. The field's own box is drawn by whoever
+/// has it. `hint` is said while it is empty.
+pub fn field(mut v: ui.View<gui.Msg>, a: gui.App, place: gui.Place, hint: str, color: ui.Color, muted: ui.Color) {
+    let .Some(f) = a.field_at(place) else { return }
+    let p: view pen.Pen = a.pen(place)
+    let typing = a.typing() == place && a.client.focused
+    let room = f.at.x + f.at.w - f.x
+    let how = ink(f.size, f.face, color)
+    // One line moves to the left under its edges, and more move up.
+    let shown = p.shown()
+    let left = if p.lines { 0.0 } else { p.scroll }
+    let tall = if p.lines { f.at.y + f.at.h - f.y } else { f.high }
+    let up = if p.lines { p.scroll } else { 0.0 }
+    at(mut v, "field", place.number(), ui.Rect.new(f.x - 2.0, f.y, room + 2.0, tall), still(ui.Style { clip_children: true })) { mut v =>
+        if shown == "" { text(mut v, a, hint, 2.0, 0.0, room - 2.0, f.high, ink(f.size, f.face, muted)) }
+        for band in p.chosen { fill(mut v, 2.0 + band.from - left, band.row.to_f32() * f.high - up, band.to - band.from, f.high, a.skin.selection, 2.0) }
+        for i in 0..p.rows.len() {
+            let y = i.to_f32() * f.high - up
+            if y + f.high < 0.0 || y > tall { continue }
+            let row = p.rows[i]
+            text(mut v, a, shown[row.from..row.to], 2.0 - left, y, row.w + 8.0, f.high, how)
+        }
+        if typing && p.lit(a.now) {
+            let y = p.caret_row().to_f32() * f.high - up
+            let high = f.size * 1.3
+            fill(mut v, 1.5 + p.caret_x - left, y + (f.high - high) / 2.0, 1.5, high, color, 0.75)
+        }
+    }
+}
+
+/// A picture at a place, which may begin to the left of what is open, or above it.
+pub fn picture(mut v: ui.View<gui.Msg>, key: str, image: ui.ImageId, x: f32, y: f32, w: f32, h: f32) {
+    let list = v.open_list(key, ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: x, top: 0.0, right: 0.0, bottom: 0.0 } }, ui.ListAt { first: 0, end: 1, anchor: 0, top: y, sticky: .None, count: 1 })
+    v.image("image", ui.Size { w, h }, image)
+    v.end(move list)
+}
+
+/// A square with the first letter of a project's name, in a color that is always the same for it.
+pub fn badge(mut v: ui.View<gui.Msg>, a: gui.App, name: str, x: f32, y: f32, size: f32, back: ui.Color, quiet: bool) {
+    let s = a.skin
+    if name == "" {
+        icon(mut v, a, sign.FOLDER, x + 1.0, y + 1.0, size - 2.0, s.side_label)
+        return
+    }
+    let hue = tint(name, s.dark)
+    let part = if quiet { 0.4 } else { 1.0 }
+    fill(mut v, x, y, size, size, skin.over(back, hue, 0.22 * part), size / 4.0)
+    let first = name[..glyph.after(name, 0)].upper()
+    text(mut v, a, first, x - 4.0, y, size + 8.0, size, ink(std.f32.round(size * 0.66), faces.BOLD, skin.over(back, hue, part)).centered())
+}
+
+priv fn tint(name: str, dark: bool) -> ui.Color {
+    let night: [u32; 8] = [0x74a8ff, 0xf59ac0, 0x5fd3a6, 0xf2b35e, 0xb79bff, 0x5cc8e6, 0xff9a83, 0xb8cf62]
+    let day: [u32; 8] = [0x2459c9, 0xb42a6c, 0x0b7a55, 0xa35a06, 0x6a3fd0, 0x0a6f8d, 0xbf3b22, 0x5a6f0e]
+    let at = std.hash.xxh64(std.bytes.of_str(name), 7) % 8
+    skin.rgb(if dark { night[at] } else { day[at] })
+}

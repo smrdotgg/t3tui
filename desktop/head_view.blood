@@ -1,0 +1,181 @@
+/// The strip at the top of the thread: where it is, its name, and what opens the parts around it. And the
+/// card with the thread's details.
+namespace head_view
+
+/// The button for the sidebar, which stays where it is with that open or closed.
+pub fn toggle(mut v: ui.View<gui.Msg>, a: gui.App) {
+    let s = a.skin
+    let quiet = parts.Quiet { color: s.muted, over: s.text, fill: s.hover }
+    parts.sign_button(mut v, a, "side-toggle", ui.Rect.new(a.lights + gui.TOGGLE, (a.strip - gui.BUTTON) / 2.0, gui.BUTTON, gui.BUTTON), sign.PANEL_LEFT, "Toggle the sidebar (${gui.key_of("side")})", quiet, gui.msg(.Side))
+}
+
+pub fn draw(mut v: ui.View<gui.Msg>, a: gui.App) {
+    let s = a.skin
+    let h: view gui.Head = a.head
+    let main = a.plan.main
+    if main.w < 80.0 { return }
+    let y = (a.strip - gui.BUTTON) / 2.0
+    let name = parts.ink(14.0, faces.MEDIUM, s.text)
+    let quiet = parts.ink(14.0, faces.MEDIUM, s.muted)
+    if h.project != "" {
+        // What can be pressed reaches a little farther than its text.
+        parts.control(mut v, "project", 0, ui.Rect.new(h.project_x - 6.0, y, h.project_w + 12.0, gui.BUTTON), parts.lit(.None, s.hover, 6.0), "New thread in ${h.project}", false, gui.about(.Project, h.project_id)) { mut v =>
+            parts.badge(mut v, a, a.client.project_name(h.project_id), 6.0, 6.0, 16.0, s.canvas, false)
+            parts.lit_text(mut v, a, "name", h.project, 28.0, h.project_w - 22.0, gui.BUTTON, quiet, s.text)
+        }
+        parts.at(mut v, "slash", 0, ui.Rect.new(h.project_x + h.project_w, y, gui.SLASH, gui.BUTTON), ui.Style {}) { mut v => parts.text(mut v, a, "/", 0.0, 0.0, gui.SLASH, gui.BUTTON, parts.ink(14.0, faces.TEXT, s.dim(0.6)).centered()) }
+    }
+    if h.parent != "" {
+        parts.control(mut v, "parent", 0, ui.Rect.new(h.parent_x - 6.0, y, h.parent_w + 12.0, gui.BUTTON), parts.lit(.None, s.hover, 6.0), "Back to ${h.parent}", false, gui.msg(.Parent)) { mut v => parts.lit_text(mut v, a, "name", h.parent, 6.0, h.parent_w, gui.BUTTON, quiet, s.text) }
+        parts.at(mut v, "slash", 1, ui.Rect.new(h.parent_x + h.parent_w, y, gui.SLASH, gui.BUTTON), ui.Style {}) { mut v => parts.text(mut v, a, "/", 0.0, 0.0, gui.SLASH, gui.BUTTON, parts.ink(14.0, faces.TEXT, s.dim(0.6)).centered()) }
+    }
+    if a.renaming != "" && a.field_at(.Name) is .Some(f) {
+        parts.at(mut v, "rename", 0, f.at, ui.Style { border_w: 1.0, border: .Some(s.primary), radius: 6.0 }) { _v => }
+        parts.field(mut v, a, .Name, "Name", s.text, s.muted)
+    } else if h.title != "" {
+        let menu = a.client.thread != ""
+        let r = ui.Rect.new(h.title_x - 6.0, y, h.title_w + 12.0 + (if menu { 20.0 } else { 0.0 }), gui.BUTTON)
+        if menu {
+            let on = a.menu.on && a.menu.from is .TitleMenu
+            parts.control(mut v, "title", 0, r, parts.lit(if on { .Some(s.hover) } else { .None }, s.hover, 6.0), h.title, true, gui.msg(.TitleMenu)) { mut v =>
+                parts.text(mut v, a, h.title, 6.0, 0.0, h.title_w + 2.0, gui.BUTTON, name)
+                parts.icon(mut v, a, sign.CHEVRON_DOWN, h.title_w + 11.0, 8.0, 12.0, s.muted)
+            }
+        } else {
+            parts.at(mut v, "title", 0, r, ui.Style {}) { mut v => parts.text(mut v, a, h.title, 6.0, 0.0, h.title_w + 2.0, gui.BUTTON, name) }
+        }
+    }
+    if !a.client.session.on { return }
+    let button = parts.Quiet { color: s.muted, over: s.text, fill: s.hover }
+    let shown = a.plan.card || a.popped
+    let right = main.x + main.w - 12.0 - gui.BUTTON
+    let panel = a.plan.panel.w > 0.0
+    let first = if panel { right } else { right - 64.0 }
+    if a.client.thread != "" { parts.sign_button(mut v, a, "details", ui.Rect.new(first, y, gui.BUTTON, gui.BUTTON), sign.SQUARE_MENU, "Toggle the thread's details (${gui.key_of("details")})", parts.Quiet { on: shown, ..button }, gui.msg(.Details)) }
+    if !panel { toggles(mut v, a, right - 32.0, y) }
+}
+
+/// The buttons for the terminal and for the panel: here, or at the end of the panel while that is open.
+pub fn toggles(mut v: ui.View<gui.Msg>, a: gui.App, x: f32, y: f32) {
+    let s = a.skin
+    let button = parts.Quiet { color: s.muted, over: s.text, fill: s.hover }
+    parts.sign_button(mut v, a, "drawer-toggle", ui.Rect.new(x, y, gui.BUTTON, gui.BUTTON), sign.PANEL_BOTTOM, "Toggle the terminal (${gui.key_of("terminal")})", parts.Quiet { on: a.client.terminal.on, ..button }, gui.msg(.Drawer))
+    parts.sign_button(mut v, a, "panel-toggle", ui.Rect.new(x + 32.0, y, gui.BUTTON, gui.BUTTON), sign.PANEL_RIGHT, "Toggle the right panel (${gui.key_of("panel")})", parts.Quiet { on: a.panel, ..button }, gui.msg(.Panel))
+}
+
+// The card.
+
+pub fn toned(s: skin.Skin, tone: gui.Tone) -> ui.Color {
+    match tone {
+        .Plain => s.text
+        .Quiet => s.muted
+        .Accent => s.info_text
+        .Good => s.good_text
+        .Warn => s.warn_text
+        .Bad => s.bad_text
+    }
+}
+
+pub fn card(mut v: ui.View<gui.Msg>, a: gui.App) {
+    let r = a.plan.over_card
+    if r.w <= 0.0 { return }
+    let s = a.skin
+    parts.at(mut v, "card", 0, r, ui.Style { clip_children: true, blocks_input: true, ..parts.raised(s, 16.0) }) { mut v =>
+        let at = a.card.at
+        for i in 1..a.facts.len() {
+            // A line between two groups.
+            let above = a.facts[i - 1].y + gui.CARD_ROW
+            if a.facts[i].y > above { parts.fill(mut v, 0.0, std.f32.floor((above + a.facts[i].y) / 2.0 - at), r.w, 1.0, s.card_line, 0.0) }
+        }
+        let first: u64 = 0
+        while first + 1 < a.facts.len() && a.facts[first].y + gui.CARD_ROW <= at { first += 1 }
+        let end = first
+        while end < a.facts.len() && a.facts[end].y < at + r.h { end += 1 }
+        if first < end {
+            let rows = v.open_list("rows", ui.Box { w: .Fill, h: .Fill }, ui.ListAt { first, end, anchor: first, top: a.facts[first].y - at, sticky: .None, count: a.facts.len() })
+            let had: Vec<str> = []
+            for i in first..end {
+                let next = if i + 1 < a.facts.len() { a.facts[i + 1].y } else { a.facts[i].y + gui.CARD_ROW }
+                let cell = v.open_stack(parts.named(mut had, a.facts[i].label), ui.Box { w: .Fill, h: .Fixed(next - a.facts[i].y) })
+                fact(mut v, a, a.facts[i], i, r.w)
+                v.end(move cell)
+            }
+            v.end(move rows)
+        }
+    }
+    parts.bar(mut v, a, "card-bar", a.card, r.x + r.w - 8.0, r.y)
+}
+
+priv fn fact(mut v: ui.View<gui.Msg>, a: gui.App, f: gui.Fact, n: u64, wide: f32) {
+    let s = a.skin
+    let row = gui.CARD_ROW
+    let inner = wide - 16.0
+    if f.head {
+        parts.at(mut v, "head", 0, ui.Rect.new(8.0, 0.0, inner, row), ui.Style {}) { mut v =>
+            parts.text(mut v, a, f.label, 10.0, 0.0, inner - 100.0, row, parts.ink(11.0, faces.MEDIUM, s.muted))
+            parts.text(mut v, a, f.end, inner - 130.0, 0.0, 120.0, row, parts.ink(11.0, faces.TEXT, s.muted).at_end())
+        }
+        return
+    }
+    let other = f.other is .Some(_)
+    let main = if other { inner - 30.0 } else { inner }
+    if f.run is .Some(_) {
+        parts.control(mut v, "row", n, ui.Rect.new(8.0, 0.0, main, row), parts.lit(.None, s.card_hover, 8.0), if f.detail == "" { f.label.clone() } else { "${f.label}: ${f.detail}" }, true, gui.at(.Fact, n.to_i64())) { mut v => fact_text(mut v, a, f, main) }
+    } else {
+        parts.at(mut v, "row", n, ui.Rect.new(8.0, 0.0, main, row), ui.Style {}) { mut v => fact_text(mut v, a, f, main) }
+    }
+    if other {
+        let quiet = parts.Quiet { color: s.muted, over: s.text, fill: s.card_hover, size: 14.0 }
+        parts.sign_button(mut v, a, "other", ui.Rect.new(8.0 + inner - 28.0, 2.0, 28.0, 28.0), f.other_sign, f.other_tip, quiet, gui.at(.FactOther, n.to_i64()))
+    }
+}
+
+/// What a line of the card says, in the part of it that is `main` wide.
+priv fn fact_text(mut v: ui.View<gui.Msg>, a: gui.App, f: gui.Fact, main: f32) {
+    let s = a.skin
+    let row = gui.CARD_ROW
+    if f.spins { turning(mut v, a, 10.0, 8.0, 16.0, toned(s, f.tone)) } else { parts.icon(mut v, a, f.sign, 10.0, 8.0, 16.0, toned(s, f.tone)) }
+    let end = main - 10.0
+    if f.added >= 0 {
+        let less = "−${f.removed}"
+        let w = less.len().to_f32() * 7.4
+        parts.text(mut v, a, less, end - 90.0, 0.0, 90.0, row, parts.ink(12.0, faces.CODE, s.bad_text).at_end())
+        parts.text(mut v, a, "+${f.added}", end - w - 90.0, 0.0, 90.0, row, parts.ink(12.0, faces.CODE, s.good_text).at_end())
+        end -= w + "+${f.added}".len().to_f32() * 7.4 + 8.0
+    } else if f.end != "" {
+        parts.text(mut v, a, f.end, end - 110.0, 0.0, 110.0, row, parts.ink(12.0, faces.TEXT, s.muted).at_end())
+        end -= f.end_w + 8.0
+    } else if f.key != "" && f.other is .None {
+        parts.text(mut v, a, f.key, end - 80.0, 0.0, 80.0, row, parts.ink(12.0, faces.TEXT, s.muted).at_end())
+        end -= f.end_w + 8.0
+    }
+    if f.part >= 0.0 {
+        // The bars of all lines begin and end at the same place.
+        end = main - 10.0 - 40.0
+        let w: f32 = 56.0
+        parts.fill(mut v, end - w, row / 2.0 - 2.0, w, 4.0, s.card_input, 2.0)
+        parts.fill(mut v, end - w, row / 2.0 - 2.0, std.f32.max(4.0, w * std.f32.min(1.0, f.part)), 4.0, if f.tone is .Quiet { s.primary } else { toned(s, f.tone) }, 2.0)
+        end -= w + 10.0
+    }
+    let x: f32 = 36.0
+    let strong = skin.over(s.card, s.text, 0.86)
+    parts.text(mut v, a, f.label, x, 0.0, std.f32.min(f.label_w + 3.0, end - x), row, parts.ink(13.0, faces.MEDIUM, strong))
+    let after = x + f.label_w + 8.0
+    if f.detail != "" && end - after > 24.0 { parts.text(mut v, a, f.detail, after, 0.0, end - after, row, parts.ink(12.0, faces.TEXT, s.muted)) }
+}
+
+/// A circle that turns: eight dots, of which one after another is the brightest.
+pub fn turning(mut v: ui.View<gui.Msg>, a: gui.App, x: f32, y: f32, size: f32, color: ui.Color) {
+    let back = a.skin.card
+    let step = (a.now / 90_000_000 % 8).to_i64()
+    let r = size / 2.0
+    let dot = size * 0.15
+    let ways: [(f32, f32); 8] = [(0.0, -1.0), (0.707, -0.707), (1.0, 0.0), (0.707, 0.707), (0.0, 1.0), (-0.707, 0.707), (-1.0, 0.0), (-0.707, -0.707)]
+    for i in 0..8 {
+        let late = (step - i.to_i64() + 8) % 8
+        let part = std.f32.max(0.18, 1.0 - late.to_f32() * 0.14)
+        let (dx, dy): (f32, f32) = ways[i]
+        let reach = r - dot
+        parts.fill(mut v, x + r + dx * reach - dot / 2.0, y + r + dy * reach - dot / 2.0, dot, dot, skin.over(back, color, part), dot / 2.0)
+    }
+}

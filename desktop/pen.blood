@@ -1,0 +1,402 @@
+/// Text that is being written: its cursor, what is selected, and what can be undone. It is the message,
+/// and every field of the app. Places in the text are bytes, and always between two characters.
+namespace pen
+
+/// How far back a pen remembers.
+const PAST: u64 = 200
+/// Letters typed within this long of each other are undone together, in ns.
+const TOGETHER: u64 = 900_000_000
+/// How long the cursor is on and off.
+pub const BLINK: u64 = 530_000_000
+
+/// What a key did.
+pub enum Did {
+    /// Nothing: the key is for someone else.
+    Nothing
+    Moved
+    Changed
+    /// This is to be put on the clipboard. It was cut out of the text where it says so.
+    Copied { text: str, cut: bool }
+    /// The clipboard is to be put in.
+    Paste
+}
+
+@derive(Copy, Eq)
+priv enum Edit { Other, Typing, Deleting }
+
+@derive(Copy)
+priv struct Ends { from: u64, to: u64 }
+
+priv struct Was { text: str, anchor: u64, caret: u64 }
+
+pub struct Pen {
+    pub text: str = ""
+    /// Where the selection began, and where the cursor is: the same where nothing is selected.
+    pub anchor: u64 = 0
+    pub caret: u64 = 0
+    /// Whether it can have more than one line.
+    pub lines: bool = false
+    /// What an input method is putting together at the cursor, and has not handed over yet.
+    pub composing: str = ""
+    /// How the text is broken into rows, for the width it was laid out for. After an edit they are of
+    /// the text before it, until it is laid out again.
+    pub rows: Vec<lay.Row> = []
+    priv laid: str = ""
+    priv wide: f32 = 0.0
+    priv size: f32 = 0.0
+    priv face: u8 = 0
+    /// How old the ruler was that it was laid out with.
+    priv age: u64 = 0
+    /// Where the cursor is from the left, and the rows a selection covers.
+    pub caret_x: f32 = 0.0
+    pub chosen: Vec<Band> = []
+    /// How far the text has moved up, or to the left where it has one line.
+    pub scroll: f32 = 0.0
+    /// When the cursor last moved, as it stays on for a while then.
+    pub moved: u64 = 0
+    /// Whether the pointer holds the end of the selection, and what it takes with each move.
+    pub held: bool = false
+    priv unit: ui.CaretUnit = .Grapheme
+    priv origin: Ends = Ends { from: 0, to: 0 }
+    /// Where the cursor would like to be in a row, going up and down, or below 0.
+    priv goal: f32 = -1.0
+    priv before: Vec<Was> = []
+    priv after: Vec<Was> = []
+    priv last: Edit = .Other
+    priv last_at: u64 = 0
+}
+
+/// What is selected of one row: from where to where.
+@derive(Copy)
+pub struct Band { pub row: u64, pub from: f32, pub to: f32 }
+
+pub fn Pen.new(lines: bool) -> Pen { Pen { lines } }
+
+/// Starts anew with a text, and the cursor after it.
+pub fn Pen.set(mut p: Pen, text: str) {
+    p.text = if p.lines { text.clone() } else { ui.field_single_line(text) }
+    p.caret = p.text.len()
+    p.anchor = p.caret
+    p.before = []
+    p.after = []
+    p.last = .Other
+    p.goal = -1.0
+    p.composing = ""
+    p.scroll = 0.0
+}
+
+pub fn Pen.select_all(mut p: Pen) {
+    p.anchor = 0
+    p.caret = p.text.len()
+    p.last = .Other
+}
+
+/// Puts the cursor after the last letter.
+pub fn Pen.end(mut p: Pen) {
+    p.caret = p.text.len()
+    p.anchor = p.caret
+}
+
+pub fn Pen.from(p: Pen) -> u64 { std.num.min(p.anchor, p.caret) }
+pub fn Pen.to(p: Pen) -> u64 { std.num.max(p.anchor, p.caret) }
+pub fn Pen.selected(p: Pen) -> str { p.text[p.from()..p.to()].clone() }
+
+/// Remembers how it is now, unless this goes on with the edit before it.
+priv fn Pen.keep(mut p: Pen, what: Edit, now: u64) {
+    let same = what == p.last && !(what is .Other) && now >= p.last_at && now - p.last_at < TOGETHER && p.anchor == p.caret
+    p.last = what
+    p.last_at = now
+    if same && p.before.len() > 0 { return }
+    if p.before.len() >= PAST { let _ = p.before.try_remove(0) }
+    p.before.push(Was { text: p.text.clone(), anchor: p.anchor, caret: p.caret })
+    p.after = []
+}
+
+/// Puts a text in the place of what is selected, or of the bytes from one place to another.
+priv fn Pen.replace(mut p: Pen, from: u64, to: u64, text: str) {
+    p.text = "${p.text[..from]}$text${p.text[to..]}"
+    p.caret = from + text.len()
+    p.anchor = p.caret
+    p.goal = -1.0
+}
+
+/// Types a text.
+pub fn Pen.write(mut p: Pen, text: str, now: u64) {
+    let clean = if p.lines { text.replace("\r\n", "\n").replace("\r", "\n") } else { ui.field_single_line(text) }
+    if clean == "" { return }
+    let one = glyph.after(clean, 0) >= clean.len() && clean != "\n"
+    p.keep(if one { .Typing } else { .Other }, now)
+    let (from, to): (u64, u64) = (p.from(), p.to())
+    p.replace(from, to, clean)
+    p.composing = ""
+    p.moved = now
+}
+
+/// Takes a part of the text out. The cursor stays between the letters it is between.
+pub fn Pen.drop(mut p: Pen, from: u64, to: u64, now: u64) {
+    p.keep(.Other, now)
+    p.text = "${p.text[..from]}${p.text[to..]}"
+    p.anchor = without(p.anchor, from, to)
+    p.caret = without(p.caret, from, to)
+    p.goal = -1.0
+    p.held = false
+}
+
+/// Where a place in the text is once this part of it is gone.
+priv fn without(at: u64, from: u64, to: u64) -> u64 { if at >= to { at - (to - from) } else { std.num.min(at, from) } }
+
+priv fn Pen.undo(mut p: Pen, back: bool) -> bool {
+    let from = if back { p.before.try_pop() } else { p.after.try_pop() }
+    let .Some(was) = move from else { return false }
+    let now = Was { text: p.text.clone(), anchor: p.anchor, caret: p.caret }
+    if back { p.after.push(now) } else { p.before.push(now) }
+    p.text = was.text.clone()
+    p.anchor = was.anchor
+    p.caret = was.caret
+    p.last = .Other
+    p.goal = -1.0
+    true
+}
+
+/// Whether the rows are those of the text as it is now.
+priv fn Pen.is_laid(p: Pen) -> bool { p.rows.len() > 0 && p.composing == "" && p.laid == p.text }
+
+/// Lays it out again if it is not what was laid out last: several keys can come before a frame does.
+priv fn Pen.fresh(mut p: Pen, mut r: rule.Ruler, size: f32, face: u8) needs { rule.Meter } {
+    if p.rows.len() == 0 || p.laid != p.shown() { p.lay(mut r, size, face, p.wide) }
+}
+
+/// The line a byte is in, by its own line breaks.
+priv fn Pen.line_around(p: Pen, at: u64) -> (u64, u64) {
+    let from = at
+    while from > 0 && p.text.byte(from - 1) != '\n' { from -= 1 }
+    (from, p.text.find_from("\n", at) ?? p.text.len())
+}
+
+/// Where one step from a place goes.
+priv fn Pen.step(p: Pen, from: u64, right: bool, unit: ui.CaretUnit) -> u64 {
+    if unit is .Line {
+        // A row as it is seen, where it is laid out.
+        if p.is_laid() {
+            let row = p.rows[lay.row_of(p.rows, from)]
+            if !right { return row.from }
+            let end = std.num.min(row.to, p.text.len())
+            // The end of a broken row is the start of the next: it stays before its last space.
+            if end < p.text.len() && p.text.byte(end) != '\n' && end > row.from { return glyph.before(p.text, end) }
+            return end
+        }
+        let (start, end): (u64, u64) = p.line_around(from)
+        return if right { end } else { start }
+    }
+    ui.edit_step(std.bytes.of_str(p.text), 0, p.text.len(), from, right, unit)
+}
+
+priv fn Pen.go(mut p: Pen, to: u64, extend: bool, now: u64) {
+    p.caret = to
+    if !extend { p.anchor = to }
+    p.last = .Other
+    p.moved = now
+}
+
+/// Takes a key. `composing` keys are the input method's own, and never get here.
+pub fn Pen.key(mut p: Pen, key: ui.KeyIn, mods: ui.Mods, now: u64) -> Did needs { rule.Meter } {
+    match ui.edit_key(key, mods) {
+        .Move { unit, right, extend } => {
+            p.goal = -1.0
+            let to = if p.anchor != p.caret && !extend && (unit is .Grapheme) {
+                if right { p.to() } else { p.from() }
+            } else {
+                p.step(p.caret, right, unit)
+            }
+            p.go(to, extend, now)
+            .Moved
+        }
+        .Delete { unit, right } => {
+            let (from, to): (u64, u64) = if p.anchor != p.caret { (p.from(), p.to()) } else {
+                let there = p.step(p.caret, right, unit)
+                // At the start of a line, deleting that line back takes its break.
+                let there2 = if there == p.caret { p.step(p.caret, right, .Grapheme) } else { there }
+                (std.num.min(p.caret, there2), std.num.max(p.caret, there2))
+            }
+            p.moved = now
+            if from == to { return .Moved }
+            p.keep(if (unit is .Grapheme) && p.anchor == p.caret { .Deleting } else { .Other }, now)
+            p.replace(from, to, "")
+            .Changed
+        }
+        .SelectAll => {
+            p.select_all()
+            .Moved
+        }
+        .Copy => if p.anchor == p.caret { .Nothing } else { .Copied { text: p.selected(), cut: false } }
+        .Cut => {
+            if p.anchor == p.caret { return .Nothing }
+            let text = p.selected()
+            p.keep(.Other, now)
+            let (from, to): (u64, u64) = (p.from(), p.to())
+            p.replace(from, to, "")
+            .Copied { text, cut: true }
+        }
+        .Paste => .Paste
+        .Undo => {
+            let _ = p.undo(true)
+            .Changed
+        }
+        .Redo => {
+            let _ = p.undo(false)
+            .Changed
+        }
+        .Pass => match key {
+            .Space => {
+                if mods.cmd || mods.ctrl || mods.opt { return .Nothing }
+                p.write(" ", now)
+                .Changed
+            }
+            _ => .Nothing
+        }
+    }
+}
+
+/// Moves the cursor a row up or down. False where there is none, so that the key can do something else.
+pub fn Pen.climb(mut p: Pen, down: bool, extend: bool, mut r: rule.Ruler, size: f32, face: u8, now: u64) -> bool needs { rule.Meter } {
+    if p.composing != "" { return false }
+    p.fresh(mut r, size, face)
+    let at = lay.row_of(p.rows, p.caret)
+    if down && at + 1 >= p.rows.len() || !down && at == 0 { return false }
+    if p.goal < 0.0 { p.goal = r.width(p.text[p.rows[at].from..p.caret], size, face) }
+    let row = p.rows[if down { at + 1 } else { at - 1 }]
+    let to = row.from + r.byte_at(p.text[row.from..row.to], size, face, p.goal)
+    // Not past the space that the next row begins after.
+    if to == row.to && to < p.text.len() && p.text.byte(to) != '\n' && to > row.from { to = glyph.before(p.text, to) }
+    let goal = p.goal
+    p.go(to, extend, now)
+    p.goal = goal
+    true
+}
+
+/// Whether the cursor is in the first row, or in the last.
+pub fn Pen.at_edge(p: Pen, down: bool) -> bool {
+    if !p.is_laid() {
+        let (from, to): (u64, u64) = p.line_around(p.caret)
+        return if down { to >= p.text.len() } else { from == 0 }
+    }
+    let at = lay.row_of(p.rows, p.caret)
+    if down { at + 1 >= p.rows.len() } else { at == 0 }
+}
+
+/// The byte at a place of the text as it is laid out in rows of `high`.
+priv fn Pen.byte_at(mut p: Pen, x: f32, y: f32, mut r: rule.Ruler, size: f32, face: u8, high: f32) -> u64 needs { rule.Meter } {
+    p.fresh(mut r, size, face)
+    let text = p.shown()
+    let at = std.f32.floor(std.f32.max(0.0, y) / high).to_u64()
+    let row = p.rows[std.num.min(at, p.rows.len() - 1)]
+    let to = row.from + r.byte_at(text[row.from..row.to], size, face, x)
+    if to == row.to && to < text.len() && text.byte(to) != '\n' && to > row.from { to = glyph.before(text, to) }
+    if p.composing == "" || to <= p.from() { return to }
+    // What an input method puts together is seen in the text, and is not in it.
+    let past = p.from() + p.composing.len()
+    if to < past { p.from() } else { p.to() + (to - past) }
+}
+
+/// Presses the pointer: once for the cursor, twice for a word, three times for a line.
+pub fn Pen.press(mut p: Pen, x: f32, y: f32, clicks: i64, extend: bool, mut r: rule.Ruler, size: f32, face: u8, high: f32, now: u64) needs { rule.Meter } {
+    let at = p.byte_at(x, y, mut r, size, face, high)
+    p.goal = -1.0
+    p.held = true
+    p.unit = if clicks >= 3 { .Line } else if clicks == 2 { .Word } else { .Grapheme }
+    if extend {
+        p.origin = Ends { from: p.anchor, to: p.anchor }
+        p.go(at, true, now)
+        return
+    }
+    p.origin = p.around(at)
+    p.go(p.origin.to, false, now)
+    p.anchor = p.origin.from
+}
+
+/// What a press at a byte takes: nothing, a word, or a line.
+priv fn Pen.around(p: Pen, at: u64) -> Ends {
+    let (from, to): (u64, u64) = match p.unit {
+        .Grapheme => (at, at)
+        .Word => ui.edit_run(std.bytes.of_str(p.text), 0, p.text.len(), at)
+        .Line => p.line_around(at)
+    }
+    Ends { from, to }
+}
+
+/// Moves the end that the pointer holds.
+pub fn Pen.drag(mut p: Pen, x: f32, y: f32, mut r: rule.Ruler, size: f32, face: u8, high: f32, now: u64) needs { rule.Meter } {
+    if !p.held { return }
+    let at = p.byte_at(x, y, mut r, size, face, high)
+    let there = p.around(at)
+    if there.from < p.origin.from {
+        p.anchor = p.origin.to
+        p.caret = there.from
+    } else {
+        p.anchor = p.origin.from
+        p.caret = std.num.max(there.to, p.origin.to)
+    }
+    p.last = .Other
+    p.moved = now
+}
+
+pub fn Pen.let_go(mut p: Pen) { p.held = false }
+
+/// The text as it is seen: with what an input method puts together at the cursor.
+pub fn Pen.shown(p: Pen) -> str {
+    if p.composing == "" { return p.text.clone() }
+    "${p.text[..p.from()]}${p.composing}${p.text[p.to()..]}"
+}
+
+/// Lays the text out for a width, and finds the cursor and the selection in it. A field of one line has
+/// one row that is as long as it needs.
+pub fn Pen.lay(mut p: Pen, mut r: rule.Ruler, size: f32, face: u8, wide: f32) needs { rule.Meter } {
+    let text = p.shown()
+    if p.wide != wide || p.size != size || p.face != face || p.age != r.age { p.rows = [] }
+    p.wide = wide
+    p.size = size
+    p.face = face
+    p.age = r.age
+    if p.rows.len() == 0 || p.laid != text {
+        p.rows = if p.lines { lay.mend(p.rows, p.laid, text, mut r, size, face, wide) } else { [lay.Row { from: 0, to: text.len(), w: r.width(text, size, face) }] }
+    }
+    let caret = if p.composing == "" { p.caret } else { p.from() + p.composing.len() }
+    let row = p.rows[lay.row_of(p.rows, caret)]
+    p.caret_x = r.width(text[row.from..caret], size, face)
+    p.chosen = []
+    let (from, to): (u64, u64) = if p.composing == "" { (p.from(), p.to()) } else { (p.from(), p.from() + p.composing.len()) }
+    if from < to {
+        for i in 0..p.rows.len() {
+            let each = p.rows[i]
+            if each.to < from || each.from >= to { continue }
+            let left = r.width(text[each.from..std.num.max(from, each.from)], size, face)
+            let end = r.width(text[each.from..std.num.min(to, each.to)], size, face)
+            // A line break that is selected can be seen too.
+            if to > each.to { end += size * 0.35 }
+            p.chosen.push(Band { row: i, from: left, to: end })
+        }
+    }
+    if !p.lines {
+        // The cursor stays in view.
+        let most = std.f32.max(0.0, p.rows[0].w + 2.0 - wide)
+        if p.caret_x - p.scroll > wide - 2.0 { p.scroll = p.caret_x + 2.0 - wide }
+        if p.caret_x < p.scroll { p.scroll = p.caret_x }
+        p.scroll = lay.within(p.scroll, 0.0, most)
+    }
+    p.laid = text
+}
+
+/// The row the cursor is in.
+pub fn Pen.caret_row(p: Pen) -> u64 {
+    if p.rows.len() == 0 { return 0 }
+    lay.row_of(p.rows, if p.composing == "" { p.caret } else { p.from() + p.composing.len() })
+}
+
+/// Whether the cursor is on at this moment. It stays on for a while after a move.
+pub fn Pen.lit(p: Pen, now: u64) -> bool { now < p.moved + BLINK || ((now - p.moved) / BLINK) % 2 == 0 }
+
+/// When it next goes on or off.
+pub fn Pen.blinks(p: Pen, now: u64) -> u64 {
+    if now < p.moved { return p.moved + BLINK }
+    p.moved + ((now - p.moved) / BLINK + 1) * BLINK
+}
