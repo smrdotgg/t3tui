@@ -1,0 +1,127 @@
+namespace client_terminals_tests
+
+const NOW: i64 = 1_798_000_000_000
+
+priv fn j(source: str) -> std.json.Value { js.parse(source.replace("'", "\"")) }
+
+/// An app with a thread that is online.
+priv fn start() -> client.Client {
+    let c = client.Client.new(config.Config {}, NOW, 7)
+    c.use_server(config.Server { id: "env-1", base: "http://127.0.0.1:1" })
+    session.opened(mut c, c.session.epoch, "http://127.0.0.1:1")
+    session.heard(mut c, j("{'kind':'snapshot','snapshot':{'projects':[{'id':'p1','title':'shop','workspaceRoot':'/srv/shop'}],'threads':[{'id':'t1','projectId':'p1','title':'One','status':'completed','worktreePath':'/srv/tree','createdAt':'2026-12-01T07:00:00.000Z'}]}}"))
+    while c.settle_one() {}
+    c.out = []
+    c
+}
+
+struct Asked {
+    id: i64
+    tag: str
+    payload: std.json.Value
+}
+
+/// The calls and streams that wait to be done, which are gone after this.
+priv fn calls(mut c: client.Client) -> Vec<Asked> {
+    let out: Vec<Asked> = []
+    for each in std.mem.replace(mut c.out, []) {
+        match each {
+            .Call { id, tag, payload } => out.push(Asked { id, tag: tag.clone(), payload: payload.clone() })
+            .Stream { id, tag, payload } => out.push(Asked { id, tag: tag.clone(), payload: payload.clone() })
+            _ => {}
+        }
+    }
+    out
+}
+
+/// Opens the first terminal, and gives the number of its stream.
+priv fn open(mut c: client.Client) -> i64 {
+    c.toggle_terminal()
+    let id = calls(mut c)[0].id
+    c.streamed(id, j("{'type':'snapshot','snapshot':{'status':'running','history':'$$ ','cols':60,'rows':20}}"))
+    id
+}
+
+test "asks for a terminal with all that its shell needs" {
+    let c = start()
+    c.room_columns = 74
+    c.room_rows = 30
+    c.toggle_terminal()
+    let asked = calls(mut c)
+    assert asked.len() == 1 && asked[0].tag == "terminal.attach"
+    assert js.encode(asked[0].payload) == "{\"threadId\":\"t1\",\"terminalId\":\"term-1\",\"cwd\":\"/srv/tree\",\"worktreePath\":\"/srv/tree\",\"cols\":74,\"rows\":30,\"env\":{\"T3CODE_PROJECT_ROOT\":\"/srv/shop\",\"T3CODE_WORKTREE_PATH\":\"/srv/tree\"},\"restartIfNotRunning\":true,\"maxHistoryBytes\":524288,\"resume\":false}"
+    c.toggle_terminal()
+    assert !c.terminal.on
+    assert c.out.len() == 1 && c.out[0] is .Cancel { .. }
+}
+
+test "a terminal that is there goes on after a lost connection" {
+    let c = start()
+    let _ = open(mut c)
+    assert c.terminal.ready && c.terminal.text(0) == "$$"
+    session.lost(mut c, c.session.epoch, "gone")
+    c.out = []
+    session.opened(mut c, c.session.epoch, "http://127.0.0.1:1")
+    let resumed = false
+    for each in calls(mut c) {
+        if each.tag == "terminal.attach" { resumed = js.bool(each.payload, "resume") }
+    }
+    assert resumed
+}
+
+test "takes the size it is drawn at" {
+    let c = start()
+    let _ = open(mut c)
+    assert c.settling == 0
+    c.fit_terminal(66, 38)
+    assert c.settling != 0
+    assert c.tick(NOW + 90)
+    let asked = calls(mut c)
+    assert asked.len() == 1 && asked[0].tag == "terminal.resize"
+    assert js.int(asked[0].payload, "cols") == 66 && js.int(asked[0].payload, "rows") == 38
+}
+
+test "a long paste is cut between characters, and a failure shows" {
+    let c = start()
+    let _ = open(mut c)
+    let long = "a"
+    for _ in 0i64..40_000 { long.push("😀") }
+    c.send_terminal(long, false)
+    let first = calls(mut c)
+    assert store.units(js.str(first[0].payload, "data")) == 59_999
+    c.replied(first[0].id, act.failure("No"))
+    assert c.terminal.problem == "No"
+    let rest = calls(mut c)
+    assert store.units(js.str(rest[0].payload, "data")) == 20_002
+}
+
+test "what the terminal answers its program is a reply" {
+    let c = start()
+    let id = open(mut c)
+    c.streamed(id, j("{'type':'output','data':'\\u001b[6n'}"))
+    let asked = calls(mut c)
+    assert js.bool(asked[0].payload, "reply")
+    assert js.str(asked[0].payload, "data") == "\x1b[1;3R"
+}
+
+test "a script is typed once the terminal is ready" {
+    let c = start()
+    c.run_script("npm run dev")
+    let id = calls(mut c)[0].id
+    c.streamed(id, j("{'type':'snapshot','snapshot':{'status':'running','history':''}}"))
+    let asked = calls(mut c)
+    assert js.str(asked[0].payload, "data") == " npm run dev\r"
+    c.streamed(id, j("{'type':'snapshot','snapshot':{'status':'running','history':''}}"))
+    c.replied(asked[0].id, act.Reply {})
+    assert calls(mut c).len() == 0
+}
+
+test "a message that begins with ! is run by the shell" {
+    let c = start()
+    c.set_text("!ls -a")
+    assert c.shelling()
+    c.submit(false)
+    assert c.text() == "" && c.terminal.on
+    c.set_text("![x](y)")
+    assert !c.shelling()
+}

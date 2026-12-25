@@ -1,0 +1,111 @@
+/// What can be done with a message: copying it, quoting it, sending it again, and forking from it.
+namespace client
+
+/// Puts a text after what is written, and says so.
+pub fn Client.put(mut c: Client, text: str, said: str) {
+    let before = c.text()
+    let next = if format.trimmed(before).is_empty() { text.clone() } else { "${before[0..glyph.end_trimmed(before)]}\n\n$text" }
+    c.set_text(next)
+    c.told.push(.Compose)
+    c.say(said, false)
+}
+
+priv fn put_again(mut c: Client, move with: act.Args) { c.put(with.a, "It is in your message, to change and send again.") }
+
+pub fn Client.quote(mut c: Client, text: str) {
+    let out = ""
+    let trimmed = format.trimmed(text).to_owned()
+    for line in trimmed.split("\n") {
+        if line.is_empty() { out.push(">\n") } else { out.push("> $line\n") }
+    }
+    out.push("\n")
+    c.put(out, "Quoted in your message.")
+}
+
+priv fn quote_it(mut c: Client, move with: act.Args) { c.quote(with.a) }
+
+priv fn copy_it(mut c: Client, move with: act.Args) { c.copy_text(with.a, with.b) }
+
+/// Adds the copying of a text to what can be done, where there is any.
+pub fn offer_copy(mut out: Vec<Action>, label: str, move value: str, said: str) {
+    let whole = format.clean(value)
+    let text = whole[0..glyph.end_trimmed(whole)].clone()
+    if format.trimmed(text).is_empty() { return }
+    out.push(Action { short: "copy", label: label.clone(), key: "", run: act.Act { run: copy_it, with: act.Args { a: text, b: said.clone() } } })
+}
+
+/// What can be done with a row of the thread, the likeliest first. Of a row that has no source, see
+/// `has_source`, the app offers to copy what it shows.
+pub fn Client.actions(c: Client, item: str) -> Vec<Action> {
+    let out: Vec<Action> = []
+    let slot = c.kept()
+    if slot < 0 { return out }
+    let model: view store.ThreadModel = c.session.kept[slot.to_u64()]
+    let at = model.index_of(item)
+    if at < 0 { return out }
+    let own: view store.Item = model.items[at.to_u64()]
+    let kind: view str = own.kind
+    if is_said(kind) {
+        let plan = kind == "proposed_plan"
+        let source = store.text(own.raw, if plan { "markdown" } else { "text" }).to_owned()
+        offer_copy(mut out, if plan { "Copy plan" } else { "Copy message" }, source.clone(), if plan { "Copied the plan." } else { "Copied the message." })
+        let whole = format.clean(source)
+        let text = whole[0..glyph.end_trimmed(whole)].clone()
+        if !c.read_only() && text != "" {
+            out.push(Action { short: "quote", label: "Quote in your message", key: "", run: act.text(quote_it, text) })
+            if kind == "user_message" {
+                out.push(Action { short: "reuse", label: "Use again in your message", key: "", run: act.text(put_again, text) })
+            }
+        }
+        let how = c.forks_from(item)
+        if !(how is .No) {
+            let label = if how is .Before {
+                "Fork from here, with this as your draft"
+            } else if fork.ends_turn(model, own) {
+                "Fork the thread from here"
+            } else {
+                "Fork the thread after this turn"
+            }
+            out.push(Action { short: "fork", label, key: "", run: act.text(fork_it, item) })
+        }
+    } else if kind == "command_execution" {
+        offer_copy(mut out, "Copy command", store.text(own.raw, "input").to_owned(), "Copied the command.")
+        offer_copy(mut out, "Copy output", store.text(own.raw, "output").to_owned(), "Copied the output.")
+    } else if kind == "file_change" {
+        offer_copy(mut out, "Copy path", store.text(own.raw, "fileName").to_owned(), "Copied the path.")
+        offer_copy(mut out, "Copy diff", store.text(own.raw, "diffStr").to_owned(), "Copied the diff.")
+    }
+    out
+}
+
+/// Whether the server gives the text of such a row. What the others say is only in how an app shows them.
+pub fn has_source(kind: str) -> bool { is_said(kind) || kind == "command_execution" || kind == "file_change" }
+
+/// Whether a row of this kind is something that was said.
+pub fn is_said(kind: str) -> bool {
+    kind == "user_message" || kind == "assistant_message" || kind == "sent_message" || kind == "proposed_plan"
+}
+
+pub fn Client.copy_prompt(mut c: Client) {
+    let slot = c.kept()
+    let last = ""
+    if slot >= 0 {
+        for each in c.session.kept[slot.to_u64()].prompts() { last = each.clone() }
+    }
+    if last == "" { c.say("There is no message to copy.", false) } else { c.copy_text(last, "Copied your last message.") }
+}
+
+pub fn Client.copy_reply(mut c: Client) {
+    let kept = c.kept()
+    let at: i64 = if kept < 0 { -1 } else { c.session.kept[kept.to_u64()].items.len().to_i64() - 1 }
+    while at >= 0 {
+        let item: view store.Item = c.session.kept[kept.to_u64()].items[at.to_u64()]
+        if item.kind == "assistant_message" || item.kind == "proposed_plan" {
+            let text = js.str(item.raw, if item.kind == "proposed_plan" { "markdown" } else { "text" })
+            c.copy_text(text, "Copied the last reply.")
+            return
+        }
+        at -= 1
+    }
+    c.say("There is no reply to copy.", false)
+}

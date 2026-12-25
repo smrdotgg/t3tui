@@ -1,0 +1,187 @@
+namespace around_tests
+
+const NOW: i64 = 1_798_000_000_000
+
+/// JSON with single quotes.
+priv fn j(source: str) -> std.json.Value { js.parse(source.replace("'", "\"")) }
+
+/// So many minutes ago.
+priv fn at(minutes: i64) -> str { when.iso(NOW - minutes * 60_000) }
+
+priv fn thread(id: str, more: str) -> std.json.Value {
+    let v = j("{'id':'$id','projectId':'p1','title':'Thread $id','status':'completed','lineage':{'relationshipToParent':null},'createdAt':'${at(300)}','latestUserMessageAt':'${at(200)}','archivedAt':null,'deletedAt':null}")
+    js.merge(mut v, j("{$more}"))
+    v
+}
+
+/// An app with the thread t1 on screen, whose server can be told apart from this machine.
+priv fn started(ssh: str) -> client.Client {
+    let c = client.Client.new(config.read("{}"), NOW, 7)
+    let server = config.Server { id: "env-1", name: "devbox", base: "http://127.0.0.1:3773", token: "secret", ssh: ssh.clone() }
+    c.config.servers = [server.clone()]
+    c.session = session.Session { on: true, base: server.base.clone(), server, settings: js.empty(), phase: .Online }
+    let projects = js.items([j("{'id':'p1','title':'shop','workspaceRoot':'/home/dev/shop','archivedAt':null}")])
+    let threads = js.items([thread("t1", "")])
+    session.heard(mut c, js.object([("kind", js.s("snapshot")), ("snapshot", js.object([("projects", projects), ("threads", threads)]))]))
+    c.thread = "t1"
+    session.open(mut c, "t1")
+    around.follow(mut c)
+    c.out = []
+    c.out = []
+    c
+}
+
+/// What the app wants done since this was last asked, in a few words each.
+priv fn wanted(mut c: client.Client) -> Vec<str> {
+    let out: Vec<str> = []
+    for each in std.mem.replace(mut c.out, []) {
+        match each {
+            .Call { tag, payload, .. } => out.push("$tag ${js.encode(payload)}")
+            .Stream { tag, payload, .. } => out.push("stream $tag ${js.encode(payload)}")
+            .Copy(text) => out.push("copy $text")
+            .Save => out.push("save")
+            .Work { job, .. } => match job {
+                .Open(url) => out.push("open $url")
+                .Exists(folder) => out.push("exists $folder")
+                .Tunnel { host, port } => out.push("tunnel $host $port")
+                .CloseTunnels => out.push("close tunnels")
+                _ => out.push("work")
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+/// Answers the last call or job.
+priv fn answered(mut c: client.Client, move reply: act.Reply) {
+    let id: i64 = 0
+    for each in c.waiting {
+        if each.id > id { id = each.id }
+    }
+    c.replied(id, reply)
+}
+
+priv fn labels(c: client.Client) -> Vec<str> {
+    let out: Vec<str> = []
+    for each in around.git_actions(c) { out.push(each.label.clone()) }
+    out
+}
+
+test "says why Git refused, as far as the server tells" {
+    let nothing: std.json.Value = .Null
+    let silent = j("{'detail':'Git command exited with a non-zero status.'}")
+    assert around.git_problem("x", j("{'reason':'push_rejected_non_fast_forward','detail':'x'}"), "").contains("Pull first")
+    assert around.git_problem("x", silent, "lint: 2 errors") == "A hook refused: lint: 2 errors"
+    assert around.git_problem("x", silent, "").contains("Try it in a terminal")
+    assert around.git_problem("x", j("{'detail':'Nothing to push.'}"), "") == "Nothing to push."
+    assert around.git_problem("Not connected.", nothing, "") == "Not connected."
+}
+
+test "offers what can be done with the branch, the likeliest first" {
+    let c = started("")
+    assert labels(c) == []
+    let dirty = around.Git { on: true, repository: true, branch: "port-env", has_remote: true, changed: true, files: 2, added: 18, removed: 4 }
+    c.around.git = around.Git { ahead: 1, ahead_of_default: 1, ..dirty.clone() }
+    assert labels(c) == ["Commit…", "Commit and push…", "Commit, push and open a pull request…", "Push 1 commit", "Open a pull request"]
+    c.around.git = around.Git { changed: false, behind: 3, ..dirty.clone() }
+    assert labels(c) == ["Pull 3 commits"]
+    c.around.git = around.Git { behind: 1, ..dirty.clone() }
+    assert labels(c) == ["Commit…", "Pull 1 commit"]
+    c.around.git = around.Git { changed: false, ahead: 1, ahead_of_default: 1, ..dirty.clone() }
+    c.around.request = around.PullRequest { on: true, number: 7, state: "open" }
+    assert labels(c) == ["Push 1 commit"]
+    assert around.changes(c).is_none()
+}
+
+test "a Git action goes on in its folder, and says how it went" {
+    let c = started("")
+    c.around.folder = "/home/dev/shop"
+    c.around.git = around.Git { on: true, repository: true, branch: "port-env", has_remote: true, ahead: 1 }
+    let all = around.git_actions(c)
+    c.run(all[0].run.clone())
+    assert around.doing(c) == "Pushing"
+    let asked = wanted(mut c)
+    assert asked.len() == 1
+    assert asked[0].starts_with("stream git.runStackedAction {\"actionId\":\"")
+    assert asked[0].ends_with("\",\"cwd\":\"/home/dev/shop\",\"action\":\"push\",\"expectedBranch\":\"port-env\",\"threadId\":\"t1\",\"projectId\":\"p1\"}")
+    // One at a time in a folder.
+    c.run(all[0].run.clone())
+    assert wanted(mut c).len() == 0
+    let stream = c.streams[c.streams.len() - 1].id
+    c.streamed(stream, j("{'kind':'phase_started','label':'Pushing to origin...'}"))
+    assert around.doing(c) == "Pushing to origin"
+    c.streamed(stream, j("{'kind':'action_finished','result':{'toast':{'title':'Pushed','description':'1 commit'}}}"))
+    // Something else is on screen by then.
+    c.around.folder = "/home/dev/other"
+    c.replied(stream, act.Reply {})
+    assert c.toast.text == "shop: Pushed · 1 commit"
+    c.around.folder = "/home/dev/shop"
+    assert around.doing(c) == ""
+    c.run(all[0].run.clone())
+    let next = c.streams[c.streams.len() - 1].id
+    c.streamed(next, j("{'kind':'hook_output','text':' lint: 2 errors '}"))
+    c.replied(next, act.failure("Git command exited with a non-zero status."))
+    assert c.toast.text == "A hook refused: lint: 2 errors"
+    assert c.toast.bad
+}
+
+test "opens only web links, and says what became of them" {
+    let c = started("")
+    around.open_link(mut c, "file:///etc/passwd")
+    around.open_link(mut c, "javascript:alert(1)")
+    assert wanted(mut c).len() == 0
+    around.visit(mut c, "https://github.com/x/y/pull/7")
+    assert wanted(mut c) == ["open https://github.com/x/y/pull/7"]
+    answered(mut c, act.Reply { on: true })
+    assert c.toast.text == "Opening it in your browser."
+    around.visit(mut c, "https://github.com/x/y/pull/7")
+    let _ = wanted(mut c)
+    answered(mut c, act.Reply {})
+    assert wanted(mut c) == ["copy https://github.com/x/y/pull/7"]
+    around.visit(mut c, "#part")
+    assert wanted(mut c) == ["copy #part"]
+}
+
+test "a server on another machine is reached through SSH" {
+    let c = started("dev@devbox")
+    around.visit(mut c, "http://localhost:5173")
+    assert c.toast.text == "Reaching port 5173 through SSH."
+    assert wanted(mut c) == ["tunnel dev@devbox 5173"]
+    answered(mut c, act.Reply { text: "http://127.0.0.1:40001" })
+    assert wanted(mut c) == ["open http://127.0.0.1:40001/"]
+    // The way is open: nothing to say of it.
+    c.toast = client.Toast {}
+    around.visit(mut c, "http://localhost:5173")
+    assert !c.toast.on
+    let _ = wanted(mut c)
+    answered(mut c, act.failure("ssh ended."))
+    assert c.toast.text == "ssh ended." && c.toast.bad
+    around.stop(mut c)
+    assert wanted(mut c) == ["close tunnels"]
+}
+
+test "a file opens in the editor, where the way to it is known" {
+    let c = started("dev@devbox")
+    around.visit(mut c, "/home/dev/shop/src/port.ts:12:3")
+    assert wanted(mut c) == ["open vscode://vscode-remote/ssh-remote+dev%40devbox/home/dev/shop/src/port.ts:12:3"]
+    c.config.editor = "idea"
+    around.visit(mut c, "/home/dev/shop/src/port.ts")
+    assert wanted(mut c) == ["copy /home/dev/shop/src/port.ts"]
+    c.config.editor = "gone"
+    assert around.editor(c) == "vscode"
+}
+
+test "names the port and the kind of a link" {
+    let c = started("")
+    for (link, out) in [
+        ("http://localhost", "open http://localhost:80/"),
+        ("http://127.0.0.1:8080", "open http://localhost:8080/"),
+        ("http://[::1]:99", "open http://localhost:99/"),
+        ("https://localhost:8443", "open https://localhost:8443"),
+        ("http://example.com:81/a?b#c", "open http://example.com:81/a?b#c"),
+    ] {
+        around.visit(mut c, link)
+        assert wanted(mut c) == [out.clone()]
+    }
+}

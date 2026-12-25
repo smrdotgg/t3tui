@@ -1,0 +1,98 @@
+namespace usage_state_tests
+
+const NOW: i64 = 1_800_000_000_000
+
+/// A client that is connected to a server.
+priv fn online(settings: str) -> client.Client {
+    let c = client.Client.new(config.read("{\"usage\":\"tokens:7:time\"}"), NOW, 1)
+    c.session.on = true
+    c.session.phase = .Online
+    c.session.settings = js.parse(settings)
+    c
+}
+
+priv fn calls(c: client.Client) -> Vec<str> {
+    let out: Vec<str> = []
+    for each in c.out {
+        if each is .Call { tag, payload, .. } { out.push("$tag ${js.encode(payload)}") }
+    }
+    out
+}
+
+/// Answers the first call that waits, and forgets what else was asked for.
+priv fn reply(mut c: client.Client, move with: act.Reply) {
+    for each in std.mem.replace(mut c.out, []) {
+        if each is .Call { id, .. } {
+            c.replied(id, with)
+            return
+        }
+    }
+}
+
+priv fn summary(more: str) -> act.Reply { act.Reply { json: js.parse("{\"contractVersion\":6,\"untilDay\":\"2027-01-15\"$more}") } }
+
+const READING: str = ",\"sources\":[{\"status\":\"ok\",\"refreshing\":true}]"
+
+test "opens as it was left, and remembers what it is on" {
+    let c = online("{}")
+    assert c.usage.metric == .Tokens && c.usage.days == 7 && c.usage.by_time
+    let odd = usage.Usage.of("money:8")
+    assert odd.metric == .Cost && odd.days == 30 && !odd.by_time
+    usage.show(mut c, .Cost)
+    assert c.usage.open && c.config.usage == "cost:7:time"
+    usage.next(mut c, -1)
+    assert c.config.usage == "limits:7:time"
+}
+
+test "shows the last reading first while the server reads on" {
+    let c = online("{}")
+    usage.show(mut c, .Cost)
+    assert usage.loading(c) && calls(c).len() == 1 && calls(c)[0].contains("\"provisional\":true")
+    reply(mut c, summary(READING))
+    assert usage.summary(c).is_some() && calls(c).len() == 1 && calls(c)[0].contains("\"maxStaleMs\":300000")
+    reply(mut c, summary(READING))
+    assert usage.loading(c) && calls(c)[0].contains("\"awaitRefresh\":true")
+    reply(mut c, summary(READING))
+    assert !usage.loading(c) && calls(c).is_empty()
+    // It is kept for a while, and read again when asked.
+    usage.set(mut c, .Tokens)
+    assert calls(c).is_empty()
+    usage.refresh(mut c)
+    assert calls(c).len() == 1 && calls(c)[0].contains("\"awaitRefresh\":true")
+}
+
+test "a reading does not go on with another server" {
+    let c = online("{}")
+    usage.show(mut c, .Cost)
+    c.session.server.id = "other"
+    reply(mut c, summary(READING))
+    assert calls(c).is_empty() && !usage.loading(c) && usage.summary(c).is_none()
+}
+
+test "says why there is nothing to see" {
+    let c = online("{}")
+    usage.show(mut c, .Cost)
+    reply(mut c, act.Reply { failed: true, problem: "No.", sent: js.parse("{\"_tag\":\"EnvironmentAuthorizationError\"}") })
+    assert c.usage.error.contains("paired without permission")
+    usage.refresh(mut c)
+    reply(mut c, act.Reply { json: js.parse("{\"contractVersion\":7}") })
+    assert c.usage.error.contains("t3tui update") && !usage.loading(c)
+}
+
+test "asks whose files may be read, and saves the rest of the entry as it was" {
+    let c = online("{\"providerInstances\":{\"claude\":{\"driver\":\"claudeAgent\",\"displayName\":\"Mine\"}}}")
+    c.session.providers = store.read_providers(js.list(js.parse("{\"all\":[{\"instanceId\":\"claude\",\"enabled\":true},{\"instanceId\":\"codex\",\"enabled\":true}]}"), "all"))
+    usage.show(mut c, .Cost)
+    reply(mut c, summary(",\"accessRequests\":[{\"instanceId\":\"claude\",\"driver\":\"claudeAgent\"},{\"instanceId\":\"codex\",\"driver\":\"codex\"},{\"instanceId\":\"gone\",\"driver\":\"grok\"}]"))
+    assert usage.asked(c).len() == 2
+    c.usage.toggle("codex")
+    usage.answer(mut c, true)
+    assert c.usage.answering
+    assert calls(c) == ["server.updateSettings {\"patch\":{},\"providerInstanceMutation\":{\"operation\":\"upsert\",\"instanceId\":\"claude\",\"instance\":{\"driver\":\"claudeAgent\",\"displayName\":\"Mine\",\"usageAccess\":\"allowed\"}}}"]
+    reply(mut c, act.Reply {})
+    assert calls(c) == ["server.updateSettings {\"patch\":{},\"providerInstanceMutation\":{\"operation\":\"upsert\",\"instanceId\":\"codex\",\"instance\":{\"driver\":\"codex\",\"usageAccess\":\"denied\"}}}"]
+    reply(mut c, act.Reply {})
+    assert !c.usage.answering && calls(c).len() == 1 && calls(c)[0].contains("\"awaitRefresh\":true")
+}
+
+test "counts sessions" { assert usage.counted(1) == "1 session" && usage.counted(12_345) == "12,345 sessions" }

@@ -1,0 +1,37 @@
+namespace client_tests
+
+priv fn small(now: i64) -> client.Client { client.Client.new(config.Config {}, now, 1) }
+
+priv fn count(mut c: client.Client, move _w: act.Args) { c.recall += 1 }
+
+test "a repeated timer goes once after a sleep" {
+    let c = small(1_000)
+    let _ = c.every(1_000, act.of(count))
+    c.set_clock(3_600_000)
+    c.tick(3_600_000)
+    assert c.recall == 0
+    assert c.next_at() == 3_601_000
+}
+
+test "timers go on when the clock was set back" {
+    let c = small(9_000_000)
+    let _ = c.after(500, act.of(count))
+    c.set_clock(1_000_000)
+    assert c.now == 1_000_000
+    assert c.next_at() == 1_000_500
+    // A little is only another reading of the same clock.
+    c.set_clock(999_900)
+    assert c.now == 1_000_000
+}
+
+priv fn ended_as(mut c: client.Client, move _w: act.Args, move reply: act.Reply) { c.say("${reply.failed} ${reply.problem}", false) }
+
+test "a stream that ends without a reason did what it was to do" {
+    let c = small(1_000)
+    for (reason, said) in [("", "false "), ("Gone.", "true Gone.")] {
+        let id = c.stream("x", js.empty(), act.Take { run: |_c, move _w, move _i| {}, with: act.Args {} }, act.Then { run: ended_as, with: act.Args {} })
+        c.hear(.Ended { id, reason: reason.clone() })
+        while c.settle_one() {}
+        assert c.toast.text == said
+    }
+}

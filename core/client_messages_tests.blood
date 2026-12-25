@@ -1,0 +1,130 @@
+namespace client_messages_tests
+
+const NOW: i64 = 1_798_000_000_000
+
+priv fn start() -> client.Client {
+    let c = client.Client.new(config.Config {}, NOW, 7)
+    c.out = []
+    c
+}
+
+/// Has a thread with these rows on screen, as JSON lists.
+priv fn talk(mut c: client.Client, rows: str, runs: str) {
+    let m = store.ThreadModel.new("t1", 0)
+    assert m.apply(js.parse("{\"kind\":\"snapshot\",\"projection\":{\"thread\":{\"id\":\"t1\"},\"runs\":$runs,\"visibleTurnItems\":$rows}}"))
+    c.session.on = true
+    c.session.phase = .Online
+    c.session.kept.push(m)
+    c.thread = "t1"
+}
+
+priv fn row(kind: str, id: str, run: str, more: str) -> str {
+    "{\"visibility\":\"local\",\"item\":{\"id\":\"$id\",\"type\":\"$kind\",\"runId\":\"$run\",\"status\":\"completed\"$more}}"
+}
+
+const RUNS: str = "[{\"id\":\"r1\",\"status\":\"completed\"},{\"id\":\"r2\",\"status\":\"completed\"}]"
+
+struct Asked {
+    id: i64
+    tag: str
+    text: str
+}
+
+/// The calls and the jobs that wait to be done, which are gone after this.
+priv fn asked(mut c: client.Client) -> Vec<Asked> {
+    let out: Vec<Asked> = []
+    for each in std.mem.replace(mut c.out, []) {
+        match each {
+            .Call { id, tag, payload } => out.push(Asked { id, tag: tag.clone(), text: js.encode(payload) })
+            .Work { id, job } => match job {
+                .Download { path } => out.push(Asked { id, tag: "download", text: path.clone() })
+                .Shelve { name, .. } => out.push(Asked { id, tag: "shelve", text: name.clone() })
+                .Open(path) => out.push(Asked { id, tag: "open", text: path.clone() })
+                _ => {}
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+test "an image that was sent is opened, or its path is said" {
+    let c = start()
+    talk(mut c, "[]", "[]")
+    c.open_sent("att-1", "cat.png")
+    let first = asked(mut c)
+    assert first.len() == 1 && first[0].tag == "assets.createUrl" && first[0].text.contains("att-1")
+    c.replied(first[0].id, act.Reply { json: js.parse("{\"relativeUrl\":\"/a/1\"}") })
+    let second = asked(mut c)
+    assert second.len() == 1 && second[0].tag == "download"
+    c.replied(second[0].id, act.Reply { bytes: [1, 2] })
+    let third = asked(mut c)
+    assert third.len() == 1 && third[0].tag == "shelve" && third[0].text == "cat.png"
+    c.replied(third[0].id, act.Reply { text: "/tmp/x/cat.png" })
+    let last = asked(mut c)
+    assert last.len() == 1 && last[0].tag == "open" && last[0].text == "/tmp/x/cat.png"
+    c.replied(last[0].id, act.Reply { on: false })
+    assert c.toast.bad && c.toast.text == "There is no screen here to show it on. It is at /tmp/x/cat.png"
+}
+
+test "output that was held back is asked for once" {
+    let c = start()
+    talk(mut c, "[]", "[]")
+    c.want_output("i1")
+    c.want_output("i1")
+    assert asked(mut c).len() == 1
+}
+
+test "changes that come after others were asked for are left out" {
+    let c = start()
+    talk(mut c, "[]", "[]")
+    c.show_diff(.Files)
+    let first = asked(mut c)
+    assert first.len() == 1 && c.viewer.title == "Uncommitted changes"
+    c.show_diff(.Thread)
+    assert c.viewer.title == "Changes in this thread"
+    c.replied(first[0].id, act.failure("No git here."))
+    assert c.viewer.error == ""
+    c.show_diff(.Files)
+    c.replied(asked(mut c)[0].id, act.failure("No git here."))
+    assert c.viewer.error == "No git here."
+}
+
+test "a fork from a reply asks for the turn it is in" {
+    let c = start()
+    talk(mut c, "[${row("user_message", "a", "r1", ",\"createdBy\":\"user\",\"text\":\"a\"")},${row("assistant_message", "b", "r1", ",\"text\":\"b\"")}]", RUNS)
+    c.fork("b")
+    assert c.forking
+    let first = asked(mut c)
+    assert first.len() == 1 && first[0].text.contains("\"type\":\"thread.fork\"") && first[0].text.contains("\"runId\":\"r1\"")
+    // Only one goes on at a time.
+    c.fork("b")
+    assert c.out.len() == 0
+    c.replied(first[0].id, act.failure("It is gone."))
+    assert !c.forking && c.toast.bad && c.toast.text == "It is gone."
+}
+
+test "a fork from one's own message waits for what was sent with it" {
+    let c = start()
+    let sent = ",\"createdBy\":\"user\",\"text\":\"Look\",\"attachments\":[{\"id\":\"f1\",\"type\":\"image\",\"name\":\"cat.png\",\"mimeType\":\"image/png\"}]"
+    talk(mut c, "[${row("user_message", "a", "r1", ",\"createdBy\":\"user\",\"text\":\"a\"")},${row("assistant_message", "b", "r1", ",\"text\":\"b\"")},${row("user_message", "c", "r2", sent)}]", RUNS)
+    c.fork("c")
+    let first = asked(mut c)
+    assert first.len() == 2 && first[0].text.contains("\"runId\":\"r1\"") && first[1].tag == "assets.createUrl"
+    assert c.forked.text == "Look" && c.forked.left == 2
+    c.replied(first[1].id, act.failure("Gone."))
+    assert c.forking && c.forked.missing.len() == 1 && c.forked.missing[0] == "cat.png"
+    c.replied(first[0].id, act.Reply {})
+    assert !c.forking && c.forked.serial == 0
+}
+
+test "there is no fork while the server is away" {
+    let c = start()
+    talk(mut c, "[]", "[]")
+    c.session.phase = .Offline
+    c.fork("a")
+    assert !c.forking && c.toast.text == "Not connected."
+    c.session.phase = .Online
+    c.pick_fork()
+    assert c.toast.text == "There is no message to fork from yet."
+}

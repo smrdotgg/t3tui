@@ -1,0 +1,132 @@
+/// The keys of the folder browser, and of the field that its path is typed in.
+namespace app
+
+/// The path in the field is another than it was.
+pub fn App.path_typed(mut a: App) {
+    browse.typed(mut a.client, a.path.value.clone(), a.path.at_end())
+    // It may have started over.
+    if a.path.value != a.client.browser.typed { a.to_path() }
+}
+
+/// Shows the path of the client's browser, with the cursor after it.
+priv fn App.to_path(mut a: App) { a.path.load(a.client.browser.typed) }
+
+/// Names a new folder in the one that is open.
+pub fn App.name_folder(mut a: App) {
+    browse.name(mut a.client)
+    a.to_path()
+}
+
+/// Goes back from that. False when no folder was being named.
+pub fn App.unname_folder(mut a: App) -> bool {
+    let named = browse.unname(mut a.client)
+    if named { a.to_path() }
+    named
+}
+
+/// Goes into the highlighted folder.
+priv fn App.enter_folder(mut a: App) {
+    let at = a.client.browser.at
+    let leaf = browse.parts(a.path.value).leaf
+    if a.client.browser.is_at(at, "folder") || a.client.browser.is_at(at, "place") || a.client.browser.is_at(at, "new") {
+        a.choose_folder(at)
+    } else if a.client.browser.is_at(at, "add") && leaf != "" {
+        browse.enter_folder(mut a.client, leaf)
+    } else {
+        a.client.browser.move_by(1, false)
+    }
+}
+
+/// Takes a path that was copied: a whole one takes the place of what is there.
+priv fn App.paste_path(mut a: App, value: str) {
+    let path = browse.pasted_path(value)
+    if path == "" { return }
+    if browse.rooted(path) {
+        browse.go(mut a.client, path, .None)
+    } else {
+        a.path.insert(path)
+        a.path_typed()
+    }
+}
+
+/// A key while the browser is open, those of its field too. False for one that does nothing here.
+pub fn App.browser_key(mut a: App, key: keys.Key) -> bool {
+    if key.name is .Escape {
+        if a.client.browser.busy || !a.unname_folder() { a.client.browser.on = false }
+        return true
+    }
+    if pastes(key) {
+        a.client.work(.Clipboard, act.back("path"))
+        return true
+    }
+    a.folder_key(key)
+}
+
+priv fn App.folder_key(mut a: App, key: keys.Key) -> bool {
+    if a.client.browser.busy { return true }
+    let value = a.path.value.clone()
+    let typed = browse.parts(value)
+    let plain = !key.shift && !key.ctrl && !key.alt
+    let at_end = plain && a.path.at_end()
+    if key.name is .Paste {
+        a.paste_path(key.text)
+    } else if key.name is .Enter | .Newline {
+        // Enter inside a burst ends a pasted line, and says nothing about the row.
+        if key.alone { a.choose_folder(a.client.browser.at) }
+    } else if key.is("alt+n") {
+        a.name_folder()
+    } else if (key.name is .Backspace) && at_end && typed.leaf == "" && a.client.browser.naming {
+        let _ = a.unname_folder()
+    } else if (key.name is .Tab) && !key.shift {
+        a.enter_folder()
+    } else if (key.name is .Tab) || key.is("alt+up") {
+        browse.rise(mut a.client)
+    } else if (key.name is .Up) || key.is("ctrl+p") {
+        a.client.browser.move_by(-1, true)
+    } else if (key.name is .Down) || key.is("ctrl+n") {
+        a.client.browser.move_by(1, true)
+    } else if key.name is .PageUp | .PageDown {
+        a.client.browser.move_by(if key.name is .PageUp { -8 } else { 8 }, false)
+    } else if (key.name is .Right) && at_end {
+        if !a.client.browser.is_at(a.client.browser.at, "add") || typed.leaf != "" { a.enter_folder() }
+    } else if (key.name is .Left) && at_end && a.client.browser.can_rise() {
+        browse.rise(mut a.client)
+    } else if (key.name is .Backspace) && at_end && value != "" && typed.leaf == "" && !(a.client.browser.state() is .Missing) {
+        // From the top or the home folder, on to the list of places.
+        if browse.above(typed.folder) == "" { browse.go(mut a.client, "", .None) } else { browse.rise(mut a.client) }
+    } else if key.is("alt+a") {
+        a.path.select_all()
+    } else if !key.is("ctrl+k") {
+        return a.edit_path(key)
+    }
+    true
+}
+
+/// Does what a row is for.
+pub fn App.choose_folder(mut a: App, at: i64) {
+    let named = a.client.browser.naming
+    browse.choose(mut a.client, at)
+    if a.client.browser.naming && !named { a.to_path() }
+}
+
+/// What a key does to the text of the field.
+priv fn App.edit_path(mut a: App, key: keys.Key) -> bool {
+    if key.types() && a.path.has_selection() {
+        // What is left when the chosen text is gone counts as typed, before what takes its place.
+        a.path.insert("")
+        a.path_typed()
+    }
+    let did = a.path.key(key)
+    if did.changed { a.path_typed() }
+    did.took
+}
+
+/// What the clipboard held goes where the terminal's own paste would.
+pub fn App.path_pasted(mut a: App, move with: act.Args) {
+    if !with.on {
+        a.client.say(with.b, true)
+        return
+    }
+    if a.client.browser.on { let _ = a.folder_key(keys.Key { name: .Paste, text: with.b }) }
+    a.redraw()
+}

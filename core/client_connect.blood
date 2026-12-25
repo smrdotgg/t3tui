@@ -1,0 +1,235 @@
+/// Connecting to a server, and what it says.
+namespace client
+
+const ARM_MS: i64 = 500
+
+/// How often the client looks whether the limits on screen are old, in ms.
+const FRESHEN_MS: i64 = 30_000
+
+/// Starts with a server, or asks for one.
+pub fn Client.start(mut c: Client, server: Option<config.Server>) {
+    if server is .Some(found) { c.use_server(found.clone()) } else { c.ask_server("") }
+}
+
+/// Starts all that a client does in an app that a person uses. `left` is what another app left, for
+/// this one to go on from, or null: see `Client.left`.
+pub fn Client.begin(mut c: Client, server: Option<config.Server>, left: std.json.Value) {
+    let _ = c.every(FRESHEN_MS, act.of(freshen))
+    if c.updating {
+        c.look_for_updates()
+        let _ = c.every(when.HOUR, act.of(look_again))
+    }
+    c.work(.Editors, act.Then { run: editors_told, with: act.Args {} })
+    c.start(server)
+    if !(left is .Null) { c.resume(left) }
+}
+
+priv fn freshen(mut c: Client, move _with: act.Args) {
+    usage.keep_fresh(mut c)
+    // The ages of the threads.
+    c.redraw()
+}
+
+priv fn look_again(mut c: Client, move _with: act.Args) { c.look_for_updates() }
+
+priv fn editors_told(mut c: Client, move _with: act.Args, move reply: act.Reply) {
+    let found: Vec<str> = []
+    for i in 0..js.size(reply.json) {
+        found.push(js.text(reply.json.at(i) catch { _ => continue }))
+    }
+    c.local_editors = found
+    c.redraw()
+}
+
+/// Looks at the time zone of this computer, for the days of the usage view and the hours of a snooze: at
+/// first, every hour, and when it is due to change.
+pub fn Client.keep_zone(mut c: Client, now: i64) needs { std.sys.Env, std.sys.Fs, std.sys.Clock, zone.ZoneSys } {
+    if now < c.zone_at && (c.local.changes_at == 0 || now < c.local.changes_at) { return }
+    c.zone = usage.Zone.here(zone.time_zone(), now)
+    c.local = zone.Local.here(now)
+    c.zone_at = now + when.HOUR
+    c.redraw()
+}
+
+/// Takes what the connection said.
+pub fn Client.hear(mut c: Client, move event: net.Event) {
+    match move event {
+        .Opened { epoch, base } => session.opened(mut c, epoch, base)
+        .Lost { epoch, reason } => session.lost(mut c, epoch, reason)
+        .Blocked { epoch, problem } => session.blocked(mut c, epoch, problem)
+        .Reply { id, reply } => c.replied(id, reply)
+        .Item { id, value } => c.streamed(id, value)
+        // One that ends without a reason did all that it was to do.
+        .Ended { id, reason } => c.replied(id, act.Reply { failed: reason != "", problem: reason })
+    }
+}
+
+pub fn Client.ask_server(mut c: Client, error: str) {
+    c.connect = Connect { on: true, error: error.clone() }
+    c.picker.on = false
+    c.browser.on = false
+    c.redraw()
+}
+
+pub fn Client.use_server(mut c: Client, move server: config.Server) {
+    session.stop(mut c)
+    c.notices.stop()
+    c.connect = Connect {}
+    c.browser.on = false
+    c.thread = ""
+    c.terminal = pane.Terminal.none()
+    around.reset(mut c)
+    c.usage.open = false
+    c.panel = Panel {}
+    c.draft = Draft {}
+    c.asked = []
+    c.told.push(.Served)
+    if c.config.last != server.id {
+        c.config.last = server.id.clone()
+        c.save()
+    }
+    session.start(mut c, server)
+    c.redraw()
+}
+
+/// Pairs with what is typed: a link, an address and a code, or an SSH host.
+pub fn Client.submit_connect(mut c: Client) {
+    if !c.connect.on || c.connect.busy { return }
+    let text = "${format.trimmed(c.connect.typed)}"
+    if text == "" { return }
+    c.connect.busy = true
+    c.connect.error = ""
+    c.redraw()
+    if c.connect.link != "" {
+        if link.parse_pairing(c.connect.link) is .Some(known) {
+            let job: fx.Job = .PairSsh { host: text, base: known.base.clone(), code: known.code.clone() }
+            c.work(job, act.Then { run: paired, with: act.Args {} })
+        } else {
+            c.connect.busy = false
+        }
+        return
+    }
+    if link.parse_pairing(text) is .Some(given) && given.code != "" {
+        let job: fx.Job = .Pair { base: given.base.clone(), code: given.code.clone() }
+        c.work(job, act.Then { run: paired_there, with: act.Args { a: text, b: given.base.clone() } })
+        return
+    }
+    if text.contains("://") || text.contains(" ") {
+        c.connect.busy = false
+        c.connect.error = "That link has no pairing code. Run `t3 pair` on the server for a new one."
+        return
+    }
+    c.work(.PairSsh { host: text, base: "", code: "" }, act.Then { run: paired, with: act.Args {} })
+}
+
+priv fn paired_there(mut c: Client, move with: act.Args, move reply: act.Reply) {
+    if reply.failed && remote.is_loopback(with.b) && c.connect.on {
+        // The address is the server's own name for itself: reach it the way the user does.
+        c.connect = Connect { on: true, link: with.a.clone() }
+        c.redraw()
+        return
+    }
+    paired(mut c, with, reply)
+}
+
+priv fn paired(mut c: Client, move _with: act.Args, move reply: act.Reply) {
+    // Another server was chosen meanwhile.
+    if !c.connect.on { return }
+    c.connect.busy = false
+    c.redraw()
+    if reply.failed {
+        c.connect.error = reply.problem.clone()
+        return
+    }
+    let server = config.Server.from_json(reply.json)
+    c.config.remember(server.clone())
+    c.save()
+    c.use_server(server)
+}
+
+/// Brings what is open in line with what changed: the first thread, and what needs an answer.
+pub fn Client.settle(mut c: Client) {
+    if !c.session.on || !c.session.shell.ready { return }
+    if c.thread == "" && !c.draft.on {
+        let thread = std.mem.replace(mut c.resuming_thread, "")
+        let terminal = std.mem.replace(mut c.resuming_terminal, "")
+        let rows = c.ordered()
+        if c.session.shell.row_at(thread) >= 0 {
+            c.open_thread(thread)
+            if terminal != "" { c.open_terminal(terminal, "", false) }
+        } else if rows.len() > 0 {
+            let id = c.session.shell.threads[rows[0].to_u64()].id().to_owned()
+            c.open_thread(id)
+        } else {
+            c.new_thread("")
+        }
+    }
+    if c.draft.on && js.str(c.draft.model, "instanceId") == "" {
+        c.draft.model = c.default_model(c.draft.project_id)
+        if c.draft.runtime_mode == "" { c.draft.runtime_mode = js.str(c.session.settings, "defaultRuntimeMode") }
+    }
+    c.sync_panel()
+}
+
+pub fn Client.sync_panel(mut c: Client) {
+    let id = ""
+    let kind: store.AskKind = .Input
+    let at = c.kept()
+    if at >= 0 && c.session.kept[at.to_u64()].pending_request() is .Some(found) {
+        let (request, item): (str, i64) = found
+        id = request
+        if c.session.kept[at.to_u64()].items[item.to_u64()].kind == "approval_request" { kind = .Approval }
+    }
+    if id == "" {
+        c.panel = Panel {}
+        return
+    }
+    if c.panel.on && c.panel.request_id == id { return }
+    c.panel = Panel { on: true, request_id: id, kind, answers: js.empty(), armed_at: c.now + ARM_MS }
+    c.close_completions()
+}
+
+pub fn Client.on_screen(c: Client, id: str) -> bool { c.focused && !c.usage.open && c.thread != "" && c.thread == id }
+
+/// A thread's row is new, or changed. `at` is where it is in the shell.
+pub fn Client.noticed(mut c: Client, at: u64) {
+    let attention = c.session.shell.threads[at].attention()
+    let id = c.session.shell.threads[at].id().to_owned()
+    if c.on_screen(id) && (attention is .Done || attention is .Failed) { session.visit(mut c, id) }
+    if c.notices.noticed(c.session.shell.threads[at], c.now) { c.ring(id) }
+    c.await_notices()
+}
+
+priv fn Client.ring(mut c: Client, id: str) {
+    if !c.on_screen(id) { c.told.push(.Ring(id.clone())) }
+}
+
+priv fn Client.await_notices(mut c: Client) {
+    c.cancel(c.notice_timer)
+    let next = c.notices.next_at()
+    c.notice_timer = if next == 0 { 0 } else { c.after(next - c.now, act.of(notices_due)) }
+}
+
+priv fn notices_due(mut c: Client, move _with: act.Args) {
+    c.notice_timer = 0
+    for id in c.notices.due(c.session.shell, c.now) { c.ring(id) }
+    c.await_notices()
+}
+
+/// Whether the app has the focus of its computer: what finished in the thread on screen is then seen.
+pub fn Client.set_focused(mut c: Client, focused: bool) {
+    c.focused = focused
+    if !focused || c.thread == "" { return }
+    let at = c.session.shell.row_at(c.thread)
+    if at < 0 { return }
+    let state = c.session.shell.threads[at.to_u64()].attention()
+    if state is .Done || state is .Failed { session.visit(mut c, c.thread.clone()) }
+}
+
+pub fn Client.copy_text(mut c: Client, value: str, said: str) {
+    c.out.push(.Copy(value.clone()))
+    c.say(said, false)
+}
+
+/// Opens an address or a file on this machine. `then` hears in `on` whether it could.
+pub fn Client.open(mut c: Client, url: str, move then: act.Then) { c.work(.Open(url.clone()), then) }

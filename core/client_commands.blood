@@ -1,0 +1,197 @@
+/// The commands for all that a client can do, for an app to list, to give a key, or to put on a button.
+/// Each is an act of its own, and those that belong together come in one list. An app says with `keys`
+/// what its shortcut is for the name of a command, or "", and adds the commands that only it has.
+namespace client
+
+/// A command as a list shows it.
+pub fn command_of(label: str, end: str, move run: act.Act) -> Choice { Choice { label: label.clone(), end: end.clone(), run } }
+
+const LISTED: [store.Section; 5] = [.Pinned, .Active, .Working, .Snoozed, .Settled]
+/// How many threads leave the commands in reach below them.
+const FEW: u64 = 6
+
+/// Every thread, to go to one, or only the first `FEW`.
+pub fn Client.thread_choices(c: Client, few: bool) -> Vec<Choice> from {} {
+    let out: Vec<Choice> = []
+    for section in LISTED {
+        for at in c.session.shell.section(section, c.now) {
+            if few && out.len() == FEW { break }
+            let i = at.to_u64()
+            let label = format.clean("${c.session.shell.threads[i].title()}")
+            let detail = c.project_name(c.session.shell.threads[i].project_id())
+            let id = "${c.session.shell.threads[i].id()}"
+            out.push(Choice { label, detail, end: if section is .Pinned | .Active { "" } else { section.name() }, run: act.text(chose_thread, id) })
+        }
+    }
+    out
+}
+
+/// The way back from a side chat or an agent, and to new threads.
+pub fn Client.new_commands(c: Client, keys: fn(str) -> str) -> Vec<Choice> from {} {
+    let out: Vec<Choice> = []
+    let parent = c.parent()
+    if parent != "" {
+        let name = format.clean(c.title_of(parent))
+        if name == "" { name = "the main thread" }
+        out.push(command_of("Back to $name", keys("back"), act.text(chose_thread, parent)))
+    }
+    out.push(command_of("New thread", keys("new"), act.of(chose_new_thread)))
+    if c.session.on && c.session.shell.projects.len() > 1 { out.push(command_of("New thread in…", "", act.of(chose_pick_project))) }
+    out
+}
+
+/// What the next message is sent with.
+pub fn Client.model_commands(c: Client, keys: fn(str) -> str) -> Vec<Choice> from {} {
+    [
+        command_of("Change model", keys("model"), act.of(chose_pick_model)),
+        command_of("Change model options", keys("options"), act.of(chose_pick_options)),
+        command_of("Change permissions", keys("mode"), act.of(chose_pick_mode)),
+        command_of(if c.planning() { "Leave plan mode" } else { "Plan mode" }, keys("plan"), act.of(chose_planning)),
+    ]
+}
+
+/// For the thread on screen. None for one that is not started.
+pub fn Client.thread_commands(c: Client, keys: fn(str) -> str) -> Vec<Choice> from {} {
+    let out: Vec<Choice> = []
+    if c.thread == "" { return out }
+    let id = c.thread.clone()
+    let settled = false
+    let snoozed = false
+    let pinned = false
+    if c.session.shell.row(id) is .Some(row) {
+        let section = row.section(c.now)
+        settled = section is .Settled
+        snoozed = section is .Snoozed
+        pinned = store.text(row.raw, "pinnedAt") != ""
+    }
+    let at = c.kept()
+    let queued = at >= 0 && c.session.kept[at.to_u64()].queued().len() > 0
+    if c.plan_ready() >= 0 { out.push(command_of("Implement the plan", "", act.of(chose_plan))) }
+    if c.busy() { out.push(command_of("Stop the agent", keys("stop"), act.of(chose_stop))) }
+    if queued { out.push(command_of("Queued messages", keys("queued"), act.of(chose_pick_queued))) }
+    if c.panel.on && c.panel.kind is .Input { out.push(command_of("Dismiss the question", "", act.of(chose_dismiss))) }
+    out.push(command_of("Changes in this thread", keys("changes"), act.of(chose_thread_changes)))
+    out.push(command_of("Changes in the last turn", "", act.of(chose_turn_changes)))
+    out.push(command_of("New side chat", "", act.of(chose_side_chat)))
+    out.push(command_of("Fork from a message…", "", act.of(chose_pick_fork)))
+    out.push(command_of("Terminal", keys("terminal"), act.of(chose_toggle_terminal)))
+    out.push(command_of("New terminal", "", act.of(chose_new_terminal)))
+    out.push(command_of("Copy the last reply", "", act.of(chose_copy_reply)))
+    out.push(command_of("Copy your last message", "", act.of(chose_copy_prompt)))
+    out.push(command_of("Rename thread", "", act.text(chose_rename, id)))
+    out.push(command_of(if settled { "Unsettle thread" } else { "Settle thread" }, keys("settle"), act.text(chose_settled, id)))
+    out.push(command_of(if snoozed { "Wake thread" } else { "Snooze thread…" }, "", act.text(chose_pick_snooze, id)))
+    out.push(command_of(if pinned { "Unpin thread" } else { "Pin thread" }, "", act.text(chose_pinned, id)))
+    if c.may_move(id) { out.push(command_of("Move to project…", "", act.text(chose_pick_move, id))) }
+    out.push(command_of("Archive thread", "", act.text(chose_archive, id)))
+    out
+}
+
+/// For the folder on screen: editors, Git, and the scripts of its project.
+pub fn Client.folder_commands(c: Client, keys: fn(str) -> str) -> Vec<Choice> from {} {
+    let out = [
+        command_of("Open in ${open.editor_name(around.editor(c))}", keys("editor"), act.of(chose_open_editor)),
+        command_of("Open in another editor…", "", act.of(chose_pick_editor)),
+        command_of("Git…", "", act.of(chose_pick_git)),
+        command_of("Uncommitted changes", "", act.of(chose_uncommitted)),
+        command_of("Switch branch…", "", act.of(chose_pick_branch)),
+    ].to_vec()
+    if c.thread == "" { return out }
+    for script in around.scripts(c) {
+        out.push(Choice { label: "Run ${script.name}", detail: script.command.clone(), run: act.text(chose_script, script.command) })
+    }
+    out
+}
+
+/// For projects and servers.
+pub fn Client.server_commands(_c: Client, _keys: fn(str) -> str) -> Vec<Choice> from {} {
+    [command_of("Add project…", "", act.of(chose_add_project)), command_of("Switch server…", "", act.of(chose_pick_server))]
+}
+
+// The same as acts, for buttons and rows. Those of a thread take its id in `a`.
+
+pub fn chose_thread(mut c: Client, move with: act.Args) { c.open_thread(with.a) }
+
+pub fn chose_new_thread(mut c: Client, move _with: act.Args) { c.new_thread("") }
+
+/// Starts a new thread in the project `a`.
+pub fn chose_project(mut c: Client, move with: act.Args) { c.new_thread(with.a) }
+
+pub fn chose_pick_project(mut c: Client, move _with: act.Args) { c.pick_project() }
+
+pub fn chose_add_project(mut c: Client, move _with: act.Args) { c.add_project() }
+
+pub fn chose_pick_server(mut c: Client, move _with: act.Args) { c.pick_server() }
+
+pub fn chose_pick_model(mut c: Client, move _with: act.Args) { c.pick_model() }
+
+pub fn chose_pick_options(mut c: Client, move _with: act.Args) { c.pick_options() }
+
+pub fn chose_pick_effort(mut c: Client, move _with: act.Args) { c.pick_effort() }
+
+pub fn chose_pick_mode(mut c: Client, move _with: act.Args) { c.pick_mode() }
+
+pub fn chose_planning(mut c: Client, move _with: act.Args) { c.set_planning(!c.planning()) }
+
+pub fn chose_plan(mut c: Client, move _with: act.Args) { c.implement_plan() }
+
+pub fn chose_stop(mut c: Client, move _with: act.Args) { c.stop() }
+
+pub fn chose_pick_queued(mut c: Client, move _with: act.Args) { c.pick_queued() }
+
+pub fn chose_dismiss(mut c: Client, move _with: act.Args) { c.dismiss_question() }
+
+pub fn chose_thread_changes(mut c: Client, move _with: act.Args) { c.show_diff(.Thread) }
+
+pub fn chose_turn_changes(mut c: Client, move _with: act.Args) { c.show_diff(.Turn) }
+
+pub fn chose_uncommitted(mut c: Client, move _with: act.Args) { c.show_diff(.Files) }
+
+pub fn chose_side_chat(mut c: Client, move _with: act.Args) { c.side_chat() }
+
+pub fn chose_pick_fork(mut c: Client, move _with: act.Args) { c.pick_fork() }
+
+pub fn chose_toggle_terminal(mut c: Client, move _with: act.Args) { c.toggle_terminal() }
+
+/// Opens the terminal `a` of the thread on screen.
+pub fn chose_terminal(mut c: Client, move with: act.Args) { c.open_terminal(with.a, "", false) }
+
+pub fn chose_close_terminal(mut c: Client, move with: act.Args) { c.close_terminal(with.a) }
+
+pub fn chose_new_terminal(mut c: Client, move _with: act.Args) { c.new_terminal("") }
+
+/// Runs the command `a` in a terminal.
+pub fn chose_script(mut c: Client, move with: act.Args) { c.run_script(with.a) }
+
+pub fn chose_copy_reply(mut c: Client, move _with: act.Args) { c.copy_reply() }
+
+pub fn chose_copy_prompt(mut c: Client, move _with: act.Args) { c.copy_prompt() }
+
+pub fn chose_rename(mut c: Client, move with: act.Args) { c.rename(with.a) }
+
+pub fn chose_settled(mut c: Client, move with: act.Args) { c.toggle_settled(with.a) }
+
+pub fn chose_wake(mut c: Client, move with: act.Args) { c.wake(with.a) }
+
+pub fn chose_pick_snooze(mut c: Client, move with: act.Args) { c.pick_snooze(with.a) }
+
+pub fn chose_pinned(mut c: Client, move with: act.Args) { c.toggle_pinned(with.a) }
+
+pub fn chose_pick_move(mut c: Client, move with: act.Args) { c.pick_move(with.a) }
+
+pub fn chose_archive(mut c: Client, move with: act.Args) { c.archive(with.a) }
+
+/// Opens the folder in the editor `a`, or in the one chosen last for "".
+pub fn chose_open_editor(mut c: Client, move with: act.Args) { around.open_editor(mut c, with.a) }
+
+pub fn chose_pick_editor(mut c: Client, move _with: act.Args) { around.pick_editor(mut c) }
+
+pub fn chose_pick_git(mut c: Client, move _with: act.Args) { around.pick_git(mut c) }
+
+pub fn chose_pick_branch(mut c: Client, move _with: act.Args) { around.pick_branch(mut c) }
+
+/// Shows what the agents used.
+pub fn chose_usage(mut c: Client, move _with: act.Args) {
+    let metric = c.usage.metric
+    usage.show(mut c, metric)
+}

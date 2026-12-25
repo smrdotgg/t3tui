@@ -1,0 +1,71 @@
+/// The terminal of the server that is on screen: the keys and the mouse in it.
+namespace app
+
+/// A key while a terminal is on screen: all but a few are for its program.
+pub fn App.terminal_key(mut a: App, key: keys.Key) -> bool {
+    let page: i64 = std.num.max(1, a.client.room_rows - 2)
+    if key.is("ctrl+t") {
+        a.client.hide_terminal()
+    } else if key.is("ctrl+pagedown") {
+        a.client.step_terminal(1)
+    } else if key.is("ctrl+pageup") {
+        a.client.step_terminal(-1)
+    } else if key.is("alt+n") {
+        a.client.new_terminal("")
+    } else if key.is("shift+pageup") {
+        a.client.terminal.scroll(page)
+    } else if key.is("shift+pagedown") {
+        a.client.terminal.scroll(-page)
+    } else if a.client.terminal.ended && (key.name is .Enter) {
+        let id = a.client.terminal.id.clone()
+        a.client.hide_terminal()
+        a.client.open_terminal(id, "", true)
+    } else if a.client.terminal.ended && (key.name is .Escape) {
+        a.client.end_terminal(a.client.terminal.id.clone(), a.client.terminal.thread_id.clone())
+    } else if !a.client.terminal.ended {
+        let data = a.client.terminal.key(key)
+        a.client.send_terminal(data, false)
+    }
+    true
+}
+
+/// Where the terminal is, as last drawn: below its tabs, with a column free at each side.
+priv fn App.terminal_area(a: App) -> cells.Rect {
+    let side: i64 = if a.wide && a.sidebar_shown { a.sidebar_columns } else { 0 }
+    cells.Rect { x: side + 1, y: 1, columns: a.client.room_columns, rows: a.client.room_rows }
+}
+
+/// The mouse over the terminal: for its program if that asked for it, and else to choose text, to
+/// look back, and to open links.
+pub fn App.terminal_mouse(mut a: App, mouse: keys.Mouse) -> bool {
+    let area = a.terminal_area()
+    let inside = mouse.x >= area.x && mouse.x < area.x + area.columns && mouse.y >= area.y && mouse.y < area.y + area.rows
+    if !a.client.terminal.on || !inside { return false }
+    let theirs = a.client.terminal.wants_mouse()
+    let took = a.point_terminal(mouse, theirs)
+    if took && (mouse.action is .Press) {
+        let with = act.Args { a: a.client.terminal.thread_id.clone(), b: a.client.terminal.id.clone(), on: theirs }
+        a.capture = [cue.Hold { run: terminal_held, with }]
+    }
+    took
+}
+
+priv fn terminal_held(mut a: App, move with: act.Args, move mouse: keys.Mouse) {
+    if a.client.shows_terminal(with.b, with.a) { let _ = a.point_terminal(mouse, with.on) }
+}
+
+priv fn App.point_terminal(mut a: App, mouse: keys.Mouse, theirs: bool) -> bool {
+    let area = a.terminal_area()
+    let inside = keys.Mouse { x: mouse.x - area.x, y: mouse.y - area.y, ..mouse }
+    let pointed = a.client.terminal.mouse(area.columns, area.rows, inside, a.client.now)
+    a.client.send_terminal(pointed.send, false)
+    if pointed.done && !theirs {
+        if pointed.link != "" {
+            around.visit(mut a.client, pointed.link)
+        } else {
+            a.save_name()
+            if pointed.chosen != "" { a.client.copy_text(pointed.chosen, "Copied") }
+        }
+    }
+    pointed.took
+}

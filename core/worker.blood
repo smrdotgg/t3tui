@@ -1,0 +1,442 @@
+/// Work that waits, done by tasks beside the loop so that the screen never does. What takes long
+/// has tasks of its own, so that it holds up nothing quick, and what has to stay in order has one.
+namespace worker
+
+const MS: u64 = 1_000_000
+
+/// How many tasks there are for what is done on this machine, and for what waits for a server.
+const NEAR: u64 = 3
+const FAR: u64 = 4
+/// How often to look whether another t3tui was put in the place of this one, in ms.
+const LOOK: u64 = 10_000
+
+pub enum Order {
+    /// A job of the app. `base` is where its server is reached, and `token` what that takes.
+    Job { id: i64, job: fx.Job, base: str, token: str }
+    /// Gives a text to macOS, whose Terminal lets no app set the clipboard.
+    Copy(str)
+}
+
+pub enum Answer {
+    Reply { id: i64, reply: act.Reply }
+    /// Another t3tui was put in the place of this one: the state, for `update.Updates.read`.
+    Updates(std.json.Value)
+    /// Why the settings could not be written.
+    Unsaved(str)
+}
+
+/// A job that only this app knows, for a task of its own: see `Shop.next_own`.
+pub struct Own {
+    pub id: i64
+    pub name: str
+}
+
+/// Where the loop and the tasks leave things for each other.
+pub struct Shop {
+    near: std.sync.Channel<Order>
+    far: std.sync.Channel<Order>
+    /// Tunnels, which are opened and closed in order.
+    ways: std.sync.Channel<Order>
+    updates: std.sync.Channel<Order>
+    /// What only this app does.
+    own: std.sync.Channel<Own>
+    saves: std.sync.Channel<config.Config>
+    answers: std.sync.Channel<Answer>
+    /// What wakes the tasks that wait for a server.
+    wakers: std.sync.Channel<std.sys.Waker>
+    shelf: Shared<Mutex<clip.Shelf>>
+    /// 0 until nobody needs an answer any more.
+    over: Shared<Atomic<i64>>
+    /// Counts how often all tunnels were closed: one that is still on its way since before that is
+    /// of no use.
+    turn: Shared<Atomic<i64>>
+    /// How many tasks still run that can have an ssh to end, the connection's too, and how many of
+    /// the others.
+    tidy: Shared<Atomic<i64>>
+    others: Shared<Atomic<i64>>
+    /// Set when the settings are written and no more of them will come.
+    saved: std.sync.WaitFlag
+    /// The installed program, or "" for one that was not.
+    program: str
+}
+
+/// A shop, for the tasks of `Shop.run`.
+pub fn open(program: str) -> Shop {
+    Shop {
+        near: std.sync.Channel.unbounded<Order>()
+        far: std.sync.Channel.unbounded<Order>()
+        ways: std.sync.Channel.unbounded<Order>()
+        updates: std.sync.Channel.unbounded<Order>()
+        own: std.sync.Channel.unbounded<Own>()
+        saves: std.sync.Channel.unbounded<config.Config>()
+        answers: std.sync.Channel.unbounded<Answer>()
+        wakers: std.sync.Channel.unbounded<std.sys.Waker>()
+        shelf: Shared.new_mutex<clip.Shelf>(clip.Shelf {})
+        over: Shared.new_atomic<i64>(0)
+        turn: Shared.new_atomic<i64>(0)
+        tidy: Shared.new_atomic<i64>(FAR.to_i64() + 2)
+        others: Shared.new_atomic<i64>(NEAR.to_i64() + 2)
+        saved: std.sync.WaitFlag.new()
+        program: program.clone()
+    }
+}
+
+// For the loop, which never waits here.
+
+/// Has a job done. Its answer has the same id.
+pub fn Shop.work(s: Shop, id: i64, move job: fx.Job, base: str, token: str) {
+    if job is .Own(name) {
+        let _ = s.own.try_send(Own { id, name: name.clone() })
+        return
+    }
+    let lane: i64 = match job {
+        .Download(_) | .Upload { .. } | .History { .. } | .Pair { .. } | .PairSsh { .. } => 1
+        .Tunnel { .. } | .CloseTunnels => 2
+        .Update(_) | .Install => 3
+        _ => 0
+    }
+    // One that is being opened stops at once.
+    if job is .CloseTunnels { let _ = s.turn.with { n => n.fetch_add(1, .AcqRel) } }
+    let order: Order = .Job { id, job, base: base.clone(), token: token.clone() }
+    let _ = match lane {
+        1 => s.far.try_send(order)
+        2 => s.ways.try_send(order)
+        3 => s.updates.try_send(order)
+        _ => s.near.try_send(order)
+    }
+}
+
+pub fn Shop.hand_over(s: Shop, text: str) { let _ = s.near.try_send(.Copy(text.clone())) }
+
+/// Has the settings written as they are now, after what was asked before.
+pub fn Shop.save(s: Shop, c: config.Config) { let _ = s.saves.try_send(c.clone()) }
+
+/// The next answer, or `.None` when that is all for now.
+pub fn Shop.next(s: Shop) -> Option<Answer> { s.answers.try_recv().ok() }
+
+/// Tells the tasks to end: what was not begun is left, but for the settings.
+pub fn Shop.stop(s: Shop) {
+    s.over.with { n => n.store(-1, .Release) }
+    s.turn.with { n => n.store(-1, .Release) }
+    std.sync.Channel.close(s.near)
+    std.sync.Channel.close(s.far)
+    std.sync.Channel.close(s.ways)
+    std.sync.Channel.close(s.updates)
+    std.sync.Channel.close(s.own)
+    std.sync.Channel.close(s.saves)
+    loop {
+        let next = s.wakers.try_recv()
+        let .Ok(waker) = move next else { break }
+        waker.wake()
+        std.sys.Waker.release(move waker)
+    }
+}
+
+/// Waits until the settings are written and what was started is ended, but not for long. Returns
+/// whether all tasks have ended: a name that is looked up, or an installer, can take minutes.
+pub fn Shop.rest(s: Shop) -> bool needs { std.sys.Fs } {
+    let _ = s.saved.wait_timeout(5_000 * MS)
+    ended(s.tidy, 800)
+    let all = ended(s.others, 40)
+    // A viewer can still be reading one, but t3tui made them only to be looked at.
+    let _ = s.shelf.try_with_mutex { mut shelf => shelf.clear() }
+    all && s.tidy.with({ n => n.load(.Acquire) }) == 0
+}
+
+/// Waits until no such task is left, `ms` at most.
+priv fn ended(left: Shared<Atomic<i64>>, ms: u64) -> bool {
+    let nap = std.sync.WaitFlag.new()
+    let until = std.perf.now_ns() + ms * MS
+    let done = false
+    loop {
+        done = left.with({ n => n.load(.Acquire) }) <= 0
+        if done || std.perf.now_ns() >= until { break }
+        let _ = nap.wait_timeout(MS)
+    }
+    std.sync.WaitFlag.close(move nap)
+    done
+}
+
+/// Puts the shop away, when all tasks have ended.
+pub fn Shop.close(move s: Shop) {
+    let Shop { near, far, ways, updates, own, saves, answers, wakers, shelf, over, turn, tidy, others, saved, .. } = move s
+    std.sync.Channel.release(move near)
+    std.sync.Channel.release(move far)
+    std.sync.Channel.release(move ways)
+    std.sync.Channel.release(move updates)
+    std.sync.Channel.release(move own)
+    std.sync.Channel.release(move saves)
+    std.sync.Channel.release(move answers)
+    for each in move std.sync.Channel.into_vec(move wakers) { std.sys.Waker.release(move each) }
+    Shared.release_mutex(move shelf)
+    Shared.release_atomic(move over)
+    Shared.release_atomic(move turn)
+    Shared.release_atomic(move tidy)
+    Shared.release_atomic(move others)
+    std.sync.WaitFlag.close(move saved)
+}
+
+// The tasks, which ring for each answer.
+
+priv fn Shop.is_over(s: Shop) -> bool { s.over.with({ n => n.load(.Acquire) }) != 0 }
+
+priv fn Shop.tell(s: Shop, move answer: Answer) needs { bell.Bell } {
+    let _ = s.answers.try_send(answer)
+    bell.Bell.ring()
+}
+
+priv fn less(left: Shared<Atomic<i64>>) { let _ = left.with { n => n.fetch_sub(1, .AcqRel) } }
+
+/// The next job that only this app knows, or `.None` when there will be no more. The app has a task that
+/// asks for them until then, and hands on each `answer`.
+pub fn Shop.next_own(s: Shop) -> Option<Own> {
+    loop {
+        let job = s.own.recv() catch { _ => break }
+        if !s.is_over() { return .Some(job) }
+    }
+    less(s.others)
+    .None
+}
+
+pub fn Shop.answer(s: Shop, id: i64, move reply: act.Reply) needs { bell.Bell } { s.tell(.Reply { id, reply }) }
+
+/// Says that the connection has ended.
+pub fn Shop.done(s: Shop) { less(s.tidy) }
+
+/// Runs all these tasks, until the shop stops and they have ended.
+pub fn Shop.run(s: Shop)
+    needs {
+        std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, std.sys.Process,
+        std.tasks.Tasks, bell.Bell, http.Client
+    } {
+    scope {
+        let tasks: Vec<std.tasks.Task<(), std.tasks.NoError>> = Vec.new_linear()
+        tasks.push(fork { s.keep() })
+        tasks.push(fork { s.do_ways() })
+        tasks.push(fork { s.do_updates() })
+        for _ in 0..NEAR { tasks.push(fork { s.do_near() }) }
+        for _ in 0..FAR { tasks.push(fork { s.do_far() }) }
+        for each in move tasks { each.join_ok() }
+    }
+}
+
+/// Writes the settings, one after the other.
+priv fn Shop.keep(s: Shop) needs { std.sys.Env, std.sys.Fs, std.sys.Process, bell.Bell } {
+    loop {
+        let last = s.saves.recv() catch { _ => break }
+        // Of several, only the last counts.
+        while s.saves.try_recv() is .Ok(newer) { last = newer }
+        disk.save(last) catch { disk.Failed { why } => s.tell(.Unsaved(why)) }
+    }
+    s.saved.notify_all()
+}
+
+/// Does what this machine does by itself.
+priv fn Shop.do_near(s: Shop)
+    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Random, bell.Bell } {
+    loop {
+        let order = s.near.recv() catch { _ => break }
+        if s.is_over() { continue }
+        match move order {
+            .Job { id, job, .. } => {
+                let reply = s.near_job(job)
+                s.tell(.Reply { id, reply })
+            }
+            .Copy(text) => pbcopy(text)
+        }
+    }
+    less(s.others)
+}
+
+priv fn Shop.near_job(s: Shop, move job: fx.Job) -> act.Reply needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Random } {
+    match move job {
+        // A path is one of this system, and what opens it can have another name for it.
+        .Open(url) => act.Reply { on: open.open_url(if url.starts_with("/") { open.openable(url) } else { url }) }
+        .Clipboard => act.Reply { clip: clip.read_clipboard() }
+        .Swatches(bytes) => act.Reply { numbers: swatch.swatches_of(bytes) }
+        .Shelve { name, bytes } => {
+            let shelved = s.shelf.with_mutex { mut shelf => try shelf.shelve(name, bytes) }
+            match shelved {
+                .Ok(path) => act.Reply { text: path.clone() }
+                .Err(disk.Failed { why }) => act.failure(why)
+            }
+        }
+        .Exists(path) => act.Reply { on: disk.is_folder(path) }
+        .Editors => {
+            let ids: Vec<std.json.Value> = []
+            for each in open.editors() { ids.push(js.s(each)) }
+            act.Reply { json: js.items(ids) }
+        }
+        _ => act.Reply {}
+    }
+}
+
+priv fn pbcopy(text: str) needs { std.sys.Process } {
+    let how = std.sys.SpawnOptions { stdout: .Null, stderr: .Null, ..std.sys.SpawnOptions.piped() }
+    let child = std.sys.spawn_io(std.sys.command("pbcopy"), how) catch { _ => return }
+    child.write_all(text) catch { std.sys.IoError { .. } => {} }
+    child.close_stdin()
+    let _ = child.close_exit() catch { std.sys.IoError { .. } => std.sys.Exit.Unknown }
+}
+
+/// A watch that stops when `wanted` changes.
+priv fn watch(wanted: Shared<Atomic<i64>>) -> socket.Watch needs { std.sys.Poll } fails { std.sys.IoError } {
+    let w = socket.Watch.open()?
+    Shared.release_atomic(std.mem.replace(mut w.wanted, wanted.share()))
+    w
+}
+
+/// Does what waits for a server.
+priv fn Shop.do_far(s: Shop)
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.Dns, std.sys.TlsRoots, std.sys.Env, std.sys.Process, bell.Bell } {
+    let opened = try watch(s.over)
+    match move opened {
+        .Ok(w) => {
+            let waker = try w.waker()
+            match move waker {
+                .Ok(waker) => {
+                    match move s.wakers.try_send(waker) {
+                        .Ok(_) => {}
+                        .Err(.Full(back)) | .Err(.Closed(back)) => std.sys.Waker.release(move back)
+                    }
+                }
+                .Err(_) => {}
+            }
+            loop {
+                let order = s.far.recv() catch { _ => break }
+                if s.is_over() { continue }
+                if move order is .Job { id, job, base, token } {
+                    let reply = far_job(mut w, job, base, token) catch { e => act.failure(e.text) }
+                    s.tell(.Reply { id, reply })
+                }
+            }
+            w.close()
+        }
+        .Err(e) => {
+            loop {
+                let order = s.far.recv() catch { _ => break }
+                if order is .Job { id, .. } { s.tell(.Reply { id, reply: act.failure(e.kind.message()) }) }
+            }
+        }
+    }
+    less(s.tidy)
+}
+
+priv fn far_job(mut w: socket.Watch, move job: fx.Job, base: str, token: str) -> act.Reply
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.Dns, std.sys.TlsRoots, std.sys.Env, std.sys.Process } fails { api.Problem } {
+    match move job {
+        .Download(path) => act.Reply { bytes: api.download(mut w, path)? }
+        .Upload { path, mime, bytes } => {
+            api.upload(mut w, path, mime, bytes)?
+            act.Reply {}
+        }
+        .History { thread, cursor } => act.Reply { json: api.history_page(mut w, base, token, thread, cursor)? }
+        .Pair { base: there, code } => act.Reply { json: api.pair(mut w, there, code, "")?.to_json() }
+        .PairSsh { host, base: there, code } => {
+            let server = if there == "" { remote.pair_over_ssh(mut w, host)? } else { remote.pair_through_tunnel(mut w, there, code, host)? }
+            act.Reply { json: server.to_json() }
+        }
+        _ => act.Reply {}
+    }
+}
+
+/// A way to a port of the server's machine.
+priv struct Way {
+    host: str
+    port: i64
+    tunnel: tunnel.Tunnel
+}
+
+/// Opens ways to ports of the server's machine, and keeps them until they are closed.
+priv fn Shop.do_ways(s: Shop)
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Process, bell.Bell } {
+    let opened = try watch(s.turn)
+    match move opened {
+        .Ok(w) => {
+            let ways: Vec<Way> = []
+            loop {
+                let order = match move s.ways.recv_timeout(LOOK * MS) {
+                    .Ok(next) => next
+                    .Err(.Timeout) => {
+                        for i in 0..ways.len() { let _ = ways[i].tunnel.alive() }
+                        continue
+                    }
+                    .Err(.Closed) => break
+                }
+                if s.is_over() { continue }
+                if move order is .Job { id, job, .. } {
+                    if job is .Tunnel { host, port } {
+                        let base = way_to(w, mut ways, host, port) catch {
+                            e => {
+                                // One that was closed on its way is no news.
+                                if !w.stopped() { s.tell(.Reply { id, reply: act.failure(e.text) }) }
+                                continue
+                            }
+                        }
+                        s.tell(.Reply { id, reply: act.Reply { text: base } })
+                    } else {
+                        close_all(mut ways)
+                        w.mine += 1
+                        s.tell(.Reply { id, reply: act.Reply {} })
+                    }
+                }
+            }
+            for each in move ways { tunnel.close(each.tunnel) }
+            w.close()
+        }
+        .Err(e) => {
+            loop {
+                let order = s.ways.recv() catch { _ => break }
+                if order is .Job { id, .. } { s.tell(.Reply { id, reply: act.failure(e.kind.message()) }) }
+            }
+        }
+    }
+    less(s.tidy)
+}
+
+/// The local address of a port there: that of the way there is, or of a new one.
+priv fn way_to(w: socket.Watch, mut ways: Vec<Way>, host: str, port: i64) -> str needs { std.sys.Net, std.sys.Clock, std.sys.Process } fails { api.Problem } {
+    let open: Vec<Way> = []
+    let found = ""
+    for each in move std.mem.replace(mut ways, []) {
+        if each.host == host && each.port == port {
+            // Its ssh may have ended, as it does when the computer sleeps.
+            if !each.tunnel.alive() {
+                tunnel.close(each.tunnel)
+                continue
+            }
+            found = each.tunnel.base.clone()
+        }
+        open.push(each)
+    }
+    for each in move open { ways.push(each) }
+    if found != "" { return found }
+    let way = tunnel.open(w, host, "http://127.0.0.1:$port")?
+    let base = way.base.clone()
+    ways.push(Way { host: host.clone(), port, tunnel: way })
+    base
+}
+
+priv fn close_all(mut ways: Vec<Way>) needs { std.sys.Process } {
+    for each in move std.mem.replace(mut ways, []) { tunnel.close(each.tunnel) }
+}
+
+/// Follows whether there is a newer t3tui, and installs it.
+priv fn Shop.do_updates(s: Shop)
+    needs { http.Client, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Random, bell.Bell } {
+    let u = update.Updates.new(s.program)
+    loop {
+        match move s.updates.recv_timeout(LOOK * MS) {
+            .Ok(order) => {
+                if s.is_over() { continue }
+                if order is .Job { id, job, .. } {
+                    if job is .Update(auto) { u.ask(auto) } else { u.install(true) }
+                    s.tell(.Reply { id, reply: act.Reply { json: u.json() } })
+                }
+            }
+            .Err(.Timeout) => if s.program != "" && u.look() { s.tell(.Updates(u.json())) }
+            .Err(.Closed) => break
+        }
+    }
+    less(s.others)
+}

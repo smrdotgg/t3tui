@@ -1,0 +1,70 @@
+/// Where the usage view is on the screen of the terminal, and the limit that the sidebar shows. What
+/// there is to see is the client's `usage`.
+namespace usage_page
+
+pub struct Page {
+    pub top: i64 = 0
+    /// How far down the view can go, as last drawn.
+    pub most: i64 = 0
+    pub rows: i64 = 0
+    /// The column of the chart the keys are on, or -1, and how many it has.
+    pub at: i64 = -1
+    pub columns: i64 = 0
+    /// What a column stands for.
+    pub unit: str = "day"
+    /// Of the agents asked about, the row the keys are on.
+    pub choice: i64 = 0
+    /// Which turn the sidebar shows, or -1 where there is only one limit.
+    pub shown_turn: i64 = -1
+}
+
+pub fn Page.move_by(mut p: Page, by: i64) {
+    if p.columns == 0 { return }
+    p.at = if p.at >= 0 {
+        std.num.max(0, std.num.min(p.columns - 1, p.at + by))
+    } else if by < 0 {
+        p.columns - 1
+    } else {
+        0
+    }
+}
+
+/// A limit as the sidebar shows it.
+@derive(Eq, Show)
+pub struct Glance {
+    pub name: str
+    pub label: str
+    /// The columns of the longest label it takes turns with.
+    pub widest: i64
+    pub used: f64
+}
+
+/// How much is used of the limits of the thread's provider, which take turns at the sidebar.
+pub fn glance(mut a: app.App) -> Option<Glance> {
+    a.page.shown_turn = -1
+    let (at, limits): (i64, i64) = usage.current_at(a.client)
+    if at < 0 { return .None }
+    let slot: u64 = limits.to_u64()
+    let places = usage_limits.glanced(a.client.session.providers[slot])
+    if places.is_empty() { return .None }
+    let turn: i64 = a.client.now / usage_limits.TURN_MS
+    if places.len() > 1 { a.page.shown_turn = turn }
+    // Room for either, so that nothing moves when they change places.
+    let widest: i64 = 0
+    for place in places {
+        widest = std.num.max(widest, glyph.width(usage_limits.short_limit(a.client.session.providers[slot].limits[place])))
+    }
+    let limit: view store.Limit = a.client.session.providers[slot].limits[places[turn.to_u64() % places.len()]]
+    .Some(Glance {
+        name: a.client.session.providers[at.to_u64()].name.clone()
+        label: usage_limits.short_limit(limit)
+        widest
+        // One that has started over since is empty, until the server says otherwise.
+        used: if limit.resets_at > 0 && limit.resets_at <= a.client.now { 0.0 } else { limit.used }
+    })
+}
+
+/// Whether the other limit is next at the sidebar.
+pub fn due(a: app.App) -> bool {
+    a.sidebar_shown && a.page.shown_turn >= 0 && a.page.shown_turn != a.client.now / usage_limits.TURN_MS
+}

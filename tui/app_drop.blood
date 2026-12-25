@@ -1,0 +1,82 @@
+/// Files that are dropped on the terminal, which come as the paths that it types or pastes.
+namespace app
+
+/// Longer than a terminal takes between the letters it types itself, and shorter than anyone does.
+const BURST_MS: i64 = 60
+
+/// Attaches the files whose paths a terminal pasted, as it does when they are dropped on it: whoever
+/// runs the app read them into `dropping`. False when it is text.
+pub fn App.drop(mut a: App, pasted: str) -> bool {
+    let .Some(found) = std.mem.replace(mut a.dropping, .None) else { return false }
+    let key = a.client.draft_key()
+    let before = a.client.file_count().to_u64()
+    let count = found.files.len()
+    let sound = found.problem == ""
+    a.client.take(key, found)
+    let ids: Vec<i64> = []
+    let other = false
+    let slot = a.client.files_at().to_u64()
+    for i in before..a.client.attached[slot].files.len() {
+        ids.push(a.client.attached[slot].files[i].id)
+        if !a.client.attached[slot].files[i].image { other = true }
+    }
+    if sound && ids.len() == count && other {
+        // It could have been a path that was copied, to be written about.
+        a.client.say("Press ctrl+z for ${if count == 1 { "its path" } else { "their paths" }} instead.", false)
+    }
+    a.dropped = Dropped { on: true, key, ids, text: pasted.clone() }
+    true
+}
+
+/// Writes the paths of the files that were just dropped, in place of the files.
+pub fn App.undrop(mut a: App) -> bool {
+    let dropped = std.mem.replace(mut a.dropped, Dropped {})
+    let at = a.client.files_at()
+    if !dropped.on || dropped.key != a.client.thread || at < 0 { return false }
+    let files = std.mem.replace(mut a.client.attached[at.to_u64()].files, [])
+    let had = files.len()
+    files.retain(|file| !dropped.ids.contains(file.id))
+    let gone = files.len() < had
+    a.client.attached[at.to_u64()].files = files
+    if !gone { return false }
+    a.client.toast = client.Toast {}
+    a.write_text(dropped.text[..glyph.end_trimmed(dropped.text)])
+    true
+}
+
+/// Whether text begins as a path or a link to a file does.
+priv fn is_path_like(text: str) -> bool {
+    if text == "" { return false }
+    let first = text.byte(0)
+    let letter = (first >= 'a' && first <= 'z') || (first >= 'A' && first <= 'Z')
+    first == '"' || first == '\'' || first == '/' || first == '~' || text.starts_with("file:") || (letter && text.len() > 1 && text.byte(1) == ':')
+}
+
+/// Some terminals, such as the one in VS Code and older Windows consoles, type the path of a dropped
+/// file rather than paste it. It comes faster than anyone types, and is a file's path from end to
+/// end. This hears of each letter before it is typed. `dropping` is to say what `burst.text` names
+/// when the timer in `burst_timer` runs.
+pub fn App.follow_typed(mut a: App, key: keys.Key) {
+    let (from, _): (i64, i64) = a.editor.range()
+    let goes = a.burst.on && a.client.now - a.burst.at < BURST_MS && from == a.burst.from + a.burst.text.len().to_i64()
+    if !goes { a.burst = Burst { on: true, from } }
+    a.burst.text.push(key.text)
+    a.burst.at = a.client.now
+    a.client.cancel(a.burst_timer)
+    a.burst_timer = 0
+    if store.units(a.burst.text) < 4 || !is_path_like(a.burst.text) { return }
+    let ended = act.own("burst", a.burst.text)
+    ended.with.b = a.client.draft_key()
+    ended.with.n = a.burst.from
+    a.burst_timer = a.client.after(BURST_MS, ended)
+}
+
+pub fn App.burst_ended(mut a: App, move with: act.Args) {
+    a.burst_timer = 0
+    let text = a.client.text()
+    let from = with.n.to_u64()
+    if with.b != a.client.thread || from > text.len() || !text.is_char_boundary(from) || !text[from..].starts_with(with.a) || !a.drop(with.a) { return }
+    a.editor.select(with.n, with.n + with.a.len().to_i64())
+    a.write_text("")
+    a.redraw()
+}

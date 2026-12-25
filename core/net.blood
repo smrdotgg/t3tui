@@ -1,0 +1,272 @@
+/// The connection to a server, which a task of its own keeps. The app never waits for it: it puts
+/// what it asks on a `Desk`, and finds there what happened. JSON is read and written here, so that
+/// a large answer does not hold up the screen.
+namespace net
+
+/// How often the connection is looked after, in ms.
+const LOOK: u64 = 5_000
+const MS: u64 = 1_000_000
+
+/// What the app asks.
+pub enum Ask {
+    /// Connects, instead of to what there was. `Opened`, `Lost` or `Blocked` answers, with the same
+    /// epoch, unless something else is asked first. Epochs start at 1.
+    Connect { epoch: i64, server: config.Server }
+    Disconnect
+    /// `Reply` answers. Ids are never used again.
+    Call { id: i64, tag: str, payload: std.json.Value }
+    /// Any number of `Item`s, and then `Ended`.
+    Stream { id: i64, tag: str, payload: std.json.Value }
+    /// Nothing more is heard of that one.
+    Cancel { id: i64 }
+    /// Ends the task, after what was asked before is on its way.
+    Quit
+}
+
+pub enum Event {
+    /// `base` is where the server answers from here: with SSH that is not the server's own address.
+    Opened { epoch: i64, base: str }
+    /// It is worth trying again.
+    Lost { epoch: i64, reason: str }
+    /// It waits for the person: a new pairing, or another version.
+    Blocked { epoch: i64, problem: str }
+    Reply { id: i64, reply: act.Reply }
+    Item { id: i64, value: std.json.Value }
+    /// A stream's end, with why it stopped, or "".
+    Ended { id: i64, reason: str }
+}
+
+/// Where the app and the network's task leave things for each other.
+pub struct Desk {
+    asks: std.sync.Channel<Ask>
+    events: std.sync.Channel<Event>
+    wanted: Shared<Atomic<i64>>
+    waker: std.sys.Waker
+    /// What the task waits with, until it takes it.
+    watch: std.sync.Channel<socket.Watch>
+}
+
+/// A desk, for `scope { fork { net.run(desk) } … }`.
+pub fn open() -> Desk needs { std.sys.Poll } fails { std.sys.IoError } {
+    let watch = socket.Watch.open()?
+    let made = try watch.waker()
+    match move made {
+        .Ok(waker) => {
+            let wanted = watch.wanted.share()
+            let one: std.sync.Channel<socket.Watch> = std.sync.Channel.new(1)
+            match move one.try_send(watch) {
+                .Ok(_) => {}
+                // There is room for it, so this never is.
+                .Err(.Full(back)) | .Err(.Closed(back)) => back.close()
+            }
+            Desk { asks: std.sync.Channel.unbounded<Ask>(), events: std.sync.Channel.unbounded<Event>(), wanted, waker, watch: one }
+        }
+        .Err(e) => {
+            watch.close()
+            fail e
+        }
+    }
+}
+
+/// Asks, without waiting.
+pub fn Desk.ask(d: Desk, move ask: Ask) {
+    let wanted: Option<i64> = match ask {
+        .Connect { epoch, .. } => .Some(epoch)
+        .Disconnect => .Some(0)
+        .Quit => .Some(-1)
+        _ => .None
+    }
+    // What the task is doing for another epoch stops at once.
+    if wanted is .Some(epoch) { d.wanted.with { n => n.store(epoch, .Release) } }
+    let _ = d.asks.try_send(ask)
+    d.waker.wake()
+}
+
+/// Does what a client wants of its server. Gives back any other effect.
+pub fn Desk.serve(d: Desk, move what: fx.Effect) -> Option<fx.Effect> {
+    match move what {
+        .Connect { epoch, server } => d.ask(.Connect { epoch, server })
+        .Disconnect => d.ask(.Disconnect)
+        .Call { id, tag, payload } => d.ask(.Call { id, tag, payload })
+        .Stream { id, tag, payload } => d.ask(.Stream { id, tag, payload })
+        .Cancel(id) => d.ask(.Cancel(id))
+        other => return .Some(other)
+    }
+    .None
+}
+
+/// The next thing that happened, or `.None` when that is all for now.
+pub fn Desk.next(d: Desk) -> Option<Event> { d.events.try_recv().ok() }
+
+/// Puts the desk away, when the task has ended.
+pub fn Desk.close(move d: Desk) needs { std.sys.Poll } {
+    let Desk { asks, events, wanted, waker, watch } = move d
+    for each in move std.sync.Channel.into_vec(move watch) { each.close() }
+    std.sync.Channel.release(move asks)
+    std.sync.Channel.release(move events)
+    Shared.release_atomic(move wanted)
+    std.sys.Waker.release(move waker)
+}
+
+/// Keeps the connection until `Quit`, or until its scope is cancelled. It rings when there is
+/// something on the desk.
+pub fn run(d: Desk)
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.Dns, std.sys.TlsRoots, std.sys.Process, bell.Bell } {
+    let taken = d.watch.try_recv()
+    let .Ok(w) = move taken else { return }
+    let todo: Vec<Ask> = []
+    while !std.tasks.scope_cancelled() {
+        d.collect(mut todo)
+        if todo.len() == 0 {
+            w.rest(60_000 * MS)
+            continue
+        }
+        let ask = todo.remove(0) catch { _ => continue }
+        match move ask {
+            .Quit => break
+            .Connect { epoch, server } => {
+                w.mine = epoch
+                let ended = session(d, mut w, mut todo, epoch, server)
+                if ended is .Some(event) && !w.stopped() { d.tell(event) }
+            }
+            .Call { id, .. } => d.tell(event_of(rpc.failed(id, false, "Not connected.")))
+            .Stream { id, .. } => d.tell(event_of(rpc.failed(id, true, "Not connected.")))
+            .Disconnect | .Cancel(_) => {}
+        }
+    }
+    w.close()
+}
+
+/// Takes what was asked since.
+priv fn Desk.collect(d: Desk, mut todo: Vec<Ask>) {
+    while d.asks.try_recv() is .Ok(ask) { todo.push(ask) }
+}
+
+priv fn Desk.tell(d: Desk, move event: Event) needs { bell.Bell } {
+    let _ = d.events.try_send(event)
+    bell.Bell.ring()
+}
+
+priv fn event_of(move h: rpc.Heard) -> Event {
+    match move h {
+        .Reply { id, reply } => .Reply { id, reply }
+        .Item { id, value } => .Item { id, value }
+        .Ended { id, reason } => .Ended { id, reason }
+    }
+}
+
+/// Tells what a batch of messages came to, and wakes the app once for all of it.
+priv fn Desk.pass_on(d: Desk, mut r: rpc.Rpc) needs { bell.Bell } {
+    if r.news.len() == 0 { return }
+    for each in move std.mem.replace(mut r.news, []) { let _ = d.events.try_send(event_of(each)) }
+    bell.Bell.ring()
+}
+
+/// One connection, from its start to its end. Gives what to tell of the end, or `.None` when the
+/// app wanted it to end.
+priv fn session(d: Desk, mut w: socket.Watch, mut todo: Vec<Ask>, epoch: i64, server: config.Server) -> Option<Event>
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.Dns, std.sys.TlsRoots, std.sys.Process, bell.Bell } {
+    if w.stopped() { return .None }
+    let ways: Vec<tunnel.Tunnel> = []
+    let base = server.base.clone()
+    let problem = ""
+    if server.ssh != "" {
+        let opened = try tunnel.open(w, server.ssh, server.base)
+        match move opened {
+            .Ok(way) => {
+                base = way.base.clone()
+                ways.push(way)
+            }
+            .Err(e) => problem = e.text
+        }
+    }
+    let ended = if problem == "" {
+        through(d, mut w, mut todo, epoch, server, base, mut ways)
+    } else {
+        .Some(.Lost { epoch, reason: problem })
+    }
+    for each in move ways { tunnel.close(move each) }
+    ended
+}
+
+/// The same, for a server that answers at `base`, by the way there if it needs one.
+priv fn through(d: Desk, mut w: socket.Watch, mut todo: Vec<Ask>, epoch: i64, server: config.Server, base: str, mut ways: Vec<tunnel.Tunnel>) -> Option<Event>
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.Dns, std.sys.TlsRoots, bell.Bell } {
+    let about = api.describe(mut w, base) catch { e => return .Some(refused(epoch, e)) }
+    if unfit(about, server) is .Some(problem) { return .Some(.Blocked { epoch, problem: problem.clone() }) }
+    let url = api.socket_url(mut w, base, server.token) catch { e => return .Some(refused(epoch, e)) }
+    let s = socket.TextSocket.open(mut w, url, socket.after(15_000)) catch { e => return .Some(.Lost { epoch, reason: said(e) }) }
+    d.tell(.Opened { epoch, base: base.clone() })
+    let r = rpc.Rpc.new(when.now())
+    let reason = serve(d, mut w, mut todo, mut s, mut r, mut ways)
+    s.close(mut w)
+    r.fail(reason ?? "Closed.")
+    d.pass_on(mut r)
+    if reason is .Some(why) { .Some(.Lost { epoch, reason: why.clone() }) } else { .None }
+}
+
+/// Why this server cannot be used, whatever it is asked.
+pub fn unfit(about: api.Descriptor, server: config.Server) -> Option<str> {
+    if about.protocol != api.PROTOCOL { return .Some(api.protocol_problem(about)) }
+    // A different machine at the saved address must not be handed this one's token.
+    if about.id != server.id { return .Some("${server.base} is now a different T3 Code server. Pair with it again.") }
+    .None
+}
+
+/// What a failed request says about the connection.
+pub fn refused(epoch: i64, e: api.Problem) -> Event {
+    if e.auth { return .Blocked { epoch, problem: "This server no longer accepts the saved sign-in. Pair with it again." } }
+    .Lost { epoch, reason: e.text.clone() }
+}
+
+priv fn said(e: socket.Fault) -> str {
+    match e {
+        .Late => "The server did not answer in time."
+        .Stopped => "Closed."
+        .Failed(why) => why.clone()
+    }
+}
+
+/// Sends and hears until the connection ends. Gives the reason, or `.None` when the app asked for
+/// something else: that is then still in `todo`.
+priv fn serve(d: Desk, mut w: socket.Watch, mut todo: Vec<Ask>, mut s: socket.TextSocket, mut r: rpc.Rpc, mut ways: Vec<tunnel.Tunnel>) -> Option<str>
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, bell.Bell } {
+    let look = socket.after(LOOK)
+    let heard: Vec<str> = []
+    loop {
+        d.collect(mut todo)
+        let over = std.tasks.scope_cancelled()
+        while !over && todo.len() > 0 {
+            if todo[0] is .Connect { .. } | .Disconnect | .Quit {
+                over = true
+            } else {
+                let ask = todo.remove(0) catch { _ => break }
+                match move ask {
+                    .Call { id, tag, payload } => r.call(id, tag, payload)
+                    .Stream { id, tag, payload } => r.stream(id, tag, payload)
+                    .Cancel(id) => r.cancel(id)
+                    _ => {}
+                }
+            }
+        }
+        let turned = try s.turn(mut heard)
+        for text in move std.mem.replace(mut heard, []) { r.receive(text, when.now()) }
+        if std.sys.Clock.now() >= look {
+            // By the machine's own time, which goes on while it sleeps: a connection that did not
+            // outlive that is then found lost at once.
+            r.check(when.now())
+            for i in 0..ways.len() { let _ = ways[i].alive() }
+            look = socket.after(LOOK)
+        }
+        for text in move std.mem.replace(mut r.out, []) { s.send(text) }
+        let sent = try s.flush()
+        d.pass_on(mut r)
+        if over { return .None }
+        if r.broken != "" { return .Some(r.broken.clone()) }
+        if turned is .Err(e) { return .Some(said(e)) }
+        if sent is .Err(e) { return .Some(said(e)) }
+        let now = std.sys.Clock.now()
+        let waited = try s.wait(mut w, if look > now { look - now } else { 0 })
+        if waited is .Err(e) { return .Some(said(e)) }
+    }
+}

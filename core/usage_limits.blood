@@ -1,0 +1,61 @@
+/// Which of the accounts' limits to show, and what they are called where there is little room.
+namespace usage_limits
+
+/// How long each limit shows at the sidebar, in ms.
+pub const TURN_MS: i64 = 6_000
+/// How old they may be before the server is told to ask for them again, in ms.
+pub const OLD_MS: i64 = 600_000
+/// As long as T3 Code itself waits before it asks again.
+pub const PROBE_MS: i64 = 300_000
+
+/// An account with limits to show.
+@derive(Eq, Show)
+pub struct Account {
+    /// The agents that are signed in to it.
+    pub names: str
+    /// Whose limits were read last: a place among the providers.
+    pub at: u64
+}
+
+/// The accounts with limits to show, each once however many agents are signed in to it.
+pub fn limit_accounts(providers: Vec<store.Provider>) -> Vec<Account> {
+    let out: Vec<Account> = []
+    for index in 0..providers.len() {
+        let provider: view store.Provider = providers[index]
+        if !provider.usable || (provider.limits.is_empty() && provider.limits_note.is_empty()) { continue }
+        let known: u64 = 0
+        while known < out.len() && (provider.account.is_empty() || providers[out[known].at].account != provider.account) { known += 1 }
+        if known == out.len() {
+            out.push(Account { names: provider.name.clone(), at: index })
+            continue
+        }
+        out[known].names.push(", ${provider.name}")
+        if providers[out[known].at].limits_at < provider.limits_at { out[known].at = index }
+    }
+    out
+}
+
+/// The limits that matter at a glance, as places among the provider's: the short one and the
+/// week's, or else the first there is.
+pub fn glanced(provider: store.Provider) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for kind in ["session", "weekly"] {
+        for at in 0..provider.limits.len() {
+            if provider.limits[at].kind != kind { continue }
+            // The first of a kind is for every model; those after it are for one.
+            out.push(at)
+            break
+        }
+    }
+    if out.is_empty() && !provider.limits.is_empty() { out.push(0) }
+    out
+}
+
+pub fn short_limit(limit: store.Limit) -> str {
+    match limit.kind {
+        "session" => if limit.minutes > 0 && limit.minutes % 60 == 0 { "${limit.minutes / 60}h" } else { "session" }
+        "weekly" => "week"
+        "monthly" => "month"
+        _ => ""
+    }
+}

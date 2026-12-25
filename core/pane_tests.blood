@@ -1,0 +1,211 @@
+namespace pane_tests
+
+priv fn made(data: str, columns: i64, rows: i64) -> pane.Terminal {
+    let t = pane.Terminal.open("t1", "term-1", columns, rows, "")
+    let _ = t.feed(data)
+    t
+}
+
+priv fn view_of(t: pane.Terminal) -> Vec<str> {
+    let out: Vec<str> = []
+    for row in 0..t.rows() { out.push(t.text(row)) }
+    out
+}
+
+priv fn shown(data: str) -> Vec<str> { view_of(made(data, 10, 4)) }
+
+/// What is chosen by a drag from one cell to another.
+priv fn dragged(mut t: pane.Terminal, from: (i64, i64), to: (i64, i64)) -> str {
+    t.begin(from.0, from.1)
+    t.extend(to.0, to.1)
+    t.selected()
+}
+
+priv fn point(action: keys.Action, x: i64, y: i64) -> keys.Mouse { keys.Mouse { action, button: .Left, x, y } }
+
+priv fn said(kind: str, more: Vec<(str, std.json.Value)>) -> std.json.Value {
+    let out = js.object([("type", js.s(kind))])
+    for (name, value) in more { js.set(mut out, name, value.clone()) }
+    out
+}
+
+priv fn snapshot(more: str) -> std.json.Value { said("snapshot", [("snapshot", js.parse(more))]) }
+
+priv fn wheel(action: keys.Action) -> keys.Mouse { keys.Mouse { action, button: .Nothing, x: 0, y: 0 } }
+
+// The emulator
+
+test "answers what a program asks, as far as this terminal can" {
+    let t = made("", 10, 4)
+    assert t.feed("ab\x1b[6n") == "\x1b[1;3R"
+    assert t.feed("\x1b[5n") == "\x1b[0n"
+    assert t.feed("\x1b[c") == "\x1b[?62;22c"
+    assert t.feed("\x1b[>c") == "\x1b[>0;0;0c"
+    assert t.feed("\x1b[?25$$p") == "\x1b[?25;1$$y"
+    assert t.feed("\x1b[?2004$$p") == "\x1b[?2004;2$$y"
+    // Known to `vt`, and nothing that keys or drawing here go by.
+    assert t.feed("\x1b[?2026$$p\x1b[?2027$$p") == "\x1b[?2026;0$$y\x1b[?2027;0$$y"
+    assert t.feed("\x1b[?u\x1b]11;?\x07\x1b[>q") == ""
+}
+
+// Keys
+
+priv fn sent(name: keys.Name, modes: vt.Modes) -> str { pane.key_bytes(keys.Key { name }, modes) }
+
+test "keys become what a terminal sends" {
+    let t = made("", 10, 4)
+    let modes = t.modes()
+    assert pane.key_bytes(keys.char("é"), modes) == "é"
+    assert pane.key_bytes(keys.Key { name: .Char, text: "c", ctrl: true }, modes) == "\x03"
+    assert pane.key_bytes(keys.Key { name: .Char, text: " ", ctrl: true }, modes) == "\0"
+    assert pane.key_bytes(keys.Key { name: .Char, text: "/", ctrl: true }, modes) == "\x1f"
+    assert pane.key_bytes(keys.Key { name: .Char, text: "b", alt: true }, modes) == "\x1bb"
+    assert sent(.Enter, modes) == "\r"
+    assert sent(.Escape, modes) == "\x1b"
+    assert sent(.Backspace, modes) == "\x7f"
+    assert sent(.Up, modes) == "\x1b[A"
+    assert sent(.F(1), modes) == "\x1bOP"
+    assert sent(.F(5), modes) == "\x1b[15~"
+    assert sent(.F(12), modes) == "\x1b[24~"
+    assert sent(.Mouse, modes) == ""
+    assert pane.key_bytes(keys.Key { name: .Tab, shift: true }, modes) == "\x1b[Z"
+    assert pane.key_bytes(keys.Key { name: .Right, ctrl: true }, modes) == "\x1b[1;5C"
+    assert sent(.Delete, modes) == "\x1b[3~"
+    assert pane.key_bytes(keys.Key { name: .Paste, text: "a\nb" }, modes) == "a\rb"
+    let _ = t.feed("\x1b[?1h\x1b[?2004h")
+    assert sent(.Up, t.modes()) == "\x1bOA"
+    assert pane.key_bytes(keys.Key { name: .Paste, text: "a\x1b[201~b" }, t.modes()) == "\x1b[200~ab\x1b[201~"
+}
+
+test "a program hears as much of the mouse as it asked for" {
+    let t = made("", 300, 4)
+    assert pane.mouse_bytes(point(.Press, 0, 0), 0, 0, t.modes()) == ""
+    let _ = t.feed("\x1b[?1000h")
+    assert pane.mouse_bytes(point(.Press, 0, 0), 1, 2, t.modes()) == "\x1b[M \"#"
+    assert pane.mouse_bytes(point(.Release, 0, 0), 1, 2, t.modes()) == "\x1b[M#\"#"
+    assert pane.mouse_bytes(point(.Press, 0, 0), 230, 2, t.modes()) == ""
+    assert pane.mouse_bytes(point(.Drag, 0, 0), 1, 2, t.modes()) == ""
+    let _ = t.feed("\x1b[?1003h\x1b[?1006h")
+    assert pane.mouse_bytes(point(.Drag, 0, 0), 230, 2, t.modes()) == "\x1b[<32;231;3M"
+    assert pane.mouse_bytes(keys.Mouse { action: .Move, button: .Nothing, x: 0, y: 0 }, 0, 0, t.modes()) == "\x1b[<35;1;1M"
+    assert pane.mouse_bytes(keys.Mouse { action: .ScrollDown, button: .Nothing, x: 0, y: 0 }, 0, 0, t.modes()) == "\x1b[<65;1;1M"
+}
+
+test "names a terminal by what runs in it" {
+    let row = pane.read_terminal(js.parse("{\"threadId\":\"t\",\"terminalId\":\"term-2\",\"label\":\"term-2\"}"))
+    assert row.label == "Terminal 2" && !row.ended && !row.busy
+    let other = pane.read_terminal(js.parse("{\"threadId\":\"t\",\"terminalId\":\"term-2\",\"label\":\"\\u001b[1mvim\",\"hasRunningSubprocess\":true,\"status\":\"exited\",\"exitCode\":3}"))
+    assert other.label == "vim" && other.ended && other.busy && other.exit_code == 3
+    assert pane.read_terminal(js.parse("{\"terminalId\":\"term-x\",\"label\":\"\"}")).label == "term-x"
+}
+
+// With a server
+
+test "is ready with its past, and types what it was opened for once" {
+    let t = pane.Terminal.open("t1", "term-1", 60, 20, " npm run dev\r")
+    let heard = t.take(snapshot("{\"status\":\"running\",\"history\":\"$$ \\u001b[6n\",\"cols\":70,\"rows\":18}"))
+    assert heard.ready && heard.send == " npm run dev\r"
+    // What was asked in the past was answered then.
+    assert heard.reply == "" && !heard.settle
+    assert t.ready && t.columns() == 70 && t.rows() == 18 && t.text(0) == "$$"
+    assert t.take(snapshot("{\"status\":\"running\",\"history\":\"\"}")).send == ""
+    assert t.columns() == 60
+    let gone = t.take(said("exited", [("exitCode", js.n(2))]))
+    assert gone.ended && t.ended && t.exit_code == 2
+    let _ = t.take(snapshot("{\"status\":\"exited\",\"exitCode\":1,\"history\":\"it broke\",\"error\":\"why\"}"))
+    assert t.ended && t.exit_code == 1 && t.problem == "why" && t.text(0) == "it broke"
+}
+
+test "takes the size it is drawn at, a moment after it changed" {
+    let t = pane.Terminal.open("t1", "term-1", 60, 20, "")
+    assert !t.fit(80, 24)
+    assert t.take(snapshot("{\"status\":\"running\",\"history\":\"\"}")).settle
+    assert !t.fit(90, 30)
+    assert t.settle() == vt.GridSize { rows: 30, cols: 90 }
+    assert !t.fit(90, 30)
+    assert !t.fit(1, 30)
+    // The server says which size it took: another screen may show the same terminal, and be smaller.
+    let _ = t.take(said("activity", [("cols", js.n(70)), ("rows", js.n(18))]))
+    assert t.columns() == 70 && t.rows() == 18
+    assert !t.fit(90, 30)
+    assert t.fit(91, 30)
+}
+
+test "holds its place and what is chosen while the oldest rows go" {
+    let t = made("", 100, 5)
+    for index in 0..20_000 { let _ = t.feed("line $index\r\n") }
+    t.scroll(1000)
+    let before = t.text(0)
+    assert dragged(mut t, (0, 0), (3, 0)) == "line"
+    for index in 0..3_000 { let _ = t.feed("more $index\r\n") }
+    assert t.text(0) == before
+    assert t.selected() == "line"
+    assert t.past() >= 5_000 && t.past() < 12_000
+}
+
+test "a long paste is cut between characters" {
+    let parts = pane.parts("${"a".repeat(59_999)}🚀b")
+    assert parts.len() == 2 && parts[0].len() == 59_999 && parts[1] == "🚀b"
+    assert pane.parts("").is_empty()
+}
+
+// The mouse
+
+test "a drag copies, unless the program wants the mouse" {
+    let t = made("copy this", 20, 4)
+    assert t.mouse(20, 4, point(.Press, 0, 0), 0).took && t.holds()
+    assert t.mouse(20, 4, point(.Drag, 3, 0), 10).took
+    let end = t.mouse(20, 4, point(.Release, 3, 0), 20)
+    assert end.done && end.chosen == "copy" && end.send == "" && !t.holds()
+    assert !t.mouse(20, 4, point(.Move, 3, 0), 30).took
+    let _ = t.feed("\x1b[?1002h\x1b[?1006h")
+    assert t.mouse(20, 4, point(.Press, 0, 0), 1000).send == "\x1b[<0;1;1M"
+    // It hears where the button is let go, also outside of it.
+    let up = t.mouse(20, 4, point(.Release, -5, -2), 1010)
+    assert up.done && up.send == "\x1b[<0;1;1m" && up.chosen == ""
+}
+
+test "two clicks choose a word and three a line, also where they wrap" {
+    let t = made("say (hello) to\r\nnext", 7, 4)
+    assert view_of(t) == ["say (he", "llo) to", "next", ""]
+    for index in 0..3 {
+        let at: i64 = index.to_i64()
+        let _ = t.mouse(7, 4, point(.Press, 6, 0), at * 100)
+        // A hand shakes.
+        if at == 1 { let _ = t.mouse(7, 4, point(.Drag, 6, 0), at * 100) }
+        let end = t.mouse(7, 4, point(.Release, 6, 0), at * 100 + 10)
+        assert end.chosen == ["", "hello", "say (hello) to"][index]
+    }
+    let _ = t.mouse(7, 4, point(.Press, 6, 0), 5000)
+    assert t.mouse(7, 4, point(.Release, 6, 0), 5010).chosen == ""
+}
+
+test "the wheel looks back, or moves a pager, or is the program's" {
+    let t = made("a\r\n".repeat(20), 10, 4)
+    assert t.mouse(10, 4, wheel(.ScrollUp), 0).send == "" && t.back == 3
+    let _ = t.mouse(10, 4, wheel(.ScrollDown), 0)
+    assert t.back == 0
+    let _ = t.feed("\x1b[?1049h")
+    assert t.mouse(10, 4, wheel(.ScrollUp), 0).send == "\x1b[A\x1b[A\x1b[A"
+    let _ = t.feed("\x1b[?1h")
+    assert t.mouse(10, 4, wheel(.ScrollDown), 0).send == "\x1bOB\x1bOB\x1bOB"
+    let _ = t.feed("\x1b[?1000h\x1b[?1006h")
+    assert t.mouse(10, 4, wheel(.ScrollUp), 0).send == "\x1b[<64;1;1M"
+}
+
+test "finds web addresses, also where they wrap or start above the view" {
+    let t = made("see (https://a.dev/x_(1)), or\r\nHTTP://b.c/d.\r\nhttps:///no", 40, 4)
+    assert t.links(4) == [
+        pane.Link { x: 5, y: 0, columns: 19, url: "https://a.dev/x_(1)" }
+        pane.Link { x: 0, y: 1, columns: 12, url: "HTTP://b.c/d" }
+    ]
+    let long = made("漢 https://a.dev/long/path end", 10, 2)
+    // Its first rows are above the view.
+    assert view_of(long) == ["/a.dev/lon", "g/path end"]
+    assert long.links(2) == [
+        pane.Link { x: 0, y: 0, columns: 10, url: "https://a.dev/long/path" }
+        pane.Link { x: 0, y: 1, columns: 6, url: "https://a.dev/long/path" }
+    ]
+    let _ = long.mouse(10, 2, point(.Press, 3, 0), 0)
+    assert long.mouse(10, 2, point(.Release, 3, 0), 10).link == "https://a.dev/long/path"
+}

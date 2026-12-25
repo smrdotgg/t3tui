@@ -1,0 +1,56 @@
+/// What the client asks of the world. It only changes its own state: whoever runs it, the loop of an
+/// app or a test, does these after each event and hands the answers back.
+namespace fx
+
+pub enum Effect {
+    /// Puts text on the clipboard.
+    Copy(str)
+    /// The settings changed: writes them.
+    Save
+    /// Connects to the server of this session. `session.opened`, `session.lost` or `session.blocked` answers, with the same epoch.
+    Connect { epoch: i64, server: config.Server }
+    Disconnect
+    /// A call to the server. `Client.replied` answers, with the same id.
+    Call { id: i64, tag: str, payload: std.json.Value }
+    /// A stream from it. `Client.streamed` has each item, and `Client.replied` its end.
+    Stream { id: i64, tag: str, payload: std.json.Value }
+    Cancel { id: i64 }
+    /// Work that waits for something. `Client.replied` answers, with the same id.
+    Work { id: i64, job: Job }
+}
+
+/// Work that waits, away from the screen. What an answer holds is said for each.
+pub enum Job {
+    /// Opens an address or a file on this machine. `on` says whether it could.
+    Open(str)
+    /// Something only this app does, by a name of its own: see `worker.Shop.next_own`.
+    Own(str)
+    /// Reads the clipboard, for images and files too: `clip`.
+    Clipboard
+    /// The five colors of a picture: `numbers`.
+    Swatches { bytes: Vec<u8> }
+    /// Puts a file where a viewer can open it, and gives its path: `text`.
+    Shelve { name: str, bytes: Vec<u8> }
+    /// Whether a folder is on this machine: `on`.
+    Exists(str)
+    /// The bytes at a path of the server: `bytes`.
+    Download { path: str }
+    /// Gives the server a file's bytes, at the path it said.
+    Upload { path: str, mime: str, bytes: Vec<u8> }
+    /// A page of older rows of a thread: `json`.
+    History { thread: str, cursor: str }
+    /// Pairs with a server: `json` is the server, as the settings keep it.
+    Pair { base: str, code: str }
+    /// Pairs with the server on an SSH host, or with the one a link names through that host.
+    PairSsh { host: str, base: str, code: str }
+    /// Forwards a port of the server's machine through SSH: `text` is its address here. Asked again
+    /// for the same port, it gives the way that is open.
+    Tunnel { host: str, port: i64 }
+    CloseTunnels
+    /// Which of the known editors are on this machine: `json` is a list of their ids.
+    Editors
+    /// Asks for the newest version, and installs it where that is turned on: `json` is the state, for `update.Updates.read`.
+    Update { auto: bool }
+    /// Installs the version that was found, now that it is turned on: `json` is the state.
+    Install
+}

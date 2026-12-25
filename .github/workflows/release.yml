@@ -38,8 +38,8 @@ jobs:
       - name: The tag matches the version
         if: github.ref_type == 'tag'
         run: |
-          grep -q "version: \"${GITHUB_REF_NAME#v}\"" package.blood
-          grep -q "\"${GITHUB_REF_NAME#v}\"" src/version.blood
+          grep -q "version: \"${GITHUB_REF_NAME#v}\"" tui/package.blood
+          grep -q "\"${GITHUB_REF_NAME#v}\"" core/version.blood
       - name: Install Blood
         run: |
           sh scripts/get-blood.sh "$RUNNER_TEMP/blood"

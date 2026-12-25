@@ -8,8 +8,8 @@ import { join } from "node:path"
 import { Data, NtExecutable, NtExecutableResource, Resource } from "resedit"
 
 const [system, out] = process.argv.slice(2)
-const source = (name) => readFileSync(new URL(`../src/${name}.blood`, import.meta.url), "utf8")
-const VERSION = /VERSION: str = "(.*)"/.exec(source("version"))[1]
+const source = (path) => readFileSync(new URL(`../${path}.blood`, import.meta.url), "utf8")
+const VERSION = /VERSION: str = "(.*)"/.exec(source("core/version"))[1]
 const work = mkdtempSync(join(tmpdir(), "t3tui-window-"))
 const ALACRITTY = "https://github.com/alacritty/alacritty/releases/download/v0.17.0"
 const CONPTY = "1.24.261001001"
@@ -29,7 +29,7 @@ async function download(url, sha256) {
 
 /** A Windows icon: a table of sizes, and then a PNG for each. */
 function ico() {
-  const pictures = [...source("icon").matchAll(/^ +"(iVBOR[^"]+)"/gm)].map((found) => Buffer.from(found[1], "base64"))
+  const pictures = [...source("tui/icon").matchAll(/^ +"(iVBOR[^"]+)"/gm)].map((found) => Buffer.from(found[1], "base64"))
   // The width that a PNG says it has. Windows has no use for the largest.
   const all = pictures.map((bytes) => ({ size: bytes.readUInt32BE(16), bytes })).filter((icon) => icon.size <= 256)
   const head = Buffer.alloc(6 + 16 * all.length)

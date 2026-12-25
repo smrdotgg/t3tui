@@ -1,0 +1,862 @@
+/// A terminal of the server on this screen: what its program wrote, the past that scrolled away,
+/// what is selected of it, and what a key or the mouse is to the program. `vt` keeps the screen.
+/// What is to be sent is given back as text, for the caller to send.
+namespace pane
+
+/// The most the server takes in one write, as it counts characters: in UTF-16.
+const WRITE: i64 = 60_000
+/// How much of a terminal's past to ask for.
+pub const PAST: i64 = 512 * 1024
+/// Rows kept after they leave the top of the screen. `vt` keeps whole pages, so it can be more.
+const HISTORY: u64 = 5_000
+/// How many rows past the view a line is followed.
+const WRAPPED: i64 = 20
+
+/// One of the server's terminals, as its list says.
+pub struct TerminalRow {
+    pub thread_id: str = ""
+    pub id: str = ""
+    pub label: str = ""
+    /// Whether a program runs in its shell.
+    pub busy: bool = false
+    pub ended: bool = false
+    pub exit_code: i64 = 0
+}
+
+/// The number in an id such as `term-2`, or "".
+priv fn number_of(id: str) -> str {
+    if !id.starts_with("term-") || id.len() == 5 { return "" }
+    let digits: view str = id[5..]
+    for at in 0..digits.len() {
+        if digits.byte(at) < '0' || digits.byte(at) > '9' { return "" }
+    }
+    digits.clone()
+}
+
+priv fn is_over(status: str) -> bool { status == "exited" || status == "error" }
+
+pub fn read_terminal(raw: std.json.Value) -> TerminalRow {
+    let id = js.str(raw, "terminalId")
+    let label = format.clean(js.str(raw, "label"))
+    let number = number_of(id)
+    if label.is_empty() || label == id { label = if number.is_empty() { id.clone() } else { "Terminal $number" } }
+    TerminalRow {
+        thread_id: js.str(raw, "threadId")
+        id
+        label
+        busy: js.bool(raw, "hasRunningSubprocess")
+        ended: is_over(js.str(raw, "status"))
+        exit_code: js.int(raw, "exitCode")
+    }
+}
+
+// What a program hears
+
+/// The number that a key's sequence has, or 0.
+priv fn tilde_of(name: keys.Name) -> i64 {
+    match name {
+        .Insert => 2
+        .Delete => 3
+        .PageUp => 5
+        .PageDown => 6
+        .F(n) => match n {
+            5 => 15
+            6 => 17
+            7 => 18
+            8 => 19
+            9 => 20
+            10 => 21
+            11 => 23
+            12 => 24
+            _ => 0
+        }
+        _ => 0
+    }
+}
+
+/// The letter that a key's sequence ends in, or "".
+priv fn letter_of(name: keys.Name) -> str {
+    match name {
+        .Up => "A"
+        .Down => "B"
+        .Right => "C"
+        .Left => "D"
+        .Home => "H"
+        .End => "F"
+        .F(n) => match n {
+            1 => "P"
+            2 => "Q"
+            3 => "R"
+            4 => "S"
+            _ => ""
+        }
+        _ => ""
+    }
+}
+
+/// The control character that a letter is with Ctrl, or the letter itself where there is none.
+priv fn controlled(text: str) -> str {
+    if text == " " || text == "@" { return "\0" }
+    if text == "/" { return "\x1f" }
+    if text.is_empty() { return "" }
+    let b = text.byte(0)
+    if b >= 'a' && b <= 'z' { b -= 0x20 }
+    if b < 0x40 || b > 0x5f { return text.clone() }
+    let out = ""
+    out.push_byte(b & 31)
+    out
+}
+
+/// What a terminal sends a program for a key, or "" for one that sends nothing.
+pub fn key_bytes(key: keys.Key, modes: vt.Modes) -> str {
+    let held: i64 = 1 + (if key.shift { 1 } else { 0 }) + (if key.alt { 2 } else { 0 }) + (if key.ctrl { 4 } else { 0 })
+    let alt = if key.alt { "\x1b" } else { "" }
+    match key.name {
+        .Paste => {
+            // Nothing pasted can end the paste early, and so act as keys.
+            let plain = key.text.replace("\x1b[201~", "").replace("\r\n", "\r").replace("\n", "\r")
+            return if modes.bracketed_paste { "\x1b[200~$plain\x1b[201~" } else { plain }
+        }
+        .Char => return "$alt${if key.ctrl { controlled(key.text) } else { key.text.clone() }}"
+        .Enter => return if key.shift && !key.alt { "\n" } else { "$alt\r" }
+        .Newline => return "\n"
+        .Tab => return if key.shift { "\x1b[Z" } else { "$alt\t" }
+        .Backspace => return if key.ctrl { "$alt\x08" } else { "$alt\x7f" }
+        .Escape => return "$alt\x1b"
+        _ => {}
+    }
+    let letter = letter_of(key.name)
+    if !letter.is_empty() {
+        if held > 1 { return "\x1b[1;$held$letter" }
+        return if (key.name is .F(_)) || modes.app_cursor { "\x1bO$letter" } else { "\x1b[$letter" }
+    }
+    let number = tilde_of(key.name)
+    if number == 0 { "" } else if held > 1 { "\x1b[$number;$held~" } else { "\x1b[$number~" }
+}
+
+/// How much of the mouse a program asked for: 0 for none, or 1000, 1002 or 1003.
+pub fn mouse_mode(modes: vt.Modes) -> i64 {
+    match modes.mouse_tracking {
+        .Normal => 1000
+        .Button => 1002
+        .Any => 1003
+        _ => 0
+    }
+}
+
+/// What a program that asked for the mouse hears of it, or "" when it did not ask for this. `x` and
+/// `y` count from the terminal's corner.
+pub fn mouse_bytes(mouse: keys.Mouse, x: i64, y: i64, modes: vt.Modes) -> str {
+    let mode = mouse_mode(modes)
+    if mode == 0 || ((mouse.action is .Drag) && mode < 1002) || ((mouse.action is .Move) && mode < 1003) { return "" }
+    let button: i64 = match mouse.button {
+        .Left => 0
+        .Middle => 1
+        .Right => 2
+        .Nothing => 3
+    }
+    let code: i64 = match mouse.action {
+        .ScrollUp => 64
+        .ScrollDown => 65
+        .ScrollLeft => 66
+        .ScrollRight => 67
+        .Drag | .Move => button + 32
+        _ => button
+    }
+    let up = mouse.action is .Release
+    if modes.has_mouse_encoding_bit(1006) { return "\x1b[<$code;${x + 1};${y + 1}${if up { "m" } else { "M" }}" }
+    if x > 222 || y > 222 { return "" }
+    let out = "\x1b[M"
+    for value in [32 + (if up { 3 } else { code }), 33 + x, 33 + y] { out.push_char(std.text.Char(value.to_u32())) }
+    out
+}
+
+/// Text in parts that the server takes in one write each. No character is cut in two.
+pub fn parts(data: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let from: u64 = 0
+    let used: i64 = 0
+    let at: u64 = 0
+    while at < data.len() {
+        let (c, next): (u32, u64) = glyph.point_at(data, at)
+        let units: i64 = if c >= 0x10000 { 2 } else { 1 }
+        if used + units > WRITE {
+            out.push(data[from..at].clone())
+            from = at
+            used = 0
+        }
+        used += units
+        at = next
+    }
+    if from < data.len() { out.push(data[from..].clone()) }
+    out
+}
+
+/// The modes that a program is told of when it asks. It would use what is not named here, and then
+/// miss the rest of it: another way of keys, or a size that is told and not asked.
+const TOLD: [u64; 10] = [1, 6, 7, 25, 1000, 1002, 1003, 1006, 1049, 2004]
+
+/// What the program is told of what `vt` answers, or "". `vt` can do more than this shows, so what
+/// would make the program count on that stays unsaid.
+priv fn answered(said: str) -> str {
+    if said.starts_with("\x1b[?") && said.ends_with("$$y") {
+        let mode: u64 = std.num.parse_u64(said[3..said.find(";") ?? 3]) catch { _ => 0 }
+        for each in TOLD {
+            if each == mode { return said.clone() }
+        }
+        return "\x1b[?$mode;0$$y"
+    }
+    if said.starts_with("\x1b[?") && said.ends_with("c") { return "\x1b[?62;22c" }
+    if said.starts_with("\x1b[>") && said.ends_with("c") { return "\x1b[>0;0;0c" }
+    if said == "\x1b[0n" || (said.starts_with("\x1b[") && said.ends_with("R")) { said.clone() } else { "" }
+}
+
+// The terminal
+
+/// A cell, in a row counted from the first one the terminal ever had: what is chosen stays so while
+/// more comes in below it, and while the oldest rows go.
+@derive(Copy, Eq)
+struct Place {
+    row: i64 = 0
+    column: i64 = 0
+}
+
+/// Where the cursor is, in the cells of the view.
+@derive(Copy, Eq, Show)
+pub struct Spot {
+    pub x: i64
+    pub y: i64
+}
+
+/// Who hears of the mouse until its button is let go.
+@derive(Copy, Eq)
+enum Hold {
+    Nobody
+    Program
+    Selection
+}
+
+/// The most time between two clicks of a double click.
+const CLICK_MS: i64 = 400
+/// How long a size must stay before the server is asked for it, in ms.
+pub const SETTLE: i64 = 60
+
+/// A terminal on the server, open on this screen.
+pub struct Terminal {
+    /// Whether one is open.
+    pub on: bool
+    pub thread_id: str
+    pub id: str
+    /// Why it shows nothing, or "".
+    pub problem: str = ""
+    pub ready: bool = false
+    pub ended: bool = false
+    pub exit_code: i64 = 0
+    /// Rows between the end and what is on screen, while a person looks back.
+    pub back: i64 = 0
+    /// The size the server was told last, or is told when it is asked for the terminal.
+    pub asked: vt.GridSize
+    /// The size it is drawn at.
+    priv wanted: vt.GridSize
+    priv screen: vt.Terminal
+    /// Whether `settle` is still to be called.
+    priv sizing: bool = false
+    /// The rows it had when it last changed.
+    priv seen: i64 = 0
+    /// Typed once it is ready: the command of a script.
+    priv first: str
+    priv from: Place = Place {}
+    priv to: Place = Place {}
+    priv chosen: bool = false
+    priv hold: Hold = .Nobody
+    priv clicks: i64 = 0
+    priv click_at: i64 = 0
+    priv click: Place = Place {}
+}
+
+/// What to do after something came from the server.
+pub struct Heard {
+    /// What the program asked the terminal, answered: to be written as a reply.
+    pub reply: str = ""
+    /// To be written as if it was typed.
+    pub send: str = ""
+    /// It is there. After a lost connection it goes on as it was, with an ended shell still ended
+    /// and what it said: what the server is asked for from now on has `resume`, and the size `asked`.
+    pub ready: bool = false
+    /// `settle` is to be called in `SETTLE` ms.
+    pub settle: bool = false
+    /// Its shell ended while it was open here.
+    pub ended: bool = false
+}
+
+priv fn grid(columns: i64, rows: i64) -> vt.GridSize {
+    let (down, across): (i64, i64) = (std.num.clamp(rows, 1, 4096), std.num.clamp(columns, 1, 4096))
+    vt.GridSize { rows: down.to_u64(), cols: across.to_u64() }
+}
+
+/// One that is about to be asked of the server, in the size `asked`. `first` is typed once it is
+/// ready, or "".
+pub fn Terminal.open(thread_id: str, id: str, columns: i64, rows: i64, first: str) -> Terminal {
+    let size = grid(columns, rows)
+    let screen = vt.Terminal.with_config(vt.Config { size, scrollback: .Lines(HISTORY), color_scheme: .Dark })
+    screen.modes.grapheme_cluster = false
+    Terminal { on: true, thread_id: thread_id.clone(), id: id.clone(), asked: size, wanted: size, screen, first: first.clone() }
+}
+
+/// No terminal.
+pub fn Terminal.none() -> Terminal { Terminal { on: false, ..Terminal.open("", "", 1, 1, "") } }
+
+pub fn Terminal.columns(t: Terminal) -> i64 { t.screen.cols().to_i64() }
+
+pub fn Terminal.rows(t: Terminal) -> i64 { t.screen.rows().to_i64() }
+
+/// How the program set the terminal: what `key_bytes` and `mouse_bytes` go by.
+pub fn Terminal.modes(t: Terminal) -> vt.Modes { t.screen.modes }
+
+/// Whether the program asked for the mouse.
+pub fn Terminal.wants_mouse(t: Terminal) -> bool { mouse_mode(t.screen.modes) > 0 }
+
+/// Whether a full-screen program has a screen of its own.
+pub fn Terminal.full_screen(t: Terminal) -> bool { t.screen.is_alt_screen() }
+
+/// What the program calls itself, or "".
+pub fn Terminal.title(t: Terminal) -> str { format.clean(t.screen.title()).replace("\n", " ") }
+
+/// How many rows scrolled away and are kept.
+pub fn Terminal.past(t: Terminal) -> i64 { t.screen.primary.scrollback_len().to_i64() }
+
+/// How many rows are gone for good.
+priv fn Terminal.gone(t: Terminal) -> i64 { t.screen.primary.evicted_rows.to_i64() }
+
+/// The row at the top of the view, counted from the start of the history.
+pub fn Terminal.top(t: Terminal) -> i64 { t.past() - t.back }
+
+priv fn Terminal.release(mut t: Terminal) {
+    t.chosen = false
+    t.clicks = 0
+    if t.hold == .Selection { t.hold = .Nobody }
+}
+
+priv fn Terminal.resize(mut t: Terminal, columns: i64, rows: i64) {
+    let size = grid(columns, rows)
+    if size == t.screen.size() { return }
+    // Lines are laid out again in the new width, so no place in them stays what it was.
+    t.screen.resize(size.rows, size.cols)
+    t.release()
+    t.back = std.num.min(t.back, t.past())
+    t.seen = t.gone() + t.past()
+}
+
+priv fn Terminal.reset(mut t: Terminal) {
+    t.screen.reset()
+    t.screen.modes.grapheme_cluster = false
+    t.release()
+    t.back = 0
+    t.seen = 0
+}
+
+/// Writes what the program said, and returns what the terminal answers to it.
+priv fn Terminal.write(mut t: Terminal, data: str) -> str {
+    let out = ""
+    let from: u64 = 0
+    while from < data.len() {
+        // A program that starts the terminal over also brings back counting an emoji of several
+        // characters as one: programs move the cursor by the sum of its parts.
+        let to: u64 = std.num.min(data.len(), from + (data[from..].find("\x1bc") ?? data.len()) + 2)
+        let lives = t.screen.primary.reflow_gen
+        t.screen.feed_str(data[from..to])
+        t.screen.modes.grapheme_cluster = false
+        if t.screen.primary.reflow_gen != lives { t.release() }
+        from = to
+    }
+    let events: Vec<vt.Event> = []
+    t.screen.drain_events(mut events)
+    for event in events {
+        if event is .Reply(bytes) { out.push(answered(std.text.from_utf8_lossy(bytes.view_of()))) }
+    }
+    out
+}
+
+/// Takes what the program said, and returns what the terminal answers to it.
+pub fn Terminal.feed(mut t: Terminal, data: str) -> str {
+    let out = t.write(data)
+    let ever: i64 = t.gone() + t.past()
+    // Stay on what is being read while more comes in below it.
+    if t.back > 0 { t.back = std.num.max(0, std.num.min(t.past(), t.back + ever - t.seen)) }
+    t.seen = ever
+    out
+}
+
+/// A size the server gives, which is never one that no screen has.
+priv fn cells(v: std.json.Value, key: str) -> i64 { std.num.min(2_000, js.int(v, key)) }
+
+priv fn Terminal.restart(mut t: Terminal, snapshot: std.json.Value) -> Heard {
+    let size = t.wanted
+    let (columns, rows): (i64, i64) = (cells(snapshot, "cols"), cells(snapshot, "rows"))
+    t.reset()
+    t.resize(if columns > 0 { columns } else { size.cols.to_i64() }, if rows > 0 { rows } else { size.rows.to_i64() })
+    // What a program asked in the past was answered then.
+    let _ = t.write(js.str(snapshot, "history"))
+    t.seen = t.gone() + t.past()
+    t.ended = is_over(js.str(snapshot, "status"))
+    t.exit_code = js.int(snapshot, "exitCode")
+    t.problem = js.str(snapshot, "error")
+    t.ready = true
+    let settle = t.fit(size.cols.to_i64(), size.rows.to_i64())
+    let send = if t.ended { "" } else { std.mem.replace(mut t.first, "") }
+    Heard { send, settle, ready: true }
+}
+
+/// Takes what the server says of it.
+pub fn Terminal.take(mut t: Terminal, item: std.json.Value) -> Heard {
+    match js.str(item, "type") {
+        "snapshot" | "restarted" => t.restart(js.get(item, "snapshot"))
+        "output" => Heard { reply: t.feed(js.str(item, "data")) }
+        "activity" => {
+            let (columns, rows): (i64, i64) = (cells(item, "cols"), cells(item, "rows"))
+            if columns > 0 && rows > 0 { t.resize(columns, rows) }
+            Heard {}
+        }
+        "exited" => {
+            t.ended = true
+            t.exit_code = js.int(item, "exitCode")
+            Heard { ended: true }
+        }
+        "closed" => {
+            t.ended = true
+            Heard {}
+        }
+        "cleared" => {
+            t.reset()
+            Heard {}
+        }
+        "error" => {
+            t.problem = js.str(item, "message")
+            Heard {}
+        }
+        _ => Heard {}
+    }
+}
+
+/// Takes the size it is drawn at. When it returns true, `settle` is to be called in `SETTLE` ms. The
+/// server answers with the size it took: that of the smallest screen, when another one shows the
+/// same terminal.
+pub fn Terminal.fit(mut t: Terminal, columns: i64, rows: i64) -> bool {
+    if columns < 2 || rows < 1 { return false }
+    t.wanted = grid(columns, rows)
+    if !t.ready || t.ended || t.sizing || t.wanted == t.asked { return false }
+    t.sizing = true
+    true
+}
+
+/// The size to ask the server for, which is `asked` from now on.
+pub fn Terminal.settle(mut t: Terminal) -> vt.GridSize {
+    t.sizing = false
+    t.asked = t.wanted
+    t.asked
+}
+
+/// What to send for a key, or "". What is typed is typed at the end, so the view goes there.
+pub fn Terminal.key(mut t: Terminal, key: keys.Key) -> str {
+    let data = key_bytes(key, t.screen.modes)
+    if !data.is_empty() {
+        t.back = 0
+        t.release()
+    }
+    data
+}
+
+/// Looks further back, or less far.
+pub fn Terminal.scroll(mut t: Terminal, by: i64) { t.back = std.num.max(0, std.num.min(t.past(), t.back + by)) }
+
+// Its rows
+
+/// A row in the pages of `vt`: nothing is copied to read it.
+@derive(Copy)
+pub struct Line {
+    pub alternate: bool
+    pub page: u64
+    /// Where its cells start in the page.
+    priv start: u64
+    /// Its cells up to the last one that something was written in.
+    pub size: i64
+    /// Whether the line goes on in the next row.
+    pub wraps: bool
+}
+
+/// The page of `vt` that a row is in: it has the styles of its cells.
+pub fn Terminal.page(t: Terminal, line: Line) -> view vt.Page {
+    if line.alternate { t.screen.alt.pages.pages[line.page] } else { t.screen.primary.pages.pages[line.page] }
+}
+
+pub fn Terminal.cell(t: Terminal, line: Line, column: i64) -> vt.Cell {
+    let page: view vt.Page = t.page(line)
+    vt.Cell.from_raw(page.cells.get(line.start + column.to_u64()))
+}
+
+/// The row at `at`, counted from the start of the history. A full-screen program has none, so
+/// there the past is that of the screen behind it.
+pub fn Terminal.line(t: Terminal, at: i64) -> Option<Line> {
+    let past = t.past()
+    let alternate = t.screen.is_alt_screen() && at >= past
+    let screen: view vt.Screen = if alternate { t.screen.alt } else { t.screen.primary }
+    let row: i64 = if alternate { at - past } else { at }
+    if row < 0 || row >= screen.pages.total_rows.to_i64() { return .None }
+    let place = screen.pages.locate(row.to_u64())
+    let page: view vt.Page = screen.pages.pages[place.page_id.to_u64()]
+    let size: u64 = screen.cols
+    while size > 0 && page.cells.get(place.cell_off + size - 1) == 0 { size -= 1 }
+    .Some(Line {
+        alternate
+        page: place.page_id.to_u64()
+        start: place.cell_off
+        size: size.to_i64()
+        wraps: screen.row_meta(row.to_u64()).is_wrapped()
+    })
+}
+
+/// Adds what a cell shows to `out`: nothing for the right half of a wide character.
+pub fn Terminal.push_cell(t: Terminal, line: Line, cell: vt.Cell, mut out: str) {
+    if cell.width_bits() >= vt.WIDE_TAIL { return }
+    if cell.tag_bits() == vt.TAG_GRAPHEME {
+        for point in t.page(line).graphemes.get(cell.grapheme_index()) { out.push_char(std.text.Char(point)) }
+        return
+    }
+    let point = cell.codepoint()
+    out.push_char(std.text.Char(if point == 0 { ' ' } else { point }))
+}
+
+/// The text of a part of a row.
+priv fn Terminal.part(t: Terminal, line: Line, from: i64, to: i64, mut out: str) {
+    let end: i64 = std.num.min(to, line.size)
+    let column = from
+    while column < end {
+        t.push_cell(line, t.cell(line, column), mut out)
+        column += 1
+    }
+}
+
+/// A row of the view as text.
+pub fn Terminal.text(t: Terminal, row: i64) -> str {
+    let out = ""
+    if t.line(t.top() + row) is .Some(line) { t.part(line, 0, line.size, mut out) }
+    out.trim_end().clone()
+}
+
+// Links
+
+/// Where a web address is in the view, in the cells of one row. One that goes on in the next row
+/// is there again.
+@derive(Eq, Show)
+pub struct Link {
+    pub x: i64
+    pub y: i64
+    pub columns: i64
+    pub url: str
+}
+
+/// Whether an address starts at `at`, as people type it. Returns where its host starts, or 0.
+priv fn host_at(text: str, at: u64) -> u64 {
+    for scheme in ["https://", "http://"] {
+        let end: u64 = at + scheme.len()
+        if end <= text.len() && text.is_char_boundary(end) && text[at..end].lower() == scheme { return end }
+    }
+    0
+}
+
+priv fn is_one_of(c: u32, all: str) -> bool {
+    let at: u64 = 0
+    while at < all.len() {
+        let (each, next): (u32, u64) = glyph.point_at(all, at)
+        if each == c { return true }
+        at = next
+    }
+    false
+}
+
+priv fn ends_address(c: u32) -> bool {
+    glyph.is_control(c) || c == ' ' || c == 0xa0 || c == 0x1680 || (c >= 0x2000 && c <= 0x200a) || c == 0x2028 || c == 0x2029 || c == 0x202f
+        || c == 0x205f || c == 0x3000 || c == 0xfeff || is_one_of(c, "<>\"'`│┃…")
+}
+
+priv fn count(text: str, b: u8) -> i64 {
+    let out: i64 = 0
+    for at in 0..text.len() {
+        if text.byte(at) == b { out += 1 }
+    }
+    out
+}
+
+/// Where the address that starts at `at` ends, without the punctuation of the sentence around it,
+/// or `at` when it is none.
+priv fn address_end(text: str, at: u64, host: u64) -> u64 {
+    let end = host
+    while end < text.len() {
+        let (c, next): (u32, u64) = glyph.point_at(text, end)
+        if ends_address(c) { break }
+        end = next
+    }
+    while end > host {
+        let last = text.byte(end - 1)
+        let opener: u8 = match last {
+            ')' => '('
+            ']' => '['
+            '}' => '{'
+            _ => 0
+        }
+        // A closing bracket belongs to the address only when it was opened in it.
+        let loose = opener != 0 && count(text[at..end], last) > count(text[at..end], opener)
+        if !loose && !is_one_of(last.to_u32(), ".,;:!?*_~") { break }
+        end -= 1
+    }
+    if end == host || is_one_of(text.byte(host).to_u32(), "/?#") { at } else { end }
+}
+
+/// The web addresses in the first `rows` rows of the view.
+pub fn Terminal.links(t: Terminal, rows: i64) -> Vec<Link> {
+    let out: Vec<Link> = []
+    let top = t.top()
+    let y: i64 = 0
+    // A line that started above the view is still one line.
+    while y > -WRAPPED {
+        if t.line(top + y - 1) is .Some(before) && before.wraps { y -= 1 } else { break }
+    }
+    while y < rows {
+        let text = ""
+        // The cell each byte of the line is in.
+        let cells: Vec<(i64, i64)> = []
+        let more = true
+        while more {
+            let .Some(line) = t.line(top + y) else { return out }
+            for column in 0..line.size {
+                t.push_cell(line, t.cell(line, column), mut text)
+                while cells.len() < text.len() { cells.push((column, y)) }
+            }
+            more = line.wraps && y < rows + WRAPPED && t.line(top + y + 1).is_some()
+            y += 1
+        }
+        add_links(text, cells, rows, mut out)
+    }
+    out
+}
+
+priv fn add_links(text: str, cells: Vec<(i64, i64)>, rows: i64, mut out: Vec<Link>) {
+    let from: u64 = 0
+    while from < text.len() {
+        let starts = text.byte(from) == 'h' || text.byte(from) == 'H'
+        let host = if starts { host_at(text, from) } else { 0 }
+        let end = if host > 0 { address_end(text, from, host) } else { from }
+        if end == from {
+            from += 1
+            continue
+        }
+        let url = text[from..end].clone()
+        let begun = false
+        for at in from..end {
+            let (column, row): (i64, i64) = cells[at]
+            if row < 0 || row >= rows { continue }
+            let last: u64 = out.len()
+            if begun && out[last - 1].y == row {
+                out[last - 1].columns = column + 1 - out[last - 1].x
+            } else {
+                out.push(Link { x: column, y: row, columns: 1, url: url.clone() })
+                begun = true
+            }
+        }
+        from = end
+    }
+}
+
+/// The address in a cell of the view, or "".
+pub fn Terminal.link_at(t: Terminal, x: i64, y: i64) -> str {
+    for link in t.links(y + 1) {
+        if link.y == y && x >= link.x && x < link.x + link.columns { return link.url.clone() }
+    }
+    ""
+}
+
+// What is chosen
+
+/// Chooses from a cell of the view on: nothing yet.
+pub fn Terminal.begin(mut t: Terminal, x: i64, y: i64) {
+    t.from = Place { row: t.gone() + t.top() + y, column: x }
+    t.chosen = false
+}
+
+/// Chooses up to a cell of the view, that one too. On the cell it began in it chooses nothing.
+pub fn Terminal.extend(mut t: Terminal, x: i64, y: i64) {
+    t.to = Place { row: t.gone() + t.top() + y, column: x }
+    t.chosen = t.to != t.from
+}
+
+/// Whether a cell is a part of a word: what a double click takes.
+priv fn Terminal.in_word(t: Terminal, line: Line, column: i64) -> bool {
+    if column >= line.size { return false }
+    let cell = t.cell(line, column)
+    if cell.width_bits() >= vt.WIDE_TAIL || cell.tag_bits() == vt.TAG_GRAPHEME { return true }
+    let point = cell.codepoint()
+    point > ' ' && !is_one_of(point, "\"'`()[]{}<>|│┃")
+}
+
+/// Chooses the word around a cell of the view, or its whole line, also where it goes on in other
+/// rows.
+pub fn Terminal.choose(mut t: Terminal, x: i64, y: i64, whole: bool) {
+    let at: i64 = t.top() + y
+    let .Some(line) = t.line(at) else { return }
+    if !whole && !t.in_word(line, x) { return }
+    let (row, column): (i64, i64) = (at, x)
+    let here = line
+    while true {
+        if column > 0 && (whole || t.in_word(here, column - 1)) {
+            column = if whole { 0 } else { column - 1 }
+            continue
+        }
+        if column > 0 { break }
+        let .Some(before) = t.line(row - 1) else { break }
+        if !before.wraps || (!whole && !t.in_word(before, t.columns() - 1)) { break }
+        here = before
+        row -= 1
+        column = t.columns() - 1
+    }
+    let (last, end): (i64, i64) = (at, x)
+    here = line
+    while true {
+        if end < t.columns() - 1 {
+            if !whole && !t.in_word(here, end + 1) { break }
+            end = if whole { t.columns() - 1 } else { end + 1 }
+            continue
+        }
+        let .Some(next) = t.line(last + 1) else { break }
+        if !here.wraps || (!whole && !t.in_word(next, 0)) { break }
+        here = next
+        last += 1
+        end = 0
+    }
+    t.from = Place { row: t.gone() + row, column }
+    t.to = Place { row: t.gone() + last, column: end }
+    t.chosen = true
+}
+
+/// The ends of what is chosen in order, each a row counted from the start of the history and a
+/// column, the last one past its cell.
+priv fn Terminal.range(t: Terminal) -> Option<(Place, Place)> {
+    if !t.chosen { return .None }
+    let ordered = t.from.row < t.to.row || (t.from.row == t.to.row && t.from.column <= t.to.column)
+    let (first, last): (Place, Place) = if ordered { (t.from, t.to) } else { (t.to, t.from) }
+    let gone = t.gone()
+    .Some((Place { row: first.row - gone, column: first.column }, Place { row: last.row - gone, column: last.column + 1 }))
+}
+
+/// The text that is chosen. A line that only went on in the next row is one line.
+pub fn Terminal.selected(t: Terminal) -> str {
+    let out = ""
+    let .Some((from, to)) = t.range() else { return out }
+    let first: i64 = std.num.max(0, from.row)
+    for at in first..to.row + 1 {
+        let .Some(line) = t.line(at) else { break }
+        let start = if at == from.row { from.column } else { 0 }
+        let end = if at == to.row { to.column } else { line.size }
+        let part = ""
+        t.part(line, start, end, mut part)
+        if at < to.row && !line.wraps {
+            out.push(part.trim_end())
+            out.push("\n")
+        } else {
+            out.push(part)
+        }
+    }
+    out.trim_end().clone()
+}
+
+// The mouse
+
+/// What the mouse did over a terminal.
+pub struct Pointed {
+    /// Whether it was for the terminal.
+    pub took: bool = false
+    /// To be sent to the program.
+    pub send: str = ""
+    /// The button that went down here is up again.
+    pub done: bool = false
+    /// What was chosen until then, to be copied, or "".
+    pub chosen: str = ""
+    /// The web address that was pressed when nothing was chosen, or "".
+    pub link: str = ""
+}
+
+/// Whether a button went down over it and is not up yet: until then it hears all of the mouse,
+/// wherever that is.
+pub fn Terminal.holds(t: Terminal) -> bool { t.hold != .Nobody }
+
+/// Takes the mouse, in cells from the terminal's corner. It is drawn in `columns` and `rows`. One click and a drag choose text, two clicks a
+/// word, three a line, unless the program wants the mouse.
+pub fn Terminal.mouse(mut t: Terminal, columns: i64, rows: i64, mouse: keys.Mouse, now: i64) -> Pointed {
+    let x: i64 = std.num.max(0, std.num.min(columns - 1, mouse.x))
+    let y: i64 = std.num.max(0, std.num.min(rows - 1, mouse.y))
+    let bytes = mouse_bytes(mouse, x, y, t.screen.modes)
+    match mouse.action {
+        .ScrollUp | .ScrollDown => {
+            let up = mouse.action is .ScrollUp
+            if !bytes.is_empty() { return Pointed { took: true, send: bytes } }
+            // A pager has no history of its own here: move it as its arrow keys do.
+            if t.full_screen() {
+                let arrow = key_bytes(keys.Key { name: if up { .Up } else { .Down } }, t.screen.modes)
+                return Pointed { took: true, send: "$arrow$arrow$arrow" }
+            }
+            t.scroll(if up { 3 } else { -3 })
+            return Pointed { took: true }
+        }
+        .Press => {
+            if t.wants_mouse() {
+                t.hold = .Program
+                return Pointed { took: true, send: bytes }
+            }
+            if mouse.button != .Left { return Pointed {} }
+            t.press(x, y, now)
+            return Pointed { took: true }
+        }
+        _ => {}
+    }
+    if t.hold == .Nobody { return Pointed { took: !bytes.is_empty(), send: bytes } }
+    let done = mouse.action is .Release
+    let hold = t.hold
+    if done { t.hold = .Nobody }
+    if hold == .Program { return Pointed { took: true, send: bytes, done } }
+    let here = Place { row: t.gone() + t.top() + y, column: x }
+    if mouse.action is .Drag {
+        // A hand that shakes in the word it chose leaves it chosen.
+        if t.clicks < 2 || here != t.click { t.extend(x, y) }
+        return Pointed { took: true }
+    }
+    if !done { return Pointed { took: true } }
+    let chosen = t.selected()
+    let link = if chosen.is_empty() && here == t.click { t.link_at(x, y) } else { "" }
+    Pointed { took: true, done, chosen, link }
+}
+
+priv fn Terminal.press(mut t: Terminal, x: i64, y: i64, now: i64) {
+    let place = Place { row: t.gone() + t.top() + y, column: x }
+    t.clicks = if place == t.click && now - t.click_at < CLICK_MS { t.clicks % 3 + 1 } else { 1 }
+    t.click = place
+    t.click_at = now
+    t.hold = .Selection
+    t.begin(x, y)
+    if t.clicks > 1 { t.choose(x, y, t.clicks == 3) }
+}
+
+// For drawing it
+
+/// The columns that are chosen of the row at `at`, as `line` counts: the last one not included, and
+/// (-1, -1) for none. The row is `columns` wide.
+pub fn Terminal.chosen_in(t: Terminal, at: i64, columns: i64) -> (i64, i64) {
+    let .Some((from, to)) = t.range() else { return (-1, -1) }
+    if at < from.row || at > to.row { return (-1, -1) }
+    (if at == from.row { from.column } else { 0 }, if at == to.row { to.column } else { columns })
+}
+
+/// Where the program's cursor is, or `None` while it hides it, or while the view is not at the end.
+pub fn Terminal.cursor(t: Terminal) -> Option<Spot> {
+    let cursor = t.screen.cursor()
+    if !t.screen.modes.cursor_visible || t.back != 0 || t.ended { return .None }
+    .Some(Spot { x: cursor.col.to_i64(), y: cursor.row.to_i64() })
+}

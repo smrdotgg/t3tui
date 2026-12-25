@@ -1,0 +1,245 @@
+/// Draws what opens over a thread: menus and lists; and what takes its place: changes and help.
+namespace view
+
+priv fn close_menu(mut a: app.App, move _with: act.Args) { a.menu = app.Menu {} }
+
+priv fn choose_action(mut a: app.App, move with: act.Args) { a.choose_action(with.n) }
+
+/// The menu of the right button, by the mouse and inside the window.
+priv fn draw_menu(mut a: app.App, mut f: frame.Frame, l: look.Look, rect: cells.Rect) {
+    if !a.menu.on { return }
+    let widest: i64 = 0
+    for action in a.menu.actions {
+        widest = std.num.max(widest, glyph.width(action.label) + (if action.key == "" { 0 } else { glyph.width(action.key) + 3 }))
+    }
+    let width: i64 = std.num.min(rect.columns, widest + 6)
+    let height: i64 = a.menu.actions.len().to_i64() + 2
+    let x: i64 = std.num.max(0, std.num.min(rect.columns - width, a.menu.x + 1))
+    let y: i64 = if a.menu.y + 1 + height <= rect.rows { a.menu.y + 1 } else { std.num.max(0, a.menu.y - height) }
+    let area = cells.Rect { x, y, columns: width, rows: height }
+    draw.cover(mut a.hits, cells.Rect { x: 0, y: 0, columns: rect.columns, rows: rect.rows }, cue.of(close_menu))
+    draw.cover(mut a.hits, area, cue.none())
+    f.cells.fill(area, l.plain)
+    let _ = f.cells.outline(area, l.accent)
+    for index in 0..a.menu.actions.len() {
+        let action: view app.Action = a.menu.actions[index]
+        let row: i64 = y + 1 + index.to_i64()
+        let on = index.to_i64() == a.menu.at
+        if on { f.cells.fill(strip(x + 1, row, width - 2), l.chosen) }
+        let _ = f.text(x + 3, row, action.label, if on { l.chosen } else { l.plain })
+        let _ = f.right(x + width - 3, row, action.key, if on { l.chosen_dim } else { l.dim })
+        draw.hit(mut a.hits, strip(x + 1, row, width - 2), cue.number(choose_action, index.to_i64()), "", draw.On {})
+    }
+}
+
+priv fn close_picker(mut a: app.App, move _with: act.Args) { a.client.picker.on = false }
+
+priv fn choose(mut a: app.App, move with: act.Args) { a.client.choose(with.n) }
+
+priv fn draw_picker(mut a: app.App, mut f: frame.Frame, l: look.Look, rect: cells.Rect) {
+    if !a.client.picker.on { return }
+    let choices = a.client.picked()
+    let count = choices.len().to_i64()
+    if a.client.picker.at >= count { a.client.picker.at = std.num.max(0, count - 1) }
+    let width: i64 = std.num.min(76, rect.columns - 4)
+    let free = a.client.picker.submit.len() > 0 && count == 0
+    let rows: i64 = if free { 0 } else { std.num.max(1, std.num.min(std.num.min(14, rect.rows - 8), count)) }
+    let height: i64 = rows + (if free { 3 } else { 4 })
+    let x: i64 = half(rect.columns - width)
+    let y: i64 = std.num.max(1, std.i64.div_floor(rect.rows - 18, 3))
+    let area = cells.Rect { x, y, columns: width, rows: height }
+    draw.cover(mut a.hits, cells.Rect { x: 0, y: 0, columns: rect.columns, rows: rect.rows }, cue.of(close_picker))
+    draw.cover(mut a.hits, area, cue.none())
+    f.cells.fill(area, l.plain)
+    let _ = f.cells.titled(area, l.accent, a.client.picker.title, l.bold)
+    let field = strip(x + 3, y + 1, width - 6)
+    if a.client.picker.edits {
+        let paint = editor.Paint { placeholder: a.client.picker.placeholder.clone(), plain: l.plain, dim: l.dim, chosen: l.selected }
+        let _ = a.wording.draw(mut f, field, paint)
+    } else {
+        let _ = a.query.draw(mut f, field, a.client.picker.placeholder, l.plain, l.dim, true)
+    }
+    note_field(mut a, "query", field)
+    if free { return }
+    let list: i64 = y + 3
+    if count == 0 {
+        let _ = f.text(x + 3, list, "Nothing matches.", l.dim)
+        return
+    }
+    let top: i64 = std.num.max(0, std.num.min(count - rows, a.client.picker.at - rows + 1))
+    for row in 0..rows {
+        let at: i64 = top + row
+        draw_choice(mut f, l, choices[at.to_u64()], strip(x + 1, list + row, width - 2), at == a.client.picker.at)
+        draw.hit(mut a.hits, strip(x, list + row, width), cue.number(choose, at), "", draw.On {})
+    }
+}
+
+priv fn draw_choice(mut f: frame.Frame, l: look.Look, choice: client.Choice, rect: cells.Rect, on: bool) {
+    if on { f.cells.fill(rect, l.chosen) }
+    let dim: i64 = if on { l.chosen_dim } else { l.dim }
+    if choice.current { let _ = f.text(rect.x, rect.y, "•", if on { l.chosen } else { l.accent }) }
+    let right: i64 = rect.x + rect.columns - 2
+    if choice.end != "" { right = f.right(right, rect.y, choice.end, dim) - 2 }
+    let next = f.text(rect.x + 2, rect.y, transcript.cut(choice.label, right - rect.x - 2), if on { l.chosen } else { l.plain })
+    if choice.detail != "" && next + 6 < right {
+        let _ = f.text(next + 2, rect.y, transcript.cut(format.clean(choice.detail), right - next - 2), dim)
+    }
+}
+
+// In the thread's place
+
+priv fn draw_viewer(mut a: app.App, mut f: frame.Frame, l: look.Look, rect: cells.Rect) {
+    f.cursor = .None
+    let x: i64 = rect.x + 2
+    let width: i64 = rect.columns - 4
+    let view = cells.Rect { x, y: rect.y + 2, columns: width, rows: rect.rows - 4 }
+    a.layout.rows = view.rows
+    let _ = f.text(x, rect.y, a.client.viewer.title, l.bold)
+    let next = match a.client.viewer.what {
+        .Thread => "last turn"
+        .Turn => "uncommitted"
+        .Files => "whole thread"
+    }
+    let _ = f.text(x, rect.y + rect.rows - 1, transcript.cut("esc close   n/p file   t $next   space page", width), l.dim)
+    let count = a.client.viewer.diff.lines.len().to_i64()
+    if !a.client.viewer.loaded || count == 0 {
+        let failed = a.client.viewer.error != ""
+        let label = if failed { a.client.viewer.error.clone() } else if !a.client.viewer.loaded { "${look.spinner(mut f)} Loading" } else { "No changes." }
+        let _ = f.text(x, view.y, transcript.cut(label, width), if failed { l.bad } else { l.dim })
+        return
+    }
+    let added: i64 = 0
+    let removed: i64 = 0
+    for file in a.client.viewer.diff.files {
+        added += file.added
+        removed += file.removed
+    }
+    let at = f.right(x + width, rect.y, "-$removed", l.bad)
+    at = f.right(at - 1, rect.y, "+$added", l.good)
+    let _ = f.right(at - 2, rect.y, format.plural(a.client.viewer.diff.files.len().to_i64(), "file"), l.dim)
+
+    a.viewer_top = std.num.min(a.viewer_top, std.num.max(0, count - view.rows))
+    for row in 0..view.rows {
+        let index: i64 = a.viewer_top + row
+        if index < 0 || index >= count { break }
+        draw_change(mut f, l, a.client.viewer.diff, index, view.y + row, x, width)
+    }
+}
+
+/// Draws one line of the changes.
+priv fn draw_change(mut f: frame.Frame, l: look.Look, diff: changes.Diff, index: i64, y: i64, x: i64, width: i64) {
+    let line: view changes.DiffLine = diff.lines[index.to_u64()]
+    if line.kind is .File {
+        let added: i64 = 0
+        let removed: i64 = 0
+        for file in diff.files {
+            if file.row == index {
+                added = file.added
+                removed = file.removed
+                break
+            }
+        }
+        if l.raised >= 0 { f.cells.fill(strip(x, y, width), l.raised) }
+        let counts = "+$added -$removed"
+        let _ = f.text(x + 1, y, transcript.cut(line.text, width - glyph.width(counts) - 4), l.raised_bold)
+        let _ = f.right(x + width - 1, y, counts, l.raised_dim)
+    } else if line.kind is .Hunk {
+        let _ = f.text(x + 6, y, transcript.cut(if line.text == "" { "⋯" } else { "⋯ ${line.text}" }, width - 6), l.dim)
+    } else {
+        let number = if line.number > 0 { "${line.number}" } else { "" }
+        let _ = f.text(x + 5 - std.num.min(5, glyph.width(number)), y, number, l.faint)
+        let _ = f.text(x + 6, y, transcript.cut("${changes.diff_mark(line.kind)} ${line.text}", width - 6), l.diff(line.kind))
+    }
+}
+
+/// Every shortcut and what it does. One without a key is a heading, or a gap.
+const KEYS: [(str, str); 57] = [
+    ("", "Threads"),
+    ("ctrl+k", "Search threads and commands"),
+    ("ctrl+n", "New thread; again to choose or add its project"),
+    ("alt+↑ alt+↓", "Previous and next thread"),
+    ("tab", "Move to the sidebar"),
+    ("ctrl+b", "Show or hide the sidebar"),
+    ("ctrl+s", "Settle the thread"),
+    ("alt+s", "Usage: cost, tokens and limits; again to close it"),
+    ("", "Around the thread"),
+    ("ctrl+r", "The panel: branch, agents, side chats, terminals; again to hide it"),
+    ("enter  x", "In the panel: open; stop, close, or choose"),
+    ("alt+o", "Open the folder in your editor"),
+    ("ctrl+t", "Terminal, and back to the thread"),
+    ("alt+n", "In a terminal: another one; ctrl+pgup and ctrl+pgdn switch"),
+    ("shift+pgup", "In a terminal: look back; drag to copy"),
+    ("alt+u", "From a side chat or an agent, back to its thread"),
+    ("", "Writing"),
+    ("enter", "Send; steers the agent while it works"),
+    ("tab", "Queue the message until the agent is done"),
+    ("shift+enter", "New line; alt+enter and ctrl+j too"),
+    ("@  /  $$", "Mention a file, run a command, use a skill"),
+    ("!", "First in a message: run the rest as a shell command, in a terminal"),
+    ("ctrl+v", "Paste an image or a file; alt+v where the terminal keeps ctrl+v"),
+    ("drop files", "Attach them; ctrl+z right after writes their paths instead"),
+    ("shift+arrows", "Select; a drag or a double click does too"),
+    ("ctrl+c ctrl+x", "Copy or cut what is selected; alt+a selects all"),
+    ("↑", "Earlier messages, from an empty composer"),
+    ("esc esc", "Stop the agent"),
+    ("", "Agent"),
+    ("ctrl+l", "Model"),
+    ("alt+e", "Reasoning effort"),
+    ("alt+p", "Permissions"),
+    ("shift+tab", "Plan mode"),
+    ("alt+q", "Queued messages"),
+    ("alt+w", "New worktree or current checkout, for a new thread"),
+    ("", "Reading"),
+    ("drag", "Select in a message; two clicks take a word, three a line"),
+    ("ctrl+c", "Copy what is selected"),
+    ("right click", "Copy, quote, and what else a message or a link offers"),
+    ("pgup pgdn", "Scroll; shift+↑ and shift+↓ by a row, from an empty composer"),
+    ("ctrl+end", "Back to the latest"),
+    ("ctrl+o", "Show or hide the details of work"),
+    ("ctrl+g", "Changes in the thread; t for the last turn, or what is not committed"),
+    ("", "Adding a project"),
+    ("type", "Narrow the folders; / goes in, // and ~ start over"),
+    ("enter  →", "Open a folder; on the first row, enter adds this one"),
+    ("←", "Up a folder; backspace too"),
+    ("alt+n", "Create a folder in the open one, and add it"),
+    ("", "In the sidebar"),
+    ("enter", "Open"),
+    ("n  s  z  p  m", "New thread, settle, snooze, pin, move to a project"),
+    ("r", "Rename; two clicks do too"),
+    ("shift+↑ shift+↓", "Move the thread up or down; a drag does too"),
+    ("right click", "What else can be done with a thread"),
+    ("drag", "Its divider or the panel's, for the width; two clicks put it back"),
+    ("", ""),
+    ("ctrl+c ctrl+c", "Quit; agents keep working on the server"),
+]
+
+priv fn draw_help(mut a: app.App, mut f: frame.Frame, l: look.Look, rect: cells.Rect) {
+    f.cursor = .None
+    let x: i64 = rect.x + 2
+    let _ = f.text(x, rect.y, "Keyboard shortcuts", l.bold)
+    // Which of `KEYS` each line has, or -1 for the gap above a heading.
+    let lines: Vec<i64> = []
+    for i in 0..KEYS.len() {
+        if KEYS[i].0 == "" && KEYS[i].1 != "" && lines.len() > 0 { lines.push(-1) }
+        lines.push(i.to_i64())
+    }
+    let count = lines.len().to_i64()
+    let rows: i64 = rect.rows - 4
+    a.help_top = std.num.max(0, std.num.min(a.help_top, count - rows))
+    for row in 0..rows {
+        if a.help_top + row >= count { break }
+        let at = lines[(a.help_top + row).to_u64()]
+        if at < 0 { continue }
+        let y: i64 = rect.y + 2 + row
+        let key = KEYS[at.to_u64()].0.clone()
+        let label = KEYS[at.to_u64()].1.clone()
+        if key == "" {
+            let _ = f.text(x, y, label, l.accent_bold)
+        } else {
+            let _ = f.text(x, y, key, l.plain)
+            let _ = f.text(x + 16, y, transcript.cut(label, rect.columns - 20), l.dim)
+        }
+    }
+    let more = if a.help_top + rows < count { "   ↓ more" } else { "" }
+    let _ = f.text(x, rect.y + rect.rows - 1, "esc close$more", l.dim)
+}

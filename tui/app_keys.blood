@@ -1,0 +1,654 @@
+/// What each key does.
+namespace app
+
+/// How soon a key has to be pressed again to quit, or to stop the agent.
+const AGAIN_MS: i64 = 1500
+
+/// Every key, paste and report of the mouse comes in here. Each goes to what holds it, then to the
+/// shortcuts of the app, and last to the field with the focus, so that a shortcut wins over what
+/// the field does with that key.
+pub fn App.input(mut a: App, key: keys.Key) {
+    if key.mouse.is_some() {
+        if a.mouse_in(key) { a.redraw() }
+        a.heed()
+        return
+    }
+    // These say only that they are held.
+    if key.name is .Shift | .Ctrl | .Alt | .Mouse { return }
+    if a.key(key) || a.type_in(key) {
+        a.redraw()
+    } else if key.is("ctrl+c") {
+        a.out.push(.Quit)
+    } else if key.is("ctrl+z") {
+        a.out.push(.Suspend)
+    }
+    a.heed()
+}
+
+/// A key that no shortcut took, for the field that has the focus. False when it does nothing there.
+priv fn App.type_in(mut a: App, key: keys.Key) -> bool {
+    // It moves from one field to the next, and there is never more than one.
+    if (key.name is .Tab) && !key.ctrl && !key.alt { return true }
+    if a.menu.on { return false }
+    if a.client.picker.on {
+        if a.client.picker.edits {
+            let did = a.wording.key(key)
+            a.client.picker.typed = a.wording.value.clone()
+            if did.submit { a.client.choose(0) }
+            return did.took
+        }
+        let did = a.query.key(key)
+        a.client.picker.typed = a.query.value.clone()
+        if did.changed { a.client.picker.at = 0 }
+        return did.took
+    }
+    if a.client.browser.on {
+        let did = a.path.key(key)
+        if did.changed { a.path_typed() }
+        return did.took
+    }
+    if a.client.connect.on {
+        let did = a.address.key(key)
+        a.client.connect.typed = a.address.value.clone()
+        if did.changed { a.client.connect.error = "" }
+        return did.took
+    }
+    if a.client.usage.open || a.client.viewer.on || a.help || a.client.terminal.on { return false }
+    if a.client.panel.on {
+        if a.client.asked_now() is .Some(question) && question.custom {
+            let did = a.custom.key(key)
+            a.client.panel.custom = a.custom.value.clone()
+            return did.took
+        }
+        return false
+    }
+    let did = a.editor.key(key)
+    if did.submit {
+        a.client.submit(false)
+    } else if did.changed {
+        a.typed()
+    }
+    did.took
+}
+
+/// Every key, before the field with the focus. True when it was for the app.
+pub fn App.key(mut a: App, key: keys.Key) -> bool {
+    if key.name is .Mouse { return false }
+    a.hide_tip()
+    if a.carried.on {
+        if key.name is .Escape { a.carried = Carried {} }
+        return true
+    }
+    if a.warns() && (a.no_mouse is .Terminal) && a.has_window && key.is("alt+m") {
+        a.open_window()
+        return true
+    }
+    if a.menu.on { return a.menu_key(key) }
+    if a.renaming.on && !a.client.connect.on && !a.client.picker.on && !a.client.browser.on { return a.rename_key(key) }
+    if (key.name is .Escape) && a.warns() && !a.client.picker.on && !a.client.browser.on {
+        a.client.config.mouse_notice = false
+        a.client.save()
+        a.client.say("/settings brings that notice back.", false)
+        return true
+    }
+    // An open terminal has every key but those that lead away from it.
+    let shell = a.typing()
+    if key.is("ctrl+c") && (!shell || a.client.terminal.ended) {
+        a.interrupt_key()
+        return true
+    }
+    if a.client.connect.on { return a.connect_key(key) }
+    if a.client.picker.on { return a.picker_key(key) }
+    if a.client.browser.on { return a.browser_key(key) }
+    if a.client.usage.open { return a.usage_key(key) }
+    if a.help { return a.help_key(key) }
+    if a.client.viewer.on { return a.viewer_key(key) }
+    if shell { return a.terminal_key(key) }
+    if (key.name is .Escape) && a.unpick() { return true }
+    // A file can be dropped while the keys are in a list beside the message, and is still for the message.
+    if (key.name is .Paste) && (a.sidebar_focus || a.aside.focus) && !a.client.panel.on && a.drop(key.text) {
+        a.sidebar_focus = false
+        a.aside.focus = false
+        return true
+    }
+    if a.global_key(key) { return true }
+    if a.sidebar_focus { return a.sidebar_key(key) }
+    if a.aside.focus { return a.aside_key(key) }
+    if a.client.panel.on { return a.panel_key(key) }
+    a.composer_key(key)
+}
+
+/// Whether t3tui says that the mouse does not reach it. A program in a terminal keeps its screen, and its escape key.
+pub fn App.warns(a: App) -> bool { !(a.no_mouse is .Nothing) && !a.heard && a.mouse && a.client.config.mouse_notice && !a.typing() }
+
+/// Whether the keys go to the open terminal.
+pub fn App.typing(a: App) -> bool {
+    a.client.terminal.on && !a.client.connect.on && !a.client.picker.on && !a.client.browser.on && !a.client.viewer.on && !a.client.usage.open && !a.help && !a.sidebar_focus && !a.aside.focus
+}
+
+priv fn App.aside_key(mut a: App, key: keys.Key) -> bool {
+    let ids: Vec<str> = []
+    // Where each of them is among all rows.
+    let places: Vec<i64> = []
+    let own = aside.rows(a)
+    for i in 0..own.len() {
+        if own[i].id == "" { continue }
+        ids.push(own[i].id.clone())
+        places.push(i.to_i64())
+    }
+    let at = place_of(ids, a.aside.at)
+    let last: i64 = ids.len().to_i64() - 1
+    let to: Option<i64> = .None
+    if key.name is .Escape | .Tab | .Left || key.is("h") {
+        a.aside.focus = false
+    } else if key.name is .Up || key.is("k") {
+        to = .Some(at - 1)
+    } else if key.name is .Down || key.is("j") {
+        to = .Some(at + 1)
+    } else if key.name is .Home || key.is("g") {
+        to = .Some(0)
+    } else if key.name is .End || key.is("shift+g") {
+        to = .Some(last)
+    } else if key.name is .Enter | .Right || key.is("space") {
+        if at >= 0 { a.press_aside(places[at.to_u64()]) }
+    } else if (key.is("x") || key.name is .Delete) && at >= 0 {
+        if own[places[at.to_u64()].to_u64()].other is .Some(other) {
+            a.run(other.run.again())
+        }
+    }
+    if to is .Some(place) {
+        a.aside.at = kept_in(ids, place)
+        a.aside.held = false
+    }
+    true
+}
+
+/// The text at a place of a list, or at the end that is nearest to it. "" in an empty one.
+priv fn kept_in(all: Vec<str>, at: i64) -> str {
+    if all.len() == 0 { "" } else { all[std.num.clamp(at, 0, all.len().to_i64() - 1).to_u64()].clone() }
+}
+
+/// Presses a row of the panel: `at` is its place in `aside.rows`.
+pub fn App.press_aside(mut a: App, at: i64) {
+    let own = aside.rows(a)
+    if at < 0 || at >= own.len().to_i64() { return }
+    let slot = at.to_u64()
+    a.aside.at = own[slot].id.clone()
+    // What opens takes the keys with it, but a longer list does not.
+    if !own[slot].id.starts_with("more:") { a.aside.focus = false }
+    if own[slot].run is .Some(run) { a.run(run.again()) }
+}
+
+/// Whether a key asks for what the clipboard holds.
+priv fn pastes(key: keys.Key) -> bool {
+    key.is("ctrl+v") || key.is("alt+v") || ((key.name is .Paste) && format.trimmed(key.text).is_empty())
+}
+
+/// Copies what is selected in a field.
+priv fn App.copy_selected(mut a: App, text: str) {
+    a.client.out.push(.Copy(text.clone()))
+    a.client.say("Copied", false)
+}
+
+priv fn App.interrupt_key(mut a: App) {
+    if a.client.picker.on {
+        if a.client.picker.typed == "" {
+            a.client.picker.on = false
+            return
+        }
+        a.client.picker.typed = ""
+        a.client.picker.at = 0
+        return
+    }
+    if a.client.browser.on {
+        let chosen = a.path.selected()
+        if chosen == "" { a.client.browser.on = false } else { a.copy_selected(chosen) }
+        return
+    }
+    if a.client.usage.open {
+        usage.close(mut a.client)
+        return
+    }
+    if a.client.viewer.on || a.help {
+        a.client.viewer = client.Viewer {}
+        a.help = false
+        return
+    }
+    if !a.client.connect.on && !a.client.terminal.on && a.has_pick() {
+        a.copy_picked()
+        return
+    }
+    if !a.client.connect.on && !a.client.panel.on && !a.sidebar_focus && !a.aside.focus && !a.client.terminal.on {
+        let chosen = a.editor.selected()
+        if chosen != "" {
+            a.copy_selected(chosen)
+            return
+        }
+        if a.client.text() != "" || a.client.file_count() > 0 {
+            a.client.clear_draft()
+            return
+        }
+    }
+    if a.client.now - a.quit_at < AGAIN_MS {
+        a.out.push(.Quit)
+        return
+    }
+    a.quit_at = a.client.now
+    a.client.say("Press ctrl+c again to quit.", false)
+}
+
+priv fn App.connect_key(mut a: App, key: keys.Key) -> bool {
+    if key.name is .Enter {
+        a.client.submit_connect()
+        return true
+    }
+    if key.name is .Escape {
+        if a.client.connect.link != "" {
+            a.client.connect.link = ""
+            a.client.connect.typed = ""
+            a.client.connect.error = ""
+        } else if a.client.session.on && !a.client.connect.busy {
+            a.client.connect.on = false
+        }
+        return true
+    }
+    key.name is .Tab || a.client.connect.busy
+}
+
+priv fn App.picker_key(mut a: App, key: keys.Key) -> bool {
+    if key.name is .Escape {
+        a.client.picker.on = false
+        return true
+    }
+    if key.name is .Enter {
+        a.client.choose(a.client.picker.at)
+        return true
+    }
+    let by: i64 = 0
+    let around = false
+    if key.name is .Up || key.is("ctrl+p") || key.is("shift+tab") {
+        by = -1
+        around = true
+    } else if key.name is .Down | .Tab || key.is("ctrl+n") {
+        by = 1
+        around = true
+    } else if key.name is .PageUp {
+        by = -8
+    } else if key.name is .PageDown {
+        by = 8
+    } else {
+        return key.is("ctrl+k")
+    }
+    let count = a.client.picked().len().to_i64()
+    a.client.picker.at = if count == 0 {
+        0
+    } else if around {
+        (a.client.picker.at + by + count) % count
+    } else {
+        std.num.clamp(a.client.picker.at + by, 0, count - 1)
+    }
+    true
+}
+
+priv fn App.help_key(mut a: App, key: keys.Key) -> bool {
+    let by: i64 = match key.name {
+        .Up => -1
+        .Down => 1
+        .PageUp => -10
+        .PageDown => 10
+        _ => 0
+    }
+    if by == 0 { a.help = false } else { a.help_top = std.num.max(0, a.help_top + by) }
+    true
+}
+
+priv fn App.usage_key(mut a: App, key: keys.Key) -> bool {
+    let page: i64 = std.num.max(1, a.page.rows - 2)
+    let asked = usage.asked(a.client)
+    let asks = asked.len() > 0
+    let limits = a.client.usage.metric is .Limits
+    let top = a.page.top
+    let to: Option<i64> = .None
+    if key.name is .Escape || key.is("q") || key.is("alt+s") {
+        usage.close(mut a.client)
+    } else if asks && (key.name is .Up | .Down) {
+        let next: i64 = a.page.choice + (if key.name is .Up { -1 } else { 1 })
+        a.page.choice = std.num.clamp(next, 0, asked.len().to_i64() - 1)
+    } else if asks && key.is("space") {
+        let at = a.page.choice
+        if at >= 0 && at < asked.len().to_i64() { a.client.usage.toggle(asked[at.to_u64()].id) }
+    } else if asks && (key.name is .Enter || key.is("n")) {
+        usage.answer(mut a.client, key.name is .Enter)
+    } else if key.name is .Tab {
+        usage.next(mut a.client, if key.is("shift+tab") { -1 } else { 1 })
+    } else if key.is("c") {
+        usage.set(mut a.client, .Cost)
+    } else if key.is("t") {
+        usage.set(mut a.client, .Tokens)
+    } else if key.is("l") {
+        usage.set(mut a.client, .Limits)
+    } else if key.name is .Left {
+        a.page.move_by(-1)
+    } else if key.name is .Right {
+        a.page.move_by(1)
+    } else if key.name is .Up || key.is("k") {
+        to = .Some(top - 1)
+    } else if key.name is .Down || key.is("j") {
+        to = .Some(top + 1)
+    } else if key.name is .PageUp {
+        to = .Some(top - page)
+    } else if key.name is .PageDown || key.is("space") {
+        to = .Some(top + page)
+    } else if key.name is .Home || key.is("g") {
+        to = .Some(0)
+    } else if key.name is .End || key.is("shift+g") {
+        to = .Some(a.page.most)
+    } else if key.is("b") && !limits {
+        usage.set_by_time(mut a.client, !a.client.usage.by_time)
+        return true
+    } else if key.is("r") {
+        usage.refresh(mut a.client)
+    } else {
+        for i in 0..usage.PERIODS.len() {
+            if !limits && key.is("${i + 1}") {
+                usage.set_days(mut a.client, usage.PERIODS[i].0)
+                return true
+            }
+        }
+        // The keys that open something else do so from the usage view too.
+        if a.global_key(key) { usage.close(mut a.client) }
+        return true
+    }
+    if to is .Some(row) { a.page.top = std.num.max(0, std.num.min(a.page.most, row)) }
+    true
+}
+
+priv fn App.viewer_key(mut a: App, key: keys.Key) -> bool {
+    let page: i64 = std.num.max(1, a.layout.rows - 2)
+    let top = a.viewer_top
+    if key.name is .Escape || key.is("q") || key.is("ctrl+g") {
+        a.client.viewer = client.Viewer {}
+        return true
+    }
+    if key.name is .Up || key.is("k") {
+        top -= 1
+    } else if key.name is .Down || key.is("j") {
+        top += 1
+    } else if key.name is .PageUp || key.is("b") {
+        top -= page
+    } else if key.name is .PageDown || key.is("space") {
+        top += page
+    } else if key.name is .Home || key.is("g") {
+        top = 0
+    } else if key.name is .End || key.is("shift+g") {
+        top = a.client.viewer.diff.lines.len().to_i64()
+    } else if key.is("n") || key.name is .Right {
+        for file in a.client.viewer.diff.files {
+            if file.row > a.viewer_top {
+                top = file.row
+                break
+            }
+        }
+    } else if key.is("p") || key.name is .Left {
+        for file in a.client.viewer.diff.files {
+            if file.row < a.viewer_top { top = file.row }
+        }
+    } else if key.is("t") || key.name is .Tab {
+        a.client.show_diff(match a.client.viewer.what {
+            .Thread => .Turn
+            .Turn => .Files
+            .Files => .Thread
+        })
+        return true
+    }
+    a.viewer_top = std.num.max(0, top)
+    true
+}
+
+/// What works wherever the keys are, unless something is open over the thread.
+priv fn App.global_key(mut a: App, key: keys.Key) -> bool {
+    let page: i64 = std.num.max(1, a.layout.rows - 2)
+    if key.is("ctrl+k") || key.is("ctrl+p") {
+        a.open_palette()
+    } else if key.is("ctrl+n") {
+        if a.client.draft.on { a.client.pick_project() } else { a.client.new_thread("") }
+    } else if key.is("ctrl+b") {
+        a.toggle_sidebar()
+    } else if key.is("ctrl+l") {
+        a.client.pick_model()
+    } else if key.is("alt+e") {
+        a.client.pick_effort()
+    } else if key.is("alt+p") {
+        a.client.pick_mode()
+    } else if key.is("alt+q") {
+        a.client.pick_queued()
+    } else if key.is("shift+tab") {
+        a.client.set_planning(!a.client.planning())
+    } else if key.is("ctrl+o") {
+        a.toggle_details()
+    } else if key.is("ctrl+g") {
+        a.client.show_diff(.Thread)
+    } else if key.is("ctrl+t") {
+        a.client.toggle_terminal()
+    } else if key.is("ctrl+r") {
+        a.toggle_aside()
+    } else if key.is("alt+s") {
+        let metric = a.client.usage.metric
+        usage.show(mut a.client, metric)
+    } else if key.is("alt+o") {
+        around.open_editor(mut a.client, "")
+    } else if key.is("alt+u") && a.client.parent() != "" {
+        let above = a.client.parent()
+        a.client.open_thread(above)
+    } else if key.is("ctrl+s") {
+        if a.client.thread != "" { a.client.toggle_settled(a.client.thread.clone()) }
+    } else if key.is("alt+w") && a.client.draft.on {
+        a.client.draft.worktree = !a.client.draft.worktree
+    } else if key.is("alt+up") {
+        a.client.step(-1)
+    } else if key.is("alt+down") {
+        a.client.step(1)
+    } else if key.name == .F(1) {
+        a.show_help()
+    } else if key.name is .PageUp {
+        a.scroll(-page)
+    } else if key.name is .PageDown {
+        a.scroll(page)
+    } else if key.is("shift+up") && !a.writing() && !a.sidebar_focus {
+        a.scroll(-1)
+    } else if key.is("shift+down") && !a.writing() && !a.sidebar_focus {
+        a.scroll(1)
+    } else if key.is("ctrl+home") {
+        a.scroll_to(0)
+    } else if key.is("ctrl+end") {
+        a.anchor = Anchor {}
+    } else {
+        return false
+    }
+    true
+}
+
+/// Whether the keys are in a message that has text, where shift and the arrows select.
+priv fn App.writing(a: App) -> bool { !a.client.panel.on && !a.sidebar_focus && !a.aside.focus && a.client.text() != "" }
+
+priv fn App.sidebar_key(mut a: App, key: keys.Key) -> bool {
+    let at = place_of(a.sidebar_ids, a.sidebar_at)
+    let id = a.sidebar_at.clone()
+    let to: Option<i64> = .None
+    if key.name is .Escape | .Tab | .Right || key.is("l") {
+        a.sidebar_focus = false
+    } else if key.is("shift+up") || key.is("shift+k") {
+        a.client.nudge(id, -1)
+    } else if key.is("shift+down") || key.is("shift+j") {
+        a.client.nudge(id, 1)
+    } else if key.is("r") {
+        if a.client.session.shell.row_at(id) >= 0 { a.client.rename(id) }
+    } else if key.name is .Up || key.is("k") {
+        to = .Some(at - 1)
+    } else if key.name is .Down || key.is("j") {
+        to = .Some(at + 1)
+    } else if key.name is .Home || key.is("g") {
+        to = .Some(0)
+    } else if key.name is .End || key.is("shift+g") {
+        to = .Some(a.sidebar_ids.len().to_i64() - 1)
+    } else if key.name is .Enter || key.is("space") {
+        a.press_sidebar(id)
+    } else if key.is("n") {
+        let row = a.client.session.shell.row_at(id)
+        let project = if row < 0 { "" } else { a.client.session.shell.threads[row.to_u64()].project_id().to_owned() }
+        a.client.new_thread(project)
+    } else if key.is("/") {
+        a.open_palette()
+    } else if key.is("s") {
+        a.client.toggle_settled(id)
+        to = .Some(at + 1)
+    } else if key.is("p") {
+        a.client.toggle_pinned(id)
+    } else if key.is("z") {
+        a.client.pick_snooze(id)
+    } else if key.is("m") {
+        a.client.pick_move(id)
+    }
+    if to is .Some(place) { a.sidebar_at = kept_in(a.sidebar_ids, place) }
+    true
+}
+
+/// Opens a thread, or folds a section, from its row in the sidebar.
+pub fn App.press_sidebar(mut a: App, id: str) {
+    if id.starts_with("section:") {
+        let name: view str = id[8..]
+        if a.open_sections.contains(name) { a.open_sections.retain(|each| each != name) } else { a.open_sections.push(name.to_owned()) }
+        a.client.config.open = a.open_sections.clone()
+        a.client.save()
+        a.sidebar_at = id.clone()
+    } else if id != "" {
+        a.client.open_thread(id)
+        a.sidebar_focus = false
+    }
+}
+
+priv fn App.escape_key(mut a: App) -> bool {
+    if !a.client.busy() {
+        a.anchor = Anchor {}
+    } else if a.client.now - a.escape_at < AGAIN_MS {
+        a.escape_at = 0
+        a.client.toast = client.Toast {}
+        a.client.stop()
+    } else {
+        a.escape_at = a.client.now
+        a.client.say("Press esc again to stop the agent.", false)
+    }
+    true
+}
+
+priv fn App.panel_key(mut a: App, key: keys.Key) -> bool {
+    if a.client.now < a.client.panel.armed_at {
+        // Still typing what the panel interrupted.
+        a.client.panel.armed_at = std.num.max(a.client.panel.armed_at, a.client.now + 250)
+        if key.types() { a.client.set_text("${a.client.text()}${key.text}") }
+        return true
+    }
+    let approval = a.client.panel.kind is .Approval
+    let count: i64 = 0
+    let multi = false
+    let custom = true
+    if approval {
+        count = a.client.decisions().len().to_i64()
+    } else if a.client.asked_now() is .Some(question) {
+        count = question.options.len().to_i64()
+        multi = question.multi
+        custom = question.custom
+    }
+    if key.name is .Up | .Down {
+        if count > 0 { a.client.panel.at = (a.client.panel.at + (if key.name is .Up { count - 1 } else { 1 })) % count }
+        return true
+    }
+    if (key.name is .Enter) && key.alone {
+        if approval { a.client.decide(a.client.panel.at) } else { a.client.answer_current() }
+        return true
+    }
+    if key.name is .Escape {
+        if approval || a.client.panel.step <= 0 { return a.escape_key() }
+        a.client.panel.step -= 1
+        a.client.panel.at = 0
+        a.client.panel.custom = ""
+        a.client.panel.picked = []
+        return true
+    }
+    if key.types() && key.alone && a.client.panel.custom == "" {
+        let digit: i64 = if key.text.len() == 1 { key.text.byte(0).to_i64() - 48 } else { 0 }
+        if digit >= 1 && digit <= 9 && digit <= count {
+            if approval { a.client.decide(digit - 1) } else { a.client.pick_option(digit - 1) }
+            return true
+        }
+        if key.text == " " && multi {
+            a.client.pick_option(a.client.panel.at)
+            return true
+        }
+    }
+    // An approval has no field: what is typed there would be lost.
+    approval || !custom || key.name is .Tab
+}
+
+priv fn App.composer_key(mut a: App, key: keys.Key) -> bool {
+    let count = a.client.completions.len().to_i64()
+    if count > 0 {
+        if key.name is .Up | .Down {
+            a.client.completion_at = (a.client.completion_at + (if key.name is .Up { count - 1 } else { 1 })) % count
+            return true
+        }
+        if ((key.name is .Enter) && key.alone && !key.shift && !key.alt) || key.name is .Tab {
+            a.client.accept_completion(a.client.completion_at)
+            return true
+        }
+        if key.name is .Escape {
+            a.client.close_completions()
+            return true
+        }
+    }
+    if key.name is .Escape { return a.editor.select_none() || a.escape_key() }
+    if pastes(key) {
+        // Windows Terminal and others keep ctrl+v, and paste nothing when the clipboard has no text.
+        a.client.paste_clipboard()
+        return true
+    }
+    if key.name is .Paste { return a.drop(key.text) }
+    if key.is("ctrl+z") && a.undrop() { return true }
+    if key.types() { a.follow_typed(key) }
+    if key.is("ctrl+x") && a.editor.has_selection() {
+        a.client.out.push(.Copy(a.editor.selected()))
+        a.editor.insert("")
+        a.typed()
+        return true
+    }
+    if key.is("alt+a") {
+        a.editor.select_all()
+        return true
+    }
+    let text = a.client.text()
+    let files = a.client.file_count()
+    if (key.name is .Backspace) && a.editor.cursor == 0 && !a.editor.has_selection() && files > 0 {
+        a.client.detach(files - 1)
+        return true
+    }
+    if key.is("ctrl+d") && text == "" {
+        a.out.push(.Quit)
+        return true
+    }
+    if key.name is .Tab {
+        if (!format.trimmed(text).is_empty() || files > 0) && a.client.at_work() {
+            a.client.submit(true)
+        } else if text == "" {
+            a.focus_sidebar(true)
+        }
+        return true
+    }
+    let plain = !key.shift && !key.ctrl && !key.alt
+    if (key.name is .Up) && plain && (text == "" || a.client.recall >= 0) { return a.client.browse_history(-1) }
+    if (key.name is .Down) && plain && a.client.recall >= 0 { return a.client.browse_history(1) }
+    if key.is("?") && text == "" {
+        a.show_help()
+        return true
+    }
+    false
+}

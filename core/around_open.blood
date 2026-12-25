@@ -1,0 +1,303 @@
+/// What is opened on this machine: the folder and its files in an editor, pages,
+/// and the servers of the thread.
+namespace around
+
+// The folder
+
+pub fn copy_folder(mut c: client.Client, move _with: act.Args) { c.copy_text(c.folder(), "Copied the folder's path.") }
+
+/// Whether the server is on this machine, as far as its address says.
+priv fn is_near(c: client.Client) -> bool { c.session.on && c.session.server.ssh == "" && remote.is_loopback(c.session.server.base) }
+
+/// Asks whether a folder of the server is on this machine too, unless it was there before.
+priv fn look_for(mut c: client.Client, folder: str) {
+    if folder == "" || !is_near(c) || is_found(c, folder) { return }
+    c.work(.Exists(folder.clone()), act.Then { run: looked, with: act.Args { a: folder.clone() } })
+}
+
+priv fn looked(mut c: client.Client, move with: act.Args, move reply: act.Reply) {
+    c.around.found.retain(|each| each.folder != with.a)
+    c.around.found.push(Found { folder: with.a.clone(), here: reply.on && !reply.failed })
+    c.redraw()
+}
+
+priv fn is_found(c: client.Client, folder: str) -> bool { c.around.found.any(|each| each.here && each.folder == folder) }
+
+/// Whether the server's folders are this machine's own.
+priv fn here(c: client.Client) -> bool { is_near(c) && is_found(c, c.folder()) }
+
+priv fn editors(c: client.Client) -> Vec<str> {
+    if c.session.editors.len() > 0 && here(c) { return c.session.editors.clone() }
+    let out: Vec<str> = []
+    for each in open.remote_editors(c.local_editors) { out.push(each.id.clone()) }
+    out
+}
+
+/// The editor chosen last, or the first one there is.
+pub fn editor(c: client.Client) -> str {
+    let all = editors(c)
+    if all.contains(c.config.editor) { return c.config.editor.clone() }
+    if all.get_view(0) is .Some(first) { first.to_owned() } else { "vscode" }
+}
+
+/// The host of an address, or "".
+priv fn host_of(address: str) -> str {
+    let from: u64 = if address.starts_with("https://") { 8 } else if address.starts_with("http://") { 7 } else { return "" }
+    let end = host_end(address, from)
+    address[from..end].clone()
+}
+
+/// Where the host ends that starts at `from`: before its port or the path.
+priv fn host_end(address: str, from: u64) -> u64 {
+    if from < address.len() && address.byte(from) == '[' {
+        let end = address.find_from("]", from) ?? 0
+        if end > from + 1 { return end + 1 }
+    }
+    let end = from
+    while end < address.len() && address.byte(end) != '/' && address.byte(end) != ':' { end += 1 }
+    end
+}
+
+/// How this machine reaches the server over SSH, or none when nobody has said.
+priv fn route(c: client.Client) -> Option<open.Route> {
+    if !c.session.on { return .None }
+    let said = if c.session.server.route != "" { c.session.server.route.clone() } else { c.session.server.ssh.clone() }
+    if said != "" { return .Some(open.route_of(said)) }
+    if c.session.routes.get_view(0) is .Some(offered) && offered.host != "" {
+        return .Some(open.Route { host: offered.host.clone(), user: offered.user.clone() })
+    }
+    let host = host_of(c.session.server.base)
+    if host == "" || remote.is_loopback(c.session.server.base) { .None } else { .Some(open.Route { host }) }
+}
+
+pub fn open_folder(mut c: client.Client, move _with: act.Args) { open_editor(mut c, "") }
+
+/// Opens the folder in an editor, or in the one chosen last for "".
+pub fn open_editor(mut c: client.Client, id: str) {
+    let folder = c.folder()
+    if !c.session.on || folder == "" {
+        c.say("Choose a project first.", false)
+        return
+    }
+    let id = if id == "" { editor(c) } else { id.clone() }
+    let name = open.editor_name(id)
+    let opening = "Opening ${format.base_name(folder)} in $name"
+    if c.session.editors.contains(id) && here(c) {
+        open_there(mut c, folder, id, js.empty(), "$opening.")
+        return
+    }
+    let .Some(way) = route(c) else {
+        ask_route(mut c, act.Say { run: open_routed, with: act.Args { a: id } })
+        return
+    }
+    let copied = "Copied a link that opens this folder in $name. Open it on your own computer."
+    launch(mut c, open.remote_url(id, way, folder, ""), "$opening, over SSH to ${way.host}.", copied)
+}
+
+/// Has the server open something in an editor on its own screen, which is this one.
+priv fn open_there(mut c: client.Client, path: str, id: str, move position: std.json.Value, opening: str) {
+    let payload = js.object([("cwd", js.s(path)), ("editor", js.s(id)), ("position", position)])
+    c.call("shell.openInEditor", payload, act.Then { run: said, with: act.Args { a: opening.clone() } })
+}
+
+/// Says `a` once something went well, and else why it did not.
+priv fn said(mut c: client.Client, move with: act.Args, move reply: act.Reply) {
+    if reply.failed { c.say(reply.problem, true) } else { c.say(with.a, false) }
+}
+
+priv fn launch(mut c: client.Client, url: str, opening: str, copied: str) {
+    c.open(url, act.Then { run: launched, with: act.Args { a: url.clone(), b: opening.clone(), c: copied.clone() } })
+}
+
+priv fn launched(mut c: client.Client, move with: act.Args, move reply: act.Reply) {
+    if reply.on && !reply.failed { c.say(with.b, false) } else { c.copy_text(with.a, with.c) }
+}
+
+/// Asks for the SSH host of the server, for `then` to go on with.
+priv fn ask_route(mut c: client.Client, move then: act.Say) { c.ask_text("SSH host of this server", "you@server", "", then) }
+
+/// Keeps the SSH host that was given, where it is one.
+priv fn keep_route(mut c: client.Client, target: str) -> bool {
+    if !tunnel.valid_target(target) {
+        c.say("\"$target\" is not an SSH host.", true)
+        return false
+    }
+    if !c.session.on { return false }
+    c.session.server.route = target.clone()
+    for i in 0..c.config.servers.len() {
+        if c.config.servers[i].id == c.session.server.id { c.config.servers[i].route = target.clone() }
+    }
+    c.save()
+    true
+}
+
+priv fn open_routed(mut c: client.Client, move with: act.Args, move target: str) {
+    if keep_route(mut c, target) { open_editor(mut c, with.a) }
+}
+
+priv fn open_file_routed(mut c: client.Client, move with: act.Args, move target: str) {
+    if keep_route(mut c, target) { open_file(mut c, with.a, with.n, with.m) }
+}
+
+// Links
+
+/// The port that a web address names, 80 where it names none, or -1 for what is no web address.
+priv fn port_of(link: str) -> i64 {
+    let whole = link.lower()
+    let from: u64 = if whole.starts_with("https://") { 8 } else if whole.starts_with("http://") { 7 } else { return -1 }
+    let end = host_end(whole, from)
+    let stop = from
+    while stop < end && whole.byte(stop) != '?' && whole.byte(stop) != '#' { stop += 1 }
+    if stop == from { return -1 }
+    let to = end + 1
+    while stop == end && to < whole.len() && whole.byte(to) >= '0' && whole.byte(to) <= '9' { to += 1 }
+    if to <= end + 1 || whole.byte(end) != ':' { 80 } else { std.num.parse_i64(whole[end + 1..to]) catch { _ => 80 } }
+}
+
+priv fn is_absolute(path: str) -> bool {
+    if path == "" { return false }
+    let first = std.text.ascii_lower(path.byte(0))
+    if first == '/' || first == '\\' || first == '~' { return true }
+    first >= 'a' && first <= 'z' && path.len() > 2 && path.byte(1) == ':' && (path.byte(2) == '/' || path.byte(2) == '\\')
+}
+
+/// Opens what a link in a thread or a terminal leads to: a page, or a file of the project.
+pub fn visit(mut c: client.Client, link: str) {
+    let port = port_of(link)
+    if port >= 0 {
+        if remote.is_loopback(link) && link.starts_with("http://") {
+            // The server's machine means itself by that, and not this one.
+            open_server(mut c, port, link)
+        } else {
+            open_link(mut c, link)
+        }
+        return
+    }
+    let .Some(file) = links.file_of(link) else {
+        c.copy_text(link, "Copied the link.")
+        return
+    }
+    let folder = c.folder()
+    let path = file.path.clone()
+    if !is_absolute(path) && folder != "" {
+        let base: view str = if folder.ends_with("/") || folder.ends_with("\\") { folder[..folder.len() - 1] } else { folder[..] }
+        let rest: view str = if path.starts_with("./") { path[2..] } else { path[..] }
+        path = "$base/$rest"
+    }
+    open_file(mut c, path, file.line, file.column)
+}
+
+priv fn open_file(mut c: client.Client, path: str, line: i64, column: i64) {
+    if !c.session.on { return }
+    let id = editor(c)
+    let name = open.editor_name(id)
+    let opening = "Opening ${format.base_name(path)} in $name"
+    if c.session.editors.contains(id) && here(c) {
+        open_there(mut c, path, id, js.object([("line", js.n(line)), ("column", js.n(column))]), "$opening.")
+        return
+    }
+    if open.is_jet_brains(id) || path.starts_with("~") {
+        c.copy_text(path, "Copied the file's path.")
+        return
+    }
+    let .Some(way) = route(c) else {
+        ask_route(mut c, act.Say { run: open_file_routed, with: act.Args { a: path.clone(), n: line, m: column } })
+        return
+    }
+    let copied = "Copied a link that opens this file in $name. Open it on your own computer."
+    launch(mut c, open.remote_url(id, way, path, ":$line:$column"), "$opening, over SSH to ${way.host}.", copied)
+}
+
+pub fn pick_editor(mut c: client.Client) { c.open_picker("Open in", "Search editors", editor_choices, act.Args {}) }
+
+priv fn editor_choices(mut c: client.Client, move with: act.Args) { c.picker.found = editor_choices_of(c, with) }
+
+priv fn editor_choices_of(c: client.Client, _with: act.Args) -> Vec<client.Choice> {
+    let near = here(c)
+    let now = editor(c)
+    let out: Vec<client.Choice> = []
+    for id in editors(c) {
+        let each = choice(open.editor_name(id), act.text(use_editor, id))
+        if !near && open.is_jet_brains(id) {
+            each.detail = "with JetBrains Toolbox"
+        } else if !near && c.local_editors.len() > 0 && !c.local_editors.contains(id) {
+            each.detail = "not found on this computer"
+        }
+        each.current = id == now
+        out.push(each)
+    }
+    if !near {
+        let change = choice("Change the SSH host…", act.of(change_route))
+        if route(c) is .Some(way) { change.detail = if way.user == "" { way.host.clone() } else { "${way.user}@${way.host}" } }
+        change.stays = true
+        out.push(change)
+    }
+    let plain = choice("Copy the folder's path", act.of(copy_folder))
+    plain.detail = c.folder()
+    plain.stays = true
+    out.push(plain)
+    out
+}
+
+priv fn use_editor(mut c: client.Client, move with: act.Args) {
+    c.config.editor = with.a.clone()
+    c.save()
+    open_editor(mut c, with.a)
+}
+
+priv fn change_route(mut c: client.Client, move _with: act.Args) { ask_route(mut c, act.Say { run: open_routed, with: act.Args {} }) }
+
+/// Opens the page `a`, as an act.
+pub fn open_page(mut c: client.Client, move with: act.Args) { open_link(mut c, with.a) }
+
+pub fn open_link(mut c: client.Client, url: str) {
+    if url.starts_with("http://") || url.starts_with("https://") {
+        launch(mut c, url, "Opening it in your browser.", "Copied the link. Open it on your own computer.")
+    }
+}
+
+// Servers
+
+/// Opens a server of the thread: `a` is its address, and `n` its port.
+pub fn press_server(mut c: client.Client, move with: act.Args) { open_server(mut c, with.n, with.a) }
+
+/// Stops one: `n` is its process, and `m` its port.
+pub fn stop_server(mut c: client.Client, move with: act.Args) {
+    c.call("preview.stopLocalServer", js.object([("pid", js.n(with.n)), ("port", js.n(with.m))]), client.reported())
+}
+
+/// The path of a web address, or "/".
+priv fn path_of(url: str) -> str {
+    let from: u64 = if url.starts_with("https://") { 8 } else if url.starts_with("http://") { 7 } else { return "/" }
+    let slash = url.find_from("/", from) ?? from
+    if slash > from { url[slash..].clone() } else { "/" }
+}
+
+priv fn open_server(mut c: client.Client, port: i64, url: str) {
+    if !c.session.on { return }
+    let path = path_of(url)
+    if c.session.server.ssh == "" {
+        let host = if remote.is_loopback(c.session.server.base) { "localhost" } else { host_of(c.session.server.base) }
+        if host == "" { host = "localhost" }
+        open_link(mut c, "http://$host:$port$path")
+        return
+    }
+    // Only the server's own machine hears that port, so it comes through SSH as the server does.
+    if !c.around.ports.contains(port) {
+        c.around.ports.push(port)
+        c.say("Reaching port $port through SSH.", false)
+    }
+    let job: fx.Job = .Tunnel { host: c.session.server.ssh.clone(), port }
+    c.work(job, act.Then { run: reached, with: act.Args { a: path, n: port } })
+}
+
+priv fn reached(mut c: client.Client, move with: act.Args, move reply: act.Reply) {
+    if !reply.failed {
+        open_link(mut c, "${reply.text}${with.a}")
+        return
+    }
+    // Asked for twice, it fails twice, and says so once.
+    if !c.around.ports.contains(with.n) { return }
+    c.around.ports.retain(|each| each != with.n)
+    c.say(reply.problem, true)
+}

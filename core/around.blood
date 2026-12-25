@@ -1,0 +1,530 @@
+/// What is around the thread on screen: its folder and that folder in Git, its agents, background work,
+/// side chats, terminals, servers and automations. The functions take the client, whose `around` this is.
+/// What opens editors, links and servers is in `around_open.blood`, and what Git does in
+/// `around_git.blood`.
+namespace around
+
+/// How much the folder's changes add and take away.
+pub struct Changed {
+    pub added: i64
+    pub removed: i64
+    pub files: i64
+}
+
+/// How the folder's repository stands.
+pub struct Git {
+    /// Whether the server said anything of it yet.
+    pub on: bool = false
+    pub repository: bool = false
+    pub branch: str = ""
+    pub is_default: bool = false
+    pub has_remote: bool = false
+    pub changed: bool = false
+    pub files: i64 = 0
+    pub added: i64 = 0
+    pub removed: i64 = 0
+    pub ahead: i64 = 0
+    pub behind: i64 = 0
+    pub ahead_of_default: i64 = 0
+}
+
+pub struct PullRequest {
+    pub on: bool = false
+    pub number: i64 = 0
+    pub title: str = ""
+    pub url: str = ""
+    pub state: str = ""
+}
+
+/// A program of a thread that listens on a port of the server's machine.
+pub struct LocalServer {
+    pub port: i64
+    pub name: str
+    pub pid: i64
+    pub url: str
+    pub thread_id: str
+}
+
+pub struct Automation {
+    pub id: str
+    pub thread_id: str
+    pub title: str
+    pub next_at: i64
+    pub on: bool
+    pub failed: bool
+}
+
+/// The relatives of a thread, as the server had them when they were asked for.
+pub struct Family {
+    pub id: str
+    pub rows: Vec<store.ThreadRow>
+}
+
+/// Whether a folder is on this machine.
+pub struct Found {
+    pub folder: str
+    pub here: bool
+}
+
+/// A Git action that goes on, and what it said so far.
+pub struct GitRun {
+    pub id: i64
+    pub failed: str = ""
+    pub hook: str = ""
+    pub said: str = ""
+}
+
+/// A branch to switch to.
+pub struct Ref {
+    pub name: str
+    pub is_default: bool
+    pub current: bool
+    /// Another worktree that has it, or "".
+    pub worktree: str
+}
+
+pub struct Script {
+    pub name: str
+    pub command: str
+}
+
+pub struct Around {
+    /// Whether the app shows it now: only then is the server asked for all of it.
+    pub shown: bool = false
+    pub terminals: Vec<pane.TerminalRow> = []
+    pub git: Git = Git {}
+    /// The pull request of the branch.
+    pub request: PullRequest = PullRequest {}
+    /// The folder that `git` is of.
+    pub folder: str = ""
+    pub servers: Vec<LocalServer> = []
+    pub automations: Vec<Automation> = []
+    /// The Git action under way in each folder, as the server words it.
+    pub doing: Map<str, str> = std.Map.new()
+    pub runs: Vec<GitRun> = []
+    pub families: Vec<Family> = []
+    /// The folders that were looked for on this machine.
+    pub found: Vec<Found> = []
+    /// The ports of the server's machine that a way was asked to.
+    pub ports: Vec<i64> = []
+    /// The branches in the list to pick from, and which time that was opened.
+    pub refs: Vec<Ref> = []
+    pub refs_for: i64 = 0
+}
+
+/// Forgets one server's state for another's.
+pub fn reset(mut c: client.Client) {
+    c.around.terminals = []
+    c.around.git = Git {}
+    c.around.request = PullRequest {}
+    c.around.folder = ""
+    c.around.servers = []
+    c.around.automations = []
+    c.around.doing = Map.new()
+    c.around.families = []
+    stop(mut c)
+}
+
+/// Closes the ways opened to the server's ports.
+pub fn stop(mut c: client.Client) {
+    c.around.ports = []
+    c.work(.CloseTunnels, act.ignore())
+}
+
+// What the server says
+
+/// Asks the server for what is on screen, and to stop sending the rest. The app calls this each time it draws.
+pub fn follow(mut c: client.Client) {
+    if !c.session.on { return }
+    session.watch(mut c, "terminals", "subscribeTerminalMetadata", js.empty(), act.Take { run: take_terminals, with: act.Args {} })
+    let folder = c.folder()
+    if folder != c.around.folder {
+        c.around.folder = folder.clone()
+        c.around.git = Git {}
+        c.around.request = PullRequest {}
+        look_for(mut c, folder)
+    }
+    if folder == "" {
+        session.unwatch(mut c, "git")
+    } else {
+        // Only an open panel has the server ask the remote again and again.
+        let ask = js.object([("cwd", js.s(folder)), ("includeRemote", js.b(c.around.shown)), ("omitWorkingTreeFiles", js.b(true))])
+        session.watch(mut c, "git", "subscribeVcsStatus", ask, act.Take { run: take_git, with: act.Args { a: folder } })
+    }
+    let at = c.kept()
+    let wanted = c.around.shown && at >= 0
+    if !wanted {
+        session.unwatch(mut c, "servers")
+        session.unwatch(mut c, "automations")
+        return
+    }
+    session.watch(mut c, "servers", "subscribeDiscoveredLocalServers", js.empty(), act.Take { run: take_servers, with: act.Args {} })
+    session.watch(mut c, "automations", "scheduledTasks.subscribe", js.empty(), act.Take { run: take_automations, with: act.Args {} })
+    let thread = c.session.kept[at.to_u64()].id.clone()
+    if c.online() && !c.around.families.any(|each| each.id == thread) {
+        // The list of threads leaves out agents that ended.
+        c.around.families.push(Family { id: thread.clone(), rows: [] })
+        session.family(mut c, thread, act.Then { run: take_family, with: act.Args { a: thread.clone() } })
+    }
+}
+
+priv fn take_family(mut c: client.Client, move with: act.Args, move reply: act.Reply) {
+    if reply.failed { return }
+    let rows: Vec<store.ThreadRow> = []
+    for raw in move js.list(reply.json, "threads") {
+        if raw.is_object() { rows.push(store.ThreadRow.new(raw)) }
+    }
+    c.around.families.retain(|each| each.id != with.a)
+    c.around.families.push(Family { id: with.a.clone(), rows })
+    c.redraw()
+}
+
+priv fn put_terminal(mut c: client.Client, raw: std.json.Value) {
+    let terminal = pane.read_terminal(raw)
+    for i in 0..c.around.terminals.len() {
+        if c.around.terminals[i].thread_id == terminal.thread_id && c.around.terminals[i].id == terminal.id {
+            c.around.terminals[i] = terminal
+            return
+        }
+    }
+    c.around.terminals.push(terminal)
+}
+
+priv fn take_terminals(mut c: client.Client, move _with: act.Args, move item: std.json.Value) {
+    match js.str(item, "type") {
+        "snapshot" => {
+            c.around.terminals = []
+            for raw in js.list(item, "terminals") { put_terminal(mut c, raw) }
+        }
+        "upsert" => put_terminal(mut c, js.get(item, "terminal"))
+        "remove" => {
+            let thread = js.str(item, "threadId")
+            let id = js.str(item, "terminalId")
+            c.around.terminals.retain(|each| each.thread_id != thread || each.id != id)
+        }
+        _ => {}
+    }
+}
+
+/// `draft` is a word of its own here, for a pull request that is open as well.
+priv fn state_of(request: std.json.Value) -> str { if js.bool(request, "isDraft") { "draft" } else { js.str(request, "state") } }
+
+priv fn take_git(mut c: client.Client, move with: act.Args, move item: std.json.Value) {
+    if with.a != c.around.folder { return }
+    c.around.git.on = true
+    let local = js.get(item, "local")
+    if local.is_object() {
+        let tree = js.get(local, "workingTree")
+        let files: i64 = if js.at(tree, "files") is .Some(list) { js.size(list).to_i64() } else { 0 }
+        c.around.git.repository = js.bool(local, "isRepo")
+        c.around.git.branch = js.str(local, "refName")
+        c.around.git.is_default = js.bool(local, "isDefaultRef")
+        c.around.git.has_remote = js.bool(local, "hasPrimaryRemote")
+        c.around.git.changed = js.bool(local, "hasWorkingTreeChanges")
+        c.around.git.files = js.num_or(tree, "fileCount", files.to_f64()).to_i64()
+        c.around.git.added = js.int(tree, "insertions")
+        c.around.git.removed = js.int(tree, "deletions")
+    }
+    let remote = js.get(item, "remote")
+    if remote.is_object() {
+        c.around.git.ahead = js.int(remote, "aheadCount")
+        c.around.git.behind = js.int(remote, "behindCount")
+        c.around.git.ahead_of_default = js.num_or(remote, "aheadOfDefaultCount", c.around.git.ahead.to_f64()).to_i64()
+        let request = js.get(remote, "pr")
+        c.around.request = if request.is_object() {
+            PullRequest { on: true, number: js.int(request, "number"), title: js.str(request, "title"), url: js.str(request, "url"), state: state_of(request) }
+        } else {
+            PullRequest {}
+        }
+    }
+}
+
+priv fn take_servers(mut c: client.Client, move _with: act.Args, move item: std.json.Value) {
+    c.around.servers = []
+    for server in js.list(item, "servers") {
+        let owner = js.str(js.get(server, "terminal"), "threadId")
+        if owner == "" { owner = js.str(js.get(server, "agent"), "threadId") }
+        c.around.servers.push(LocalServer {
+            port: js.int(server, "port")
+            name: js.str(server, "processName")
+            pid: js.int(server, "pid")
+            url: js.str(server, "url")
+            thread_id: owner
+        })
+    }
+}
+
+priv fn take_automations(mut c: client.Client, move _with: act.Args, move item: std.json.Value) {
+    c.around.automations = []
+    for task in js.list(item, "tasks") {
+        c.around.automations.push(Automation {
+            id: js.str(task, "id")
+            thread_id: js.str(task, "threadId")
+            title: js.str(task, "title")
+            next_at: js.time(task, "nextRunAt")
+            on: js.bool(task, "enabled")
+            failed: js.str(task, "lastRunStatus") == "failed"
+        })
+    }
+}
+
+// What there is
+
+/// The folder's changes that are not committed, or none when there are none to tell of.
+pub fn changes(c: client.Client) -> Option<Changed> {
+    if !c.around.git.repository || !c.around.git.changed { return .None }
+    .Some(Changed { added: c.around.git.added, removed: c.around.git.removed, files: c.around.git.files })
+}
+
+/// The Git action under way in the folder on screen, or "".
+pub fn doing(c: client.Client) -> str { c.around.doing.get_cloned(c.around.folder) ?? "" }
+
+pub fn branch(c: client.Client) -> str {
+    if c.around.git.branch != "" { c.around.git.branch.clone() } else { js.str(c.thread_raw(), "branch") }
+}
+
+/// The number that a terminal's id ends in. One with a name of its own comes after those.
+priv fn number_of(id: str) -> i64 {
+    let last: i64 = 1_000_000
+    if !id.starts_with("term-") { return last }
+    for i in 5..id.len() {
+        if id.byte(i) < '0' || id.byte(i) > '9' { return last }
+    }
+    std.num.parse_i64(id[5..]) catch { _ => last }
+}
+
+/// This thread's terminals, in the order they were made.
+pub fn own_terminals(c: client.Client) -> Vec<pane.TerminalRow> {
+    let out: Vec<pane.TerminalRow> = []
+    if c.thread == "" { return out }
+    for each in c.around.terminals {
+        if each.thread_id == c.thread { out.push(each.clone()) }
+    }
+    out.sort_by(|left, right| {
+        let (first, second): (i64, i64) = (number_of(left.id), number_of(right.id))
+        if first == second { left.id.cmp(right.id) } else { first.cmp(second) }
+    })
+    out
+}
+
+/// Whether the server lists a thread as one that another started in this way.
+priv fn is_child(raw: std.json.Value, of: str, relation: str) -> bool {
+    let .Some(lineage) = js.at(raw, "lineage") else { return false }
+    store.text(lineage, "parentThreadId") == of && store.text(lineage, "relationshipToParent") == relation
+}
+
+priv fn agent_of(row: store.ThreadRow) -> store.Agent {
+    store.Agent {
+        id: row.id().to_owned()
+        title: row.title().to_owned()
+        status: if row.working() { "running" } else { row.status().to_owned() }
+        thread_id: row.id().to_owned()
+        run_id: ""
+        model: js.str(js.obj(row.raw, "modelSelection"), "model")
+        progress: ""
+        started_at: store.time(row.raw, "createdAt")
+        ended_at: row.activity()
+        own: store.text(row.raw, "creationSource") != "provider"
+    }
+}
+
+/// The agents of the thread on screen: what it says itself, and the ones only the server's family
+/// list has.
+pub fn agents(c: client.Client) -> Vec<store.Agent> {
+    let at = c.kept()
+    if at < 0 { return [] }
+    let out = c.session.kept[at.to_u64()].agents()
+    for family in c.around.families {
+        if family.id != c.thread { continue }
+        for row in family.rows {
+            if !is_child(row.raw, c.thread, "subagent") || out.any(|each| each.thread_id == row.id()) { continue }
+            let listed = c.session.shell.row_at(row.id())
+            out.push(if listed >= 0 { agent_of(c.session.shell.threads[listed.to_u64()]) } else { agent_of(row) })
+        }
+    }
+    out
+}
+
+pub fn running_agents(c: client.Client) -> i64 { running(agents(c)) }
+
+pub fn running(all: Vec<store.Agent>) -> i64 {
+    let count: i64 = 0
+    for each in all {
+        if each.active() { count += 1 }
+    }
+    count
+}
+
+/// What the thread on screen has running in its background.
+pub fn background(c: client.Client) -> Vec<store.Background> {
+    let at = c.kept()
+    if at < 0 { return [] }
+    let row = c.session.shell.row_at(c.thread)
+    if row >= 0 { return c.session.kept[at.to_u64()].background(c.session.shell.threads[row.to_u64()].raw) }
+    let unlisted: std.json.Value = .Null
+    c.session.kept[at.to_u64()].background(unlisted)
+}
+
+/// The side chats of the thread on screen, newest first, as places in the list of threads.
+pub fn side_chats(c: client.Client) -> Vec<u64> {
+    let out: Vec<u64> = []
+    if c.thread == "" { return out }
+    for i in 0..c.session.shell.threads.len() {
+        let raw: view std.json.Value = c.session.shell.threads[i].raw
+        let .Some(lineage) = js.at(raw, "lineage") else { continue }
+        if !js.bool(lineage, "sideChat") || store.text(lineage, "parentThreadId") != c.thread { continue }
+        if store.text(raw, "archivedAt") == "" && store.text(raw, "deletedAt") == "" { out.push(i) }
+    }
+    out.sort_by(|left, right| c.session.shell.threads[right].activity().cmp(c.session.shell.threads[left].activity()))
+    out
+}
+
+/// A field inside a field.
+priv fn within(v: std.json.Value, first: str, second: str) -> Option<view std.json.Value> {
+    let .Some(inner) = js.at(v, first) else { return .None }
+    js.at(inner, second)
+}
+
+priv fn read_scripts(all: std.json.Value) -> Vec<Script> {
+    let out: Vec<Script> = []
+    for i in 0..js.size(all) {
+        if all.at_view(i) is .Some(each) {
+            let command = js.str(each, "command")
+            if command != "" { out.push(Script { name: js.str(each, "name"), command }) }
+        }
+    }
+    out
+}
+
+/// The scripts of the project: its own, or those that the settings have for it or for every project.
+pub fn scripts(c: client.Client) -> Vec<Script> {
+    let .Some(project) = c.session.shell.projects.get_view(c.project_id()) else { return [] }
+    let settings: view std.json.Value = c.session.settings
+    if within(settings, "projectSettingsOverrides", project.id) is .Some(over) {
+        if js.at(over, "defaultProjectScripts") is .Some(found) && found.is_array() { return read_scripts(found) }
+    }
+    if !js.bool(settings, "projectSettingsFolded") {
+        // An older setting, where null has the project use those of every project.
+        let older = within(settings, "projectScriptOverrides", project.id)
+        if older is .Some(found) && found.is_array() { return read_scripts(found) }
+        let usual = older is .Some(found) && found.is_null()
+        if !usual && js.at(project.raw, "scripts") is .Some(own) && js.size(own) > 0 { return read_scripts(own) }
+    }
+    if js.at(settings, "defaultProjectScripts") is .Some(usual) { read_scripts(usual) } else { [] }
+}
+
+/// The pull requests of the thread, and that of the branch.
+pub fn requests(c: client.Client) -> Vec<PullRequest> {
+    let out: Vec<PullRequest> = []
+    if !c.draft.on && js.at(c.thread_raw(), "pullRequests") is .Some(links) {
+        for i in 0..js.size(links) {
+            let .Some(link) = links.at_view(i) else { continue }
+            let url = js.str(link, "url")
+            if url == "" || store.text(link, "source") == "stack-dismissed" { continue }
+            let known = js.get(link, "snapshot")
+            out.push(PullRequest { on: true, number: js.int(link, "number"), title: js.str(known, "title"), url, state: state_of(known) })
+        }
+    }
+    if !c.around.request.on { return out }
+    for i in 0..out.len() {
+        if out[i].url == c.around.request.url {
+            out[i] = c.around.request.clone()
+            return out
+        }
+    }
+    out.push(c.around.request.clone())
+    out
+}
+
+pub fn show_changes(mut c: client.Client, move _with: act.Args) { c.show_diff(.Files) }
+
+/// Copies `a`, and says `b`.
+pub fn copy(mut c: client.Client, move with: act.Args) { c.copy_text(with.a, with.b) }
+
+priv fn nothing(mut _a: client.Client, move _with: act.Args) {}
+
+priv fn choice(label: str, move run: act.Act) -> client.Choice { client.Choice { label: label.clone(), run } }
+
+// What can be done with it
+
+/// Asks whether to delete the side chat `a`, whose title is `b`.
+pub fn delete_side_chat(mut c: client.Client, move with: act.Args) {
+    let title = "Delete \"${with.b}\" for good?"
+    c.open_picker(title, "Search", delete_choices, with)
+}
+
+priv fn delete_choices(mut c: client.Client, move with: act.Args) { c.picker.found = delete_choices_of(c, with) }
+
+priv fn delete_choices_of(_a: client.Client, with: act.Args) -> Vec<client.Choice> {
+    [choice("Keep it", act.of(nothing)), choice("Delete it and what was said in it", act.text(delete_thread, with.a))]
+}
+
+priv fn delete_thread(mut c: client.Client, move with: act.Args) {
+    if c.session.on { session.command(mut c, "thread.delete", with.a, js.empty(), client.reported()) }
+}
+
+/// Shows an agent's work: `a` is the agent, and `c` its thread or "".
+pub fn open_agent(mut c: client.Client, move with: act.Args) {
+    if with.c != "" {
+        c.open_thread(with.c)
+    } else if !c.reveal(with.a) {
+        c.say("Its provider keeps this agent's work to itself.", false)
+    }
+}
+
+/// Stops an agent: `a` is the agent, `b` its run and `c` its thread; `on` when T3 Code runs it, and `json` its title.
+pub fn stop_agent(mut c: client.Client, move with: act.Args) {
+    if !c.session.on || c.thread == "" { return }
+    let title = js.text(with.json)
+    let further = with.on && with.c != ""
+    // Its own thread can go on when the parent has lost track of it.
+    let next = if further { act.Then { run: stop_thread, with: act.Args { a: with.c.clone() } } } else { client.reported() }
+    if with.b != "" {
+        let thread = c.thread.clone()
+        session.command(mut c, "subagent.stop", thread, js.object([("runId", js.s(with.b)), ("subagentId", js.s(with.a))]), next)
+    } else if further {
+        c.soon(next, act.Reply {})
+    }
+    c.say("Stopping $title.", false)
+}
+
+priv fn stop_thread(mut c: client.Client, move with: act.Args, move _reply: act.Reply) {
+    session.command(mut c, "thread.stop", with.a, js.empty(), client.reported())
+}
+
+/// Goes to where the work was started: `a` is its page, `b` its row and `c` its thread.
+pub fn open_background(mut c: client.Client, move with: act.Args) {
+    if with.a != "" {
+        open_link(mut c, with.a)
+    } else if with.b != "" {
+        c.told.push(.Row(with.b))
+    } else if with.c != c.thread {
+        c.open_thread(with.c)
+    } else {
+        let at = c.kept()
+        let further = at >= 0 && c.session.kept[at.to_u64()].has_more
+        c.say(if further { "It started further up. Scroll there to load it." } else { "The thread has no row for it." }, false)
+    }
+}
+
+/// `a` is the automation, `b` its title, and `on` whether it is not paused.
+pub fn pick_automation(mut c: client.Client, move with: act.Args) {
+    if !c.session.on { return }
+    let title = format.clean(with.b)
+    c.open_picker(title, "Search", automation_choices, with)
+}
+
+priv fn automation_choices(mut c: client.Client, move with: act.Args) { c.picker.found = automation_choices_of(c, with) }
+
+priv fn automation_choices_of(_a: client.Client, with: act.Args) -> Vec<client.Choice> {
+    let turn = act.Act { run: turn_automation, with: act.Args { a: with.a.clone(), on: !with.on } }
+    [choice("Run now", act.text(run_automation, with.a)), choice(if with.on { "Pause" } else { "Resume" }, turn)]
+}
+
+priv fn run_automation(mut c: client.Client, move with: act.Args) {
+    c.call("scheduledTasks.runNow", js.object([("id", js.s(with.a))]), client.reported())
+}
+
+priv fn turn_automation(mut c: client.Client, move with: act.Args) {
+    c.call("scheduledTasks.setEnabled", js.object([("id", js.s(with.a)), ("enabled", js.b(with.on))]), client.reported())
+}
